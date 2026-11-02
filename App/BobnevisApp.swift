@@ -48,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         app.dictation.install()
         app.loadSelectedModel()
+        #if DEBUG
+        DebugTools.applyLaunchOptions(app: app)
+        #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

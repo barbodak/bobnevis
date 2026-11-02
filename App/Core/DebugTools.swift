@@ -1,0 +1,84 @@
+#if DEBUG
+import AppKit
+import BobnevisCore
+import BobnevisStorage
+import SwiftData
+
+/// Developer helpers, enabled with environment variables (Debug builds only):
+///   BOBNEVIS_DEMO=1          seed a demo project with sample Farsi transcripts
+///   BOBNEVIS_SNAPSHOT=path   write a PNG of the main window after launch, then quit
+///   BOBNEVIS_ONBOARDING=1    show the onboarding flow
+@MainActor
+enum DebugTools {
+    static var env: [String: String] { ProcessInfo.processInfo.environment }
+
+    static func applyLaunchOptions(app: AppModel) {
+        if env["BOBNEVIS_ONBOARDING"] == "1" {
+            UserDefaults.standard.set(false, forKey: Prefs.Key.onboardingDone)
+        } else if env["BOBNEVIS_DEMO"] == "1" {
+            UserDefaults.standard.set(true, forKey: Prefs.Key.onboardingDone)
+        }
+        if env["BOBNEVIS_DEMO"] == "1" { seedDemo(app: app) }
+        switch env["BOBNEVIS_APPEARANCE"] {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
+        if let path = env["BOBNEVIS_SNAPSHOT"] {
+            let delay = Double(env["BOBNEVIS_SNAPSHOT_DELAY"] ?? "") ?? 2.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                snapshot(to: URL(fileURLWithPath: path))
+                if env["BOBNEVIS_KEEP_OPEN"] != "1" { NSApp.terminate(nil) }
+            }
+        }
+    }
+
+    static func snapshot(to url: URL) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.height > 300 }),
+              let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    static func seedDemo(app: AppModel) {
+        let ctx = app.context
+        let existing = (try? ctx.fetch(FetchDescriptor<Project>())) ?? []
+        guard !existing.contains(where: { $0.title == "جلسهٔ تیم · Team meeting" }) else {
+            app.selectedProjectID = existing.first(where: { $0.title == "جلسهٔ تیم · Team meeting" })?.id
+            return
+        }
+        let project = Project(title: "جلسهٔ تیم · Team meeting")
+        ctx.insert(project)
+
+        let samples: [(Entry.Kind, String?, Double, String)] = [
+            (.file, "voice-note-1.ogg", 47,
+             "سلام بچه‌ها، امروز می‌خواهم دربارهٔ برنامهٔ هفتهٔ بعد صحبت کنم. اول از همه نسخهٔ جدید اپلیکیشن باید تا پنجشنبه آماده شود و بعد از آن تست‌ها را شروع می‌کنیم."),
+            (.file, "meeting-part-2.m4a", 263,
+             "در مورد طراحی هم چند پیشنهاد دارم. رنگ‌ها کمی گرم‌تر شوند و فونت فارسی نازک‌تر باشد. همچنین باید مطمئن شویم که متن‌های انگلیسی مثل PDF یا Claude Code وسط جمله‌های فارسی درست نمایش داده می‌شوند."),
+            (.live, nil, 18,
+             "یادم باشد فردا ساعت ده با تیم طراحی تماس بگیرم."),
+        ]
+        var date = Date().addingTimeInterval(-3600)
+        for (kind, name, duration, text) in samples {
+            let entry = Entry(kind: kind, sourceName: name)
+            entry.text = text
+            entry.duration = duration
+            entry.createdAt = date
+            entry.project = project
+            ctx.insert(entry)
+            date = date.addingTimeInterval(900)
+        }
+        let p2 = Project(title: "Podcast · قسمت ۱۲")
+        ctx.insert(p2)
+        let e = Entry(kind: .file, sourceName: "episode-12.mp3")
+        e.text = "به پادکست ما خوش آمدید. در این قسمت دربارهٔ هوش مصنوعی و زبان فارسی صحبت می‌کنیم."
+        e.duration = 1834
+        e.project = p2
+        ctx.insert(e)
+        try? ctx.save()
+        app.selectedProjectID = project.id
+    }
+}
+#endif

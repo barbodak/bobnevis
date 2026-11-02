@@ -18,7 +18,17 @@ final class AppModel {
     }
 
     let models = ModelStore()
-    let engine: TranscriptionEngine = WhisperKitEngine()
+    /// One engine per backend; the selected model decides which one is used.
+    @ObservationIgnored private var engines: [EngineKind: TranscriptionEngine] = [:]
+
+    var engine: TranscriptionEngine { engine(for: models.selectedModel.engine) }
+
+    private func engine(for kind: EngineKind) -> TranscriptionEngine {
+        if let existing = engines[kind] { return existing }
+        let created = EngineFactory.make(kind)
+        engines[kind] = created
+        return created
+    }
     let container: ModelContainer
 
     private(set) var engineState: EngineState = .noModel
@@ -56,9 +66,12 @@ final class AppModel {
         engineState = .loading(model.id)
         loadTask?.cancel()
         let folder = models.folder(for: model)
+        let target = engine(for: model.engine)
+        let others = engines.filter { $0.key != model.engine }.map(\.value)
         loadTask = Task {
             do {
-                try await engine.load(model: model, from: folder)
+                for other in others { await other.unload() } // free memory from the previous backend
+                try await target.load(model: model, from: folder)
                 if models.selectedModel.id == model.id { engineState = .ready(model.id) }
             } catch {
                 engineState = .failed(error.localizedDescription)

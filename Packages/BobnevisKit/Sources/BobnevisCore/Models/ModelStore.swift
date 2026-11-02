@@ -20,7 +20,10 @@ public final class ModelStore {
         didSet { defaults.set(selectedModelID, forKey: Keys.selected) }
     }
 
-    public var allModels: [ModelDescriptor] { ModelCatalog.builtIn + customModels }
+    /// MLX models found in the Hugging Face cache, with their folders.
+    public private(set) var localMLX: [(model: ModelDescriptor, folder: URL)] = []
+
+    public var allModels: [ModelDescriptor] { ModelCatalog.builtIn + localMLX.map(\.model) + customModels }
 
     public var selectedModel: ModelDescriptor {
         allModels.first { $0.id == selectedModelID } ?? ModelCatalog.defaultModel
@@ -55,7 +58,10 @@ public final class ModelStore {
 
     /// Where the Hugging Face hub client puts a model's files.
     public func folder(for model: ModelDescriptor) -> URL {
-        baseURL.appendingPathComponent("models/\(model.repo)/\(model.variant)", isDirectory: true)
+        if model.engine == .mlx, let local = localMLX.first(where: { $0.model.id == model.id }) {
+            return local.folder
+        }
+        return baseURL.appendingPathComponent("models/\(model.repo)/\(model.variant)", isDirectory: true)
     }
 
     public func isInstalled(_ model: ModelDescriptor) -> Bool { installedIDs.contains(model.id) }
@@ -63,13 +69,21 @@ public final class ModelStore {
     public var hasAnyInstalledModel: Bool { !installedIDs.isEmpty }
 
     public func refreshInstalled() {
-        installedIDs = Set(allModels.filter { Self.looksComplete(folder(for: $0)) }.map(\.id))
+        localMLX = ModelCatalog.localMLXModels().map { (model: $0.0, folder: $0.1) }
+        installedIDs = Set(allModels.filter { model in
+            model.engine == .mlx ? localMLX.contains { $0.model.id == model.id } : Self.looksComplete(folder(for: model))
+        }.map(\.id))
     }
 
+    static let completeMarker = ".bobnevis-complete"
+
+    /// A model counts as installed only after a download finished (marker file),
+    /// so an interrupted download is never mistaken for a usable model.
     static func looksComplete(_ folder: URL) -> Bool {
         let fm = FileManager.default
-        return ["AudioEncoder.mlmodelc", "TextDecoder.mlmodelc", "MelSpectrogram.mlmodelc"]
-            .allSatisfy { fm.fileExists(atPath: folder.appendingPathComponent($0).path) }
+        return fm.fileExists(atPath: folder.appendingPathComponent(completeMarker).path)
+            && ["AudioEncoder.mlmodelc", "TextDecoder.mlmodelc", "MelSpectrogram.mlmodelc"]
+                .allSatisfy { fm.fileExists(atPath: folder.appendingPathComponent($0).path) }
     }
 
     // MARK: - Download / delete
@@ -81,18 +95,20 @@ public final class ModelStore {
         tasks[model.id] = Task { [weak self] in
             do {
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-                _ = try await WhisperKit.download(
-                    variant: model.variant,
-                    downloadBase: base,
-                    from: model.repo,
-                    progressCallback: { progress in
-                        let fraction = progress.fractionCompleted
-                        Task { @MainActor [weak self] in
-                            if case .downloading = self?.downloadStates[model.id] {
-                                self?.downloadStates[model.id] = .downloading(fraction)
+                // Resumable, file-by-file download (survives flaky Wi-Fi and sleep).
+                let repoFolder = base.appendingPathComponent("models/\(model.repo)", isDirectory: true)
+                let folder = try await ResumableDownloader().download(
+                    repo: model.repo, folder: model.variant, to: repoFolder,
+                    progress: { fraction in
+                        Task { @MainActor in
+                            guard let store = self else { return }
+                            if case .downloading = store.downloadStates[model.id] {
+                                store.downloadStates[model.id] = .downloading(fraction)
                             }
                         }
                     })
+                FileManager.default.createFile(
+                    atPath: folder.appendingPathComponent(ModelStore.completeMarker).path, contents: Data())
                 await MainActor.run {
                     self?.downloadStates[model.id] = nil
                     self?.tasks[model.id] = nil
@@ -119,6 +135,7 @@ public final class ModelStore {
     }
 
     public func delete(_ model: ModelDescriptor) throws {
+        guard model.engine != .mlx else { return } // the user's own HF cache; leave it alone
         let folder = folder(for: model)
         if FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)

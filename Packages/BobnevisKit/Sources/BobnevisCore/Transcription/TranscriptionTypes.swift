@@ -87,3 +87,12 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
         progress: (@Sendable (TranscriptionProgressUpdate) -> Void)?
     ) async throws -> Transcript
 }
+
+public enum EngineFactory {
+    public static func make(_ kind: EngineKind) -> TranscriptionEngine {
+        switch kind {
+        case .whisperKit: return WhisperKitEngine()
+        case .mlx: return MLXBridgeEngine()
+        }
+    }
+}

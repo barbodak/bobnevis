@@ -1,0 +1,79 @@
+"""Bobnevis MLX helper: keeps an mlx_whisper model loaded and answers requests.
+
+Protocol: one JSON object per line on stdin, one JSON reply per line on stdout.
+  {"cmd": "load", "model": "<hf repo or local path>"}
+  {"cmd": "transcribe", "audio": "<path to raw float32 16 kHz mono>", "language": "fa" | null, "final": true}
+Progress (frames done/total) is printed by mlx_whisper's tqdm bar on stderr.
+"""
+import json
+import os
+import sys
+
+os.environ.setdefault("HF_HUB_OFFLINE", "1")  # use local models only, never download
+
+import numpy as np  # noqa: E402
+
+try:
+    import mlx_whisper  # noqa: E402
+except Exception as exc:  # pragma: no cover
+    print(json.dumps({"ok": False, "error": f"mlx_whisper is not installed: {exc}"}), flush=True)
+    sys.exit(1)
+
+model_path = None
+
+
+def reply(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def transcribe(req):
+    audio = np.fromfile(req["audio"], dtype=np.float32)
+    if audio.size < 1600:
+        return {"ok": True, "text": "", "segments": [], "language": req.get("language")}
+    final = req.get("final", True)
+    result = mlx_whisper.transcribe(
+        audio,
+        path_or_hf_repo=model_path,
+        language=req.get("language"),
+        task="transcribe",
+        temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+        compression_ratio_threshold=2.4,
+        logprob_threshold=-1.0,
+        no_speech_threshold=0.6,
+        condition_on_previous_text=False,  # stops repetition loops from spreading
+        verbose=False if final else None,  # tqdm progress on stderr for files
+    )
+    segments = [
+        {"start": float(s["start"]), "end": float(s["end"]), "text": s["text"].strip()}
+        for s in result.get("segments", [])
+        if s["text"].strip()
+    ]
+    return {
+        "ok": True,
+        "text": " ".join(s["text"] for s in segments),
+        "segments": segments,
+        "language": result.get("language"),
+    }
+
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        req = json.loads(line)
+        if req["cmd"] == "load":
+            model_path = req["model"]
+            # Warm up: load weights and compile with a short silent clip.
+            mlx_whisper.transcribe(np.zeros(16000, dtype=np.float32), path_or_hf_repo=model_path,
+                                   language="fa", verbose=None)
+            reply({"ok": True})
+        elif req["cmd"] == "transcribe":
+            reply(transcribe(req))
+        elif req["cmd"] == "ping":
+            reply({"ok": True})
+        else:
+            reply({"ok": False, "error": f"unknown command {req['cmd']}"})
+    except Exception as exc:
+        reply({"ok": False, "error": str(exc)})

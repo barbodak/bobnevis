@@ -27,6 +27,7 @@
 		906F84055980138E0C64104F /* Vazirmatn-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */; };
 		95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */; };
 		97B8AB2DF3A573E32C33F583 /* ProjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678DE8565C53742D3BE18833 /* ProjectView.swift */; };
+		A1F508530E0F8B2AE80F126D /* DebugTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56FECE7FC689F32182CA7E7 /* DebugTools.swift */; };
 		AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C967447338C5B333FB175C81 /* SidebarView.swift */; };
 		B0D78B6157A732CE2423D0A7 /* Vazirmatn-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */; };
 		BCE802C655780532FC86B8F5 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */; };
@@ -66,6 +67,7 @@
 		A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHUD.swift; sourceTree = "<group>"; };
 		C035171B91B3A8B4B792D335 /* DictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationController.swift; sourceTree = "<group>"; };
+		C56FECE7FC689F32182CA7E7 /* DebugTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugTools.swift; sourceTree = "<group>"; };
 		C967447338C5B333FB175C81 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerBar.swift; sourceTree = "<group>"; };
 		DD77ABC7F86753A214C542E9 /* EntryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryCard.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				4E15B84B11D9D5D6514A1116 /* AppModel.swift */,
+				C56FECE7FC689F32182CA7E7 /* DebugTools.swift */,
 				C035171B91B3A8B4B792D335 /* DictationController.swift */,
 				2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */,
 				50D1E6B0709D0BF9E4281E3F /* Preferences.swift */,
@@ -330,6 +333,7 @@
 				95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */,
 				E416DD6DE07781B00652A48B /* Components.swift in Sources */,
 				1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */,
+				A1F508530E0F8B2AE80F126D /* DebugTools.swift in Sources */,
 				282E968FB9426130C8F8E000 /* DictationController.swift in Sources */,
 				D7D6EDA39F75F6705497D272 /* DictationHUD.swift in Sources */,
 				DBA06C6EBB51823BC3DC9EBA /* EntryCard.swift in Sources */,

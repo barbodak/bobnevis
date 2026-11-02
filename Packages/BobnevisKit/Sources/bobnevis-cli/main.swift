@@ -1,0 +1,111 @@
+import BobnevisCore
+import Foundation
+
+// Developer tool: download models and transcribe files from the terminal, using
+// the same engine, decoder and model folder as the app. Handy for benchmarking.
+//
+//   swift run -c release bobnevis-cli models
+//   swift run -c release bobnevis-cli download openai_whisper-large-v3-v20240930
+//   swift run -c release bobnevis-cli transcribe file.ogg [--model VARIANT] [--lang fa|en|auto] [--raw]
+
+@MainActor
+func run() async throws {
+    var args = Array(CommandLine.arguments.dropFirst())
+    guard let command = args.first else {
+        print("usage: bobnevis-cli models | download VARIANT | transcribe FILE [--model VARIANT] [--lang fa] [--raw]")
+        return
+    }
+    args.removeFirst()
+
+    func option(_ name: String) -> String? {
+        guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+        let value = args[i + 1]
+        args.removeSubrange(i ... i + 1)
+        return value
+    }
+
+    let store = ModelStore()
+    switch command {
+    case "models":
+        for model in store.allModels {
+            let key = model.engine == .mlx ? model.repo : model.variant
+            print("\(store.isInstalled(model) ? "✓" : " ") \(key)  (\(model.displayName), \(model.sizeDescription))")
+        }
+
+    case "download":
+        guard let variant = args.first, let model = store.allModels.first(where: { $0.variant == variant }) else {
+            print("unknown model"); return
+        }
+        store.download(model)
+        var last = -1
+        while true {
+            try await Task.sleep(for: .milliseconds(500))
+            switch store.downloadStates[model.id] {
+            case .downloading(let p):
+                let pct = Int(p * 100)
+                if pct != last { print("\(pct)%"); last = pct }
+            case .failed(let message):
+                print("failed: \(message)"); return
+            case nil:
+                print(store.isInstalled(model) ? "done: \(store.folder(for: model).path)" : "finished (incomplete?)")
+                return
+            }
+        }
+
+    case "transcribe":
+        let variant = option("--model") ?? store.selectedModel.variant
+        let language = SpokenLanguage(rawValue: option("--lang") ?? "fa") ?? .persian
+        let raw = args.contains("--raw")
+        args.removeAll { $0 == "--raw" }
+        guard let path = args.first else { print("missing file"); return }
+        guard let model = store.allModels.first(where: { $0.variant == variant || ($0.engine == .mlx && $0.repo == variant) }),
+              store.isInstalled(model) else {
+            print("model \(variant) is not downloaded"); return
+        }
+        let engine = EngineFactory.make(model.engine)
+        var t0 = Date()
+        try await engine.load(model: model, from: store.folder(for: model))
+        let loadTime = Date().timeIntervalSince(t0)
+
+        t0 = Date()
+        let samples = try await AudioDecoder.decode(url: URL(fileURLWithPath: path))
+        let decodeTime = Date().timeIntervalSince(t0)
+
+        t0 = Date()
+        let transcript = try await engine.transcribe(samples: samples, language: language, progress: nil)
+        let transcribeTime = Date().timeIntervalSince(t0)
+
+        let text = raw ? transcript.text : PersianNormalizer().normalize(transcript.text)
+        print(text)
+        let duration = AudioDecoder.duration(ofSamples: samples.count)
+        FileHandle.standardError.write(Data(String(format:
+            "\n[model %@] audio %.1fs · load %.1fs · decode %.2fs · transcribe %.1fs · speed %.1fx realtime\n",
+            variant, duration, loadTime, decodeTime, transcribeTime, duration / max(transcribeTime, 0.001)).utf8))
+
+    case "bench":
+        // bench TSV WAVDIR [--model X] [--n 50] [--label name]
+        let variant = option("--model") ?? store.selectedModel.variant
+        let n = Int(option("--n") ?? "50") ?? 50
+        let label = option("--label") ?? variant
+        guard args.count >= 2 else { print("usage: bench TSV WAVDIR [--model X] [--n 50]"); return }
+        guard let model = store.allModels.first(where: { $0.variant == variant || ($0.engine == .mlx && $0.repo == variant) }),
+              store.isInstalled(model) else { print("model \(variant) is not available"); return }
+        let engine = EngineFactory.make(model.engine)
+        try await engine.load(model: model, from: store.folder(for: model))
+        let samples = try Bench.loadSamples(tsv: URL(fileURLWithPath: args[0]), wavDir: URL(fileURLWithPath: args[1]), limit: n)
+        try await Bench.run(engine: engine, samples: samples, label: label,
+                            outDir: URL(fileURLWithPath: option("--out") ?? "bench-results"))
+
+    default:
+        print("unknown command \(command)")
+    }
+}
+
+let done = DispatchSemaphore(value: 0)
+Task { @MainActor in
+    do { try await run() } catch { print("error: \(error.localizedDescription)") }
+    done.signal()
+}
+while done.wait(timeout: .now()) == .timedOut {
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+}

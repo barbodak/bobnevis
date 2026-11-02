@@ -21,7 +21,8 @@ let package = Package(
             dependencies: [
                 .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "Copus", package: "swift-opus"),
-            ]
+            ],
+            resources: [.copy("Resources/mlx_helper.py")]
         ),
         // SwiftData models (projects, entries).
         .target(name: "BobnevisStorage", dependencies: ["BobnevisCore"]),
@@ -29,6 +30,8 @@ let package = Package(
         .target(name: "BobnevisDictation", dependencies: ["BobnevisCore"]),
         // Stable facade for add-ons (e.g. a future Telegram bot transcriber).
         .target(name: "BobnevisIntegrations", dependencies: ["BobnevisCore", "BobnevisStorage"], exclude: ["README.md"]),
+        // Developer CLI for downloading models, transcribing and benchmarking.
+        .executableTarget(name: "bobnevis-cli", dependencies: ["BobnevisCore"]),
         .testTarget(
             name: "BobnevisKitTests",
             dependencies: ["BobnevisCore", "BobnevisDictation", "BobnevisStorage"],

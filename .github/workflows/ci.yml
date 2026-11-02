@@ -1,0 +1,16 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package tests
+        working-directory: Packages/BobnevisKit
+        run: swift test
+      - name: Build app
+        run: xcodebuild -project Bobnevis.xcodeproj -scheme Bobnevis -configuration Debug -derivedDataPath build/DD CODE_SIGN_IDENTITY=- build

@@ -1,7 +1,10 @@
 import Foundation
 
 public enum EngineKind: String, Codable, Sendable {
+    /// On-device CoreML via WhisperKit (default, needs nothing installed).
     case whisperKit
+    /// MLX Whisper weights run through Python `mlx_whisper` (advanced).
+    case mlx
 }
 
 /// A downloadable speech model. Built-ins come from `ModelCatalog`; users can add
@@ -66,4 +69,45 @@ public enum ModelCatalog {
     ]
 
     public static var defaultModel: ModelDescriptor { builtIn[0] }
+
+    /// MLX Whisper models already in the Hugging Face cache (downloaded by mlx_whisper or
+    /// huggingface-cli). They're used in place, never copied.
+    public static func localMLXModels() -> [(ModelDescriptor, URL)] {
+        let hub = hubCacheURL
+        guard let repos = try? FileManager.default.contentsOfDirectory(atPath: hub.path) else { return [] }
+        var found: [(ModelDescriptor, URL)] = []
+        for dir in repos.sorted() where dir.hasPrefix("models--") && dir.lowercased().contains("whisper") {
+            let snapshots = hub.appendingPathComponent(dir).appendingPathComponent("snapshots")
+            guard let revs = try? FileManager.default.contentsOfDirectory(atPath: snapshots.path) else { continue }
+            for rev in revs {
+                let folder = snapshots.appendingPathComponent(rev)
+                let fm = FileManager.default
+                let hasWeights = fm.fileExists(atPath: folder.appendingPathComponent("weights.safetensors").path)
+                    || fm.fileExists(atPath: folder.appendingPathComponent("weights.npz").path)
+                guard hasWeights, fm.fileExists(atPath: folder.appendingPathComponent("config.json").path) else { continue }
+                let repo = dir.dropFirst("models--".count).replacingOccurrences(of: "--", with: "/")
+                let name = repo.split(separator: "/").last.map(String.init) ?? repo
+                let size = (try? fm.attributesOfItem(atPath: folder.appendingPathComponent("weights.safetensors").resolvingSymlinksInPath().path)[.size] as? NSNumber)?.intValue ?? 0
+                found.append((ModelDescriptor(
+                    displayName: prettyMLXName(name),
+                    subtitle: "MLX · \(repo) (already on this Mac)",
+                    engine: .mlx, repo: repo, variant: "mlx",
+                    approximateSizeMB: size / 1_000_000), folder))
+                break
+            }
+        }
+        return found
+    }
+
+    static var hubCacheURL: URL {
+        if let env = ProcessInfo.processInfo.environment["HF_HUB_CACHE"] { return URL(fileURLWithPath: env) }
+        if let home = ProcessInfo.processInfo.environment["HF_HOME"] { return URL(fileURLWithPath: home).appendingPathComponent("hub") }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/huggingface/hub")
+    }
+
+    static func prettyMLXName(_ name: String) -> String {
+        let base = name.replacingOccurrences(of: "-mlx", with: "").replacingOccurrences(of: "whisper-", with: "")
+        let words = base.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        return "Whisper " + words.joined(separator: " ") + " (MLX)"
+    }
 }

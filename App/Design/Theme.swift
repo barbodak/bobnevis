@@ -47,6 +47,8 @@ enum Theme {
     static let selection = Color(light: Palette.blush, dark: Palette.navySoft)
     static let info = Color(light: Palette.ice, dark: Palette.ice.opacity(0.35))
     static let recording = Color(hex: 0xE5484D)
+    /// Top-edge sheen on clay surfaces (subtle in dark mode).
+    static let highlight = Color(light: .white.opacity(0.75), dark: .white.opacity(0.06))
 
     // MARK: Typography
 
@@ -118,7 +120,7 @@ extension View {
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(
-                            LinearGradient(colors: [.white.opacity(0.7), .clear],
+                            LinearGradient(colors: [Theme.highlight, .clear],
                                            startPoint: .top, endPoint: .bottom),
                             lineWidth: 1)
                         .blendMode(.overlay)

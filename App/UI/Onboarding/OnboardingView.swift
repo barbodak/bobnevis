@@ -84,11 +84,22 @@ private struct ModelStep: View {
                     .font(Theme.Fonts.ui(13))
                     .foregroundStyle(Theme.inkSecondary)
             }
-            VStack(spacing: Theme.Spacing.s) {
-                ForEach(ModelCatalog.builtIn) { model in
-                    ModelRow(model: model, selectable: true)
+            ScrollView {
+                VStack(spacing: Theme.Spacing.s) {
+                    if !app.models.localMLX.isEmpty {
+                        SectionLabel(String(localized: "Already on this Mac"))
+                        ForEach(app.models.localMLX.map(\.model)) { model in
+                            ModelRow(model: model, selectable: true)
+                        }
+                        SectionLabel(String(localized: "Download"))
+                    }
+                    ForEach(ModelCatalog.builtIn) { model in
+                        ModelRow(model: model, selectable: true)
+                    }
                 }
+                .padding(4)
             }
+            .frame(maxHeight: 420)
             Button("Continue") {
                 app.loadSelectedModel()
                 next()
@@ -245,5 +256,18 @@ struct ModelRow: View {
             }
             .buttonStyle(.claySecondary)
         }
+    }
+}
+
+struct SectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text.uppercased())
+            .font(Theme.Fonts.ui(10, weight: .semibold))
+            .tracking(0.8)
+            .foregroundStyle(Theme.inkTertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
     }
 }

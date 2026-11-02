@@ -20,9 +20,10 @@ struct ComposerBar: View {
                 IconButton(systemName: "plus", help: String(localized: "Add voice files"), tint: Theme.ink, size: 32, action: onAddFiles)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(isRecording ? String(localized: "Recording. Audio isn't saved.") : String(localized: "Drop voice files, or tap the mic to talk"))
+                    Text(isRecording ? String(localized: "Recording. Audio isn't saved.") : String(localized: "Drop voice files or tap the mic"))
                         .font(Theme.Fonts.ui(13))
                         .foregroundStyle(isRecording ? Theme.ink : Theme.inkTertiary)
+                        .lineLimit(1)
                     if app.queue.isBusy {
                         Text("Transcribing \(app.queue.live.count) file(s)…")
                             .font(Theme.Fonts.ui(11))
