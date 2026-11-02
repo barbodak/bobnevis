@@ -28,6 +28,9 @@ private struct GeneralSettings: View {
     @AppStorage(Prefs.Key.fixHalfSpaces) private var fixHalfSpaces = true
     @AppStorage(Prefs.Key.persianDigits) private var persianDigits = true
     @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
+    @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
+    @AppStorage(Prefs.Key.transcriptWeight) private var weight = "light"
+    @AppStorage(Prefs.Key.transcriptSize) private var size = 17.0
 
     var body: some View {
         Form {
@@ -39,6 +42,17 @@ private struct GeneralSettings: View {
                 Toggle("Use Persian digits (۱۲۳)", isOn: $persianDigits)
                 Text("Arabic ي and ك are always replaced with Persian ی and ک.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Transcript text") {
+                Picker("Font", selection: $typeface) {
+                    ForEach(Theme.Typeface.allCases) { Text($0.displayName).tag($0.rawValue) }
+                }
+                Picker("Weight", selection: $weight) {
+                    ForEach([Theme.FarsiWeight.thin, .extraLight, .light, .regular]) { Text($0.displayName).tag($0.rawValue) }
+                }
+                Slider(value: $size, in: 13 ... 26, step: 1) { Text("Size") }
+                TranscriptText(text: "سلام! این یک نمونه متن است؛ می‌خواهم ببینم PDF و Claude Code وسط جمله چطور دیده می‌شوند. ۱۲۳۴")
+                    .padding(.vertical, 4)
             }
             Section {
                 Toggle("Show in menu bar", isOn: $showInMenuBar)
@@ -103,12 +117,24 @@ private struct DictationSettings: View {
     @AppStorage(Prefs.Key.typeTentative) private var typeTentative = true
     @AppStorage(Prefs.Key.silenceTimeout) private var silenceTimeout = 0.0
     @AppStorage(Prefs.Key.saveDictations) private var saveDictations = true
+    @AppStorage(Prefs.Key.playSounds) private var playSounds = true
+    @AppStorage(Prefs.Key.modifierTrigger) private var modifierTrigger = "rightOption"
+    @Environment(AppModel.self) private var app
     @State private var axGranted = LiveTyper.isTrusted
 
     var body: some View {
         Form {
             Section {
                 KeyboardShortcuts.Recorder("Dictation shortcut:", name: .toggleDictation)
+                Picker("Also trigger with a single key:", selection: $modifierTrigger) {
+                    Text("Off").tag("none")
+                    ForEach(ModifierHotkey.Key.allCases) { Text($0.displayName).tag($0.rawValue) }
+                }
+                .onChange(of: modifierTrigger) { _, _ in app.dictation.configureModifierTrigger() }
+                if modifierTrigger == ModifierHotkey.Key.fn.rawValue {
+                    Text("Tip: set System Settings → Keyboard → “Press 🌐 key to” → Do Nothing.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Hold the shortcut to talk, release to stop", isOn: $holdToTalk)
                 Text("A quick tap starts dictation and another tap stops it.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -124,6 +150,12 @@ private struct DictationSettings: View {
                     Text("5 seconds").tag(5.0)
                 }
                 Toggle("Keep a history in the Dictations project", isOn: $saveDictations)
+                Toggle("Play start and stop sounds", isOn: $playSounds)
+            }
+            Section("Safety net") {
+                KeyboardShortcuts.Recorder("Paste last dictation:", name: .pasteLastDictation)
+                Text("Press Esc while dictating to cancel.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Permission") {
                 HStack {
@@ -142,7 +174,9 @@ private struct DictationSettings: View {
         }
         .formStyle(.grouped)
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
+            let was = axGranted
             axGranted = LiveTyper.isTrusted
+            if !was && axGranted { app.dictation.configureModifierTrigger() }
         }
     }
 }

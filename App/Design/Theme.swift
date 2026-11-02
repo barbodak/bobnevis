@@ -73,8 +73,65 @@ enum Theme {
         static let transcript = farsi(17, weight: .light)
     }
 
-    enum FarsiWeight {
+    /// Bundled Persian typefaces the user can pick for transcripts (all OFL).
+    enum Typeface: String, CaseIterable, Identifiable {
+        case vazirmatn, plex, estedad, shabnam
+        var id: String { rawValue }
+        var displayName: String {
+            switch self {
+            case .vazirmatn: return "Vazirmatn"
+            case .plex: return "IBM Plex Sans Arabic"
+            case .estedad: return "Estedad"
+            case .shabnam: return "Shabnam"
+            }
+        }
+        func postScriptName(_ weight: FarsiWeight) -> String {
+            switch self {
+            case .vazirmatn: return weight.postScriptName
+            case .plex:
+                switch weight {
+                case .thin: return "IBMPlexSansArabic-Thin"
+                case .extraLight: return "IBMPlexSansArabic-ExtraLight"
+                case .light: return "IBMPlexSansArabic-Light"
+                default: return "IBMPlexSansArabic-Regular"
+                }
+            case .estedad:
+                switch weight {
+                case .thin: return "Estedad-Thin"
+                case .extraLight: return "Estedad-ExtraLight"
+                case .light: return "Estedad-Light"
+                default: return "Estedad-Regular"
+                }
+            case .shabnam:
+                switch weight {
+                case .thin, .extraLight: return "Shabnam-Thin"
+                case .light: return "Shabnam-Light"
+                default: return "Shabnam"
+                }
+            }
+        }
+    }
+
+    /// The transcript font from user preferences (Settings → Appearance).
+    static func transcriptFont(typeface: String, weight: String, size: Double) -> Font {
+        let face = Typeface(rawValue: typeface) ?? .vazirmatn
+        let w = FarsiWeight(rawValue: weight) ?? .light
+        return .custom(face.postScriptName(w), size: size)
+    }
+
+    enum FarsiWeight: String, CaseIterable, Identifiable {
         case thin, extraLight, light, regular, medium, bold
+        var id: String { rawValue }
+        var displayName: String {
+            switch self {
+            case .thin: return "Thin"
+            case .extraLight: return "Extra Light"
+            case .light: return "Light"
+            case .regular: return "Regular"
+            case .medium: return "Medium"
+            case .bold: return "Bold"
+            }
+        }
         var postScriptName: String {
             switch self {
             case .thin: return "Vazirmatn-Thin"

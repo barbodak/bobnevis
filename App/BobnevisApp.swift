@@ -60,8 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 enum FontRegistry {
     static func registerBundledFonts() {
-        let urls = (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [])
-            + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
+        let urls = ["ttf", "otf"].flatMap { ext in
+            (Bundle.main.urls(forResourcesWithExtension: ext, subdirectory: nil) ?? [])
+                + (Bundle.main.urls(forResourcesWithExtension: ext, subdirectory: "Fonts") ?? [])
+        }
         for url in urls {
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }

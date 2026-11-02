@@ -9,6 +9,10 @@ import Observation
 extension KeyboardShortcuts.Name {
     /// Global dictation: tap to start/stop, or hold to talk.
     static let toggleDictation = Self("toggleDictation", default: .init(.space, modifiers: [.option]))
+    /// Esc while dictating cancels (only registered during a session).
+    static let cancelDictation = Self("cancelDictation", default: .init(.escape))
+    /// Pastes the last dictation again (safety net when typing went to the wrong place).
+    static let pasteLastDictation = Self("pasteLastDictation", default: .init(.v, modifiers: [.control, .command]))
 }
 
 /// Global dictation: the hotkey starts listening, words are typed live into the
@@ -36,6 +40,8 @@ final class DictationController {
     @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var hud: DictationHUDController?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var lastText = ""
+    @ObservationIgnored private var modifierHotkey: ModifierHotkey?
 
     init(app: AppModel) {
         self.app = app
@@ -53,6 +59,38 @@ final class DictationController {
         hud = DictationHUDController(controller: self)
         KeyboardShortcuts.onKeyDown(for: .toggleDictation) { [weak self] in self?.keyDown() }
         KeyboardShortcuts.onKeyUp(for: .toggleDictation) { [weak self] in self?.keyUp() }
+        KeyboardShortcuts.onKeyDown(for: .cancelDictation) { [weak self] in
+            guard let self, self.isActive else { return }
+            self.cancel()
+            self.show(.done(String(localized: "Cancelled")))
+        }
+        KeyboardShortcuts.disable(.cancelDictation)
+        KeyboardShortcuts.onKeyDown(for: .pasteLastDictation) { [weak self] in self?.pasteLast() }
+        configureModifierTrigger()
+    }
+
+    /// (Re)creates the single-modifier trigger from preferences. Needs Accessibility;
+    /// called again when settings change or permission is granted.
+    func configureModifierTrigger() {
+        modifierHotkey?.stop()
+        modifierHotkey = nil
+        guard let raw = UserDefaults.standard.string(forKey: Prefs.Key.modifierTrigger),
+              let key = ModifierHotkey.Key(rawValue: raw), LiveTyper.isTrusted else { return }
+        let hotkey = ModifierHotkey(key: key)
+        hotkey.onToggle = { [weak self] in self?.toggle() }
+        hotkey.onHoldStart = { [weak self] in
+            guard let self, !self.isActive else { return }
+            Task { await self.start() }
+        }
+        hotkey.onHoldEnd = { [weak self] in
+            guard let self, self.isActive else { return }
+            Task { await self.stop() }
+        }
+        hotkey.onCancel = { [weak self] in
+            guard let self, self.isActive else { return }
+            self.cancel()
+        }
+        if hotkey.start() { modifierHotkey = hotkey }
     }
 
     // MARK: - Hotkey
@@ -88,6 +126,8 @@ final class DictationController {
             return
         }
         dismissTask?.cancel()
+        KeyboardShortcuts.enable(.cancelDictation)
+        Sound.start()
         targetAppName = NSWorkspace.shared.frontmostApplication?.localizedName
         update = LiveUpdate(confirmed: "", tentative: "", elapsed: 0, level: 0)
         phase = .preparing
@@ -131,6 +171,8 @@ final class DictationController {
             return
         }
         phase = .finishing
+        KeyboardShortcuts.disable(.cancelDictation)
+        Sound.stop()
         let transcript = await session.stop()
         self.session = nil
 
@@ -152,11 +194,13 @@ final class DictationController {
             }
         }
         typer.end()
+        if !text.isEmpty { lastText = PersianNormalizer.stripBidiControls(text) }
         save(transcript, text: text)
         show(.done(message))
     }
 
     func cancel() {
+        KeyboardShortcuts.disable(.cancelDictation)
         session?.cancel()
         session = nil
         typer.end()
@@ -211,8 +255,30 @@ final class DictationController {
         }
     }
 
+    /// Copies the last dictation and pastes it into the focused app.
+    func pasteLast() {
+        guard !lastText.isEmpty, !isActive else { return }
+        copyToClipboard(lastText)
+        let src = CGEventSource(stateID: .privateState)
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down) // V
+            e?.flags = .maskCommand
+            e?.post(tap: .cghidEventTap)
+        }
+    }
+
     private func copyToClipboard(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+/// Subtle start/stop feedback sounds (can be turned off in Settings).
+enum Sound {
+    static func start() { play("Tink") }
+    static func stop() { play("Pop") }
+    private static func play(_ name: String) {
+        guard UserDefaults.standard.bool(forKey: Prefs.Key.playSounds) else { return }
+        NSSound(named: NSSound.Name(name))?.play()
     }
 }

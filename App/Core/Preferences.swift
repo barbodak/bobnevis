@@ -14,6 +14,12 @@ enum Prefs {
         static let onboardingDone = "onboardingDone"
         static let showInMenuBar = "showInMenuBar"
         static let saveDictations = "saveDictations"
+        static let playSounds = "playSounds"
+        /// "none" or a ModifierHotkey.Key raw value (rightOption, fn, rightCommand).
+        static let modifierTrigger = "modifierTrigger"
+        static let transcriptTypeface = "transcriptTypeface"
+        static let transcriptWeight = "transcriptWeight"
+        static let transcriptSize = "transcriptSize"
     }
 
     static func register() {
@@ -27,6 +33,11 @@ enum Prefs {
             Key.onboardingDone: false,
             Key.showInMenuBar: true,
             Key.saveDictations: true,
+            Key.playSounds: true,
+            Key.modifierTrigger: "rightOption",
+            Key.transcriptTypeface: "vazirmatn",
+            Key.transcriptWeight: "light",
+            Key.transcriptSize: 17.0,
         ])
     }
 

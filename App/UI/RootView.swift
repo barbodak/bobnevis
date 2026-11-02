@@ -85,6 +85,10 @@ struct DictationTip: View {
         HStack(spacing: 6) {
             Text("Dictate into any app with")
             ShortcutKeyCaps()
+            if let key = ModifierHotkey.Key(rawValue: UserDefaults.standard.string(forKey: Prefs.Key.modifierTrigger) ?? "") {
+                Text("or")
+                KeyCap(label: key.displayName)
+            }
             Text(Prefs.holdToTalk ? "(tap, or hold to talk)" : "")
         }
         .font(Theme.Fonts.ui(12))
@@ -92,6 +96,7 @@ struct DictationTip: View {
     }
 }
 
+import BobnevisDictation
 import KeyboardShortcuts
 struct ShortcutKeyCaps: View {
     var body: some View {

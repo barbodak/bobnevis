@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		08049A3CA611FE6E95674380 /* IBMPlexSansArabic-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */; };
 		116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058357E1CB2775212D6A6AE0 /* RootView.swift */; };
 		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
 		1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */; };
@@ -18,15 +19,26 @@
 		36C319FBA2CCB2B4EFCCA8C2 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0DE9746AAD9B302296E03A7 /* BobnevisCore */; };
 		3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD90158B19F17904166FC04 /* SettingsView.swift */; };
 		42CD29D9B53A8669A935BE92 /* BobnevisIntegrations in Frameworks */ = {isa = PBXBuildFile; productRef = 7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */; };
+		45E8F737E1A032FBA02473B5 /* IBMPlexSansArabic-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E12ABEA0AE576D96EF948506 /* IBMPlexSansArabic-Light.ttf */; };
 		4FCD07BCDFB210FAA3B17AFF /* MenuBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3639933C47013359D6B2A1B7 /* MenuBar.swift */; };
 		523139CCB3F904160E53D505 /* TranscriptExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C03479D3C2C10417F20A935 /* TranscriptExport.swift */; };
+		5559FFEA42F4A8B41F0DF876 /* IBMPlexSansArabic-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */; };
+		55C7C75A051F70AA88C1DC50 /* Estedad-ExtraLight.otf in Resources */ = {isa = PBXBuildFile; fileRef = 349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */; };
+		67362B13CEA1C1112C982C99 /* IBMPlexSansArabic-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */; };
 		6935F857510E3F33B9324901 /* Vazirmatn-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */; };
 		6B2496EF8DDE6DB606DDF6E1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98846080B36F401619F3B797 /* Theme.swift */; };
+		7241856413A9199DDF1F4532 /* Estedad-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = 18F17C6E13800DA249632F1B /* Estedad-Regular.otf */; };
+		7505567AC4CBEED406215C25 /* Estedad-Light.otf in Resources */ = {isa = PBXBuildFile; fileRef = A5839B2EF80DDC680F1F75F6 /* Estedad-Light.otf */; };
+		765207EA05637F6BAF8A7617 /* Estedad-Thin.otf in Resources */ = {isa = PBXBuildFile; fileRef = 4B3115143030A2440BBB233C /* Estedad-Thin.otf */; };
 		76B3CB40E4BBE9F1F8CBBC5B /* BobnevisStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 93B9444056EE77818AFF1323 /* BobnevisStorage */; };
+		78F4FAB7B436D4733FE889B5 /* Shabnam.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 14E7BD87B6F1C6B8925DA8A3 /* Shabnam.ttf */; };
 		7A28934B5F8CFB41251A96F1 /* LiveRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */; };
+		8B11A038C468FFD752825B97 /* Shabnam-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4BC050065E7E8878644380DA /* Shabnam-Light.ttf */; };
 		906F84055980138E0C64104F /* Vazirmatn-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */; };
 		95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */; };
 		97B8AB2DF3A573E32C33F583 /* ProjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678DE8565C53742D3BE18833 /* ProjectView.swift */; };
+		9D999D7AFDA05B0CF1DAE21F /* Shabnam-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4F0BABD54C21CBA7DD35340C /* Shabnam-Thin.ttf */; };
+		9F7CED9E799BF7FB8F30810B /* FONTS-LICENSES.md in Resources */ = {isa = PBXBuildFile; fileRef = 0205356C0D68F9CD4534A7FD /* FONTS-LICENSES.md */; };
 		A1F508530E0F8B2AE80F126D /* DebugTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56FECE7FC689F32182CA7E7 /* DebugTools.swift */; };
 		AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C967447338C5B333FB175C81 /* SidebarView.swift */; };
 		B0D78B6157A732CE2423D0A7 /* Vazirmatn-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */; };
@@ -43,28 +55,39 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0205356C0D68F9CD4534A7FD /* FONTS-LICENSES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FONTS-LICENSES.md"; sourceTree = "<group>"; };
 		058357E1CB2775212D6A6AE0 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Thin.ttf"; sourceTree = "<group>"; };
+		14E7BD87B6F1C6B8925DA8A3 /* Shabnam.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Shabnam.ttf; sourceTree = "<group>"; };
 		15797147EE618084A94C692B /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		18F17C6E13800DA249632F1B /* Estedad-Regular.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-Regular.otf"; sourceTree = "<group>"; };
 		19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Light.ttf"; sourceTree = "<group>"; };
 		2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRecorder.swift; sourceTree = "<group>"; };
 		2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-ExtraLight.ttf"; sourceTree = "<group>"; };
+		349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-ExtraLight.otf"; sourceTree = "<group>"; };
 		3639933C47013359D6B2A1B7 /* MenuBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBar.swift; sourceTree = "<group>"; };
 		37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobnevisApp.swift; sourceTree = "<group>"; };
+		4B3115143030A2440BBB233C /* Estedad-Thin.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-Thin.otf"; sourceTree = "<group>"; };
+		4BC050065E7E8878644380DA /* Shabnam-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Shabnam-Light.ttf"; sourceTree = "<group>"; };
 		4CD90158B19F17904166FC04 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		4E15B84B11D9D5D6514A1116 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		4F0BABD54C21CBA7DD35340C /* Shabnam-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Shabnam-Thin.ttf"; sourceTree = "<group>"; };
 		50D1E6B0709D0BF9E4281E3F /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionQueue.swift; sourceTree = "<group>"; };
 		678DE8565C53742D3BE18833 /* ProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectView.swift; sourceTree = "<group>"; };
 		73F9F7E2B8E47E97278C3D3F /* Mascot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mascot.swift; sourceTree = "<group>"; };
+		7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Thin.ttf"; sourceTree = "<group>"; };
 		7C03479D3C2C10417F20A935 /* TranscriptExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptExport.swift; sourceTree = "<group>"; };
 		7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bobnevis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Regular.ttf"; sourceTree = "<group>"; };
 		977BF59221417CB298FAB664 /* BobnevisKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BobnevisKit; path = Packages/BobnevisKit; sourceTree = SOURCE_ROOT; };
 		98846080B36F401619F3B797 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-ExtraLight.ttf"; sourceTree = "<group>"; };
 		9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Vazirmatn-OFL.txt"; sourceTree = "<group>"; };
 		9FF50BED8868D248977D2B1E /* Vazirmatn-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Medium.ttf"; sourceTree = "<group>"; };
 		A3174000A9F08A59A550AA5D /* Vazirmatn-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Bold.ttf"; sourceTree = "<group>"; };
 		A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		A5839B2EF80DDC680F1F75F6 /* Estedad-Light.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-Light.otf"; sourceTree = "<group>"; };
 		BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHUD.swift; sourceTree = "<group>"; };
 		C035171B91B3A8B4B792D335 /* DictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationController.swift; sourceTree = "<group>"; };
 		C56FECE7FC689F32182CA7E7 /* DebugTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugTools.swift; sourceTree = "<group>"; };
@@ -72,6 +95,7 @@
 		CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerBar.swift; sourceTree = "<group>"; };
 		DD77ABC7F86753A214C542E9 /* EntryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryCard.swift; sourceTree = "<group>"; };
 		DE7A87AE7596C0CBEEBDFCD3 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E12ABEA0AE576D96EF948506 /* IBMPlexSansArabic-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Light.ttf"; sourceTree = "<group>"; };
 		E2B61FF91A194ECD02C20ACF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Regular.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -177,6 +201,18 @@
 		6F3C500FDCA9A155081E0F9C /* Fonts */ = {
 			isa = PBXGroup;
 			children = (
+				349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */,
+				A5839B2EF80DDC680F1F75F6 /* Estedad-Light.otf */,
+				18F17C6E13800DA249632F1B /* Estedad-Regular.otf */,
+				4B3115143030A2440BBB233C /* Estedad-Thin.otf */,
+				0205356C0D68F9CD4534A7FD /* FONTS-LICENSES.md */,
+				9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */,
+				E12ABEA0AE576D96EF948506 /* IBMPlexSansArabic-Light.ttf */,
+				85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */,
+				7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */,
+				4BC050065E7E8878644380DA /* Shabnam-Light.ttf */,
+				4F0BABD54C21CBA7DD35340C /* Shabnam-Thin.ttf */,
+				14E7BD87B6F1C6B8925DA8A3 /* Shabnam.ttf */,
 				A3174000A9F08A59A550AA5D /* Vazirmatn-Bold.ttf */,
 				2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */,
 				19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */,
@@ -312,6 +348,18 @@
 			buildActionMask = 2147483647;
 			files = (
 				354F9A3E74F3C87D1B188AC7 /* Assets.xcassets in Resources */,
+				55C7C75A051F70AA88C1DC50 /* Estedad-ExtraLight.otf in Resources */,
+				7505567AC4CBEED406215C25 /* Estedad-Light.otf in Resources */,
+				7241856413A9199DDF1F4532 /* Estedad-Regular.otf in Resources */,
+				765207EA05637F6BAF8A7617 /* Estedad-Thin.otf in Resources */,
+				9F7CED9E799BF7FB8F30810B /* FONTS-LICENSES.md in Resources */,
+				08049A3CA611FE6E95674380 /* IBMPlexSansArabic-ExtraLight.ttf in Resources */,
+				45E8F737E1A032FBA02473B5 /* IBMPlexSansArabic-Light.ttf in Resources */,
+				5559FFEA42F4A8B41F0DF876 /* IBMPlexSansArabic-Regular.ttf in Resources */,
+				67362B13CEA1C1112C982C99 /* IBMPlexSansArabic-Thin.ttf in Resources */,
+				8B11A038C468FFD752825B97 /* Shabnam-Light.ttf in Resources */,
+				9D999D7AFDA05B0CF1DAE21F /* Shabnam-Thin.ttf in Resources */,
+				78F4FAB7B436D4733FE889B5 /* Shabnam.ttf in Resources */,
 				FFD826395E50BF8ED572067C /* Vazirmatn-Bold.ttf in Resources */,
 				E647AC6B0E339CD09BCDC526 /* Vazirmatn-ExtraLight.ttf in Resources */,
 				2C114F589B34E8B084DAC93D /* Vazirmatn-Light.ttf in Resources */,

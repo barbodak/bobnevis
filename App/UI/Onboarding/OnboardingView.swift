@@ -156,7 +156,9 @@ private struct PermissionsStep: View {
         }
         .onReceive(timer) { _ in
             micGranted = MicrophoneCapture.permissionStatus == .authorized
+            let was = axGranted
             axGranted = LiveTyper.isTrusted
+            if !was && axGranted { app.dictation.configureModifierTrigger() }
         }
     }
 }

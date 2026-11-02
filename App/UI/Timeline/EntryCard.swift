@@ -164,13 +164,16 @@ struct TranscriptText: View {
     let text: String
     var dimmed = false
     var tail: String = ""
+    @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
+    @AppStorage(Prefs.Key.transcriptWeight) private var weight = "light"
+    @AppStorage(Prefs.Key.transcriptSize) private var size = 17.0
 
     var body: some View {
         let rtl = PersianNormalizer.containsPersian(text + tail)
         (Text(text).foregroundColor(dimmed ? Theme.inkSecondary : Theme.ink)
          + Text(tail.isEmpty ? "" : (text.isEmpty ? "" : " ") + tail).foregroundColor(Theme.inkTertiary))
-            .font(Theme.Fonts.transcript)
-            .lineSpacing(Theme.transcriptLineSpacing)
+            .font(Theme.transcriptFont(typeface: typeface, weight: weight, size: size))
+            .lineSpacing(size * 0.42)
             .textSelection(.enabled)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
