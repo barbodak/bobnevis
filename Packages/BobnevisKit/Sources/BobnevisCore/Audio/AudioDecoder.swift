@@ -1,0 +1,126 @@
+import AVFoundation
+import Foundation
+
+public enum AudioDecoderError: LocalizedError {
+    case noAudioTrack
+    case unsupportedFormat(String)
+    case readFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .noAudioTrack: return "This file has no audio track."
+        case .unsupportedFormat(let s): return "Unsupported audio format: \(s)"
+        case .readFailed(let s): return "Couldn't read the audio: \(s)"
+        }
+    }
+}
+
+/// Decodes any supported audio/video file into 16 kHz mono Float32 samples,
+/// the input format Whisper models expect.
+public enum AudioDecoder {
+    public static let sampleRate: Double = 16_000
+
+    /// File extensions the app accepts (drag & drop / open panel).
+    public static let supportedExtensions: Set<String> = [
+        "wav", "wave", "aif", "aiff", "aifc", "caf", "m4a", "mp4", "m4v", "mov",
+        "mp3", "aac", "flac", "ogg", "oga", "opus", "3gp", "amr", "webm",
+    ]
+
+    public static func decode(url: URL) async throws -> [Float] {
+        let ext = url.pathExtension.lowercased()
+        if ["ogg", "oga", "opus"].contains(ext) || OggOpusDecoder.looksLikeOgg(url: url) {
+            return try await Task.detached(priority: .userInitiated) {
+                let (samples, rate) = try OggOpusDecoder.decode(url: url)
+                return try resample(samples, from: rate)
+            }.value
+        }
+        return try await decodeWithAVFoundation(url: url)
+    }
+
+    public static func duration(ofSamples count: Int) -> TimeInterval {
+        TimeInterval(count) / sampleRate
+    }
+
+    // MARK: - AVFoundation
+
+    static func decodeWithAVFoundation(url: URL) async throws -> [Float] {
+        let asset = AVURLAsset(url: url)
+        let tracks: [AVAssetTrack]
+        do {
+            tracks = try await asset.loadTracks(withMediaType: .audio)
+        } catch {
+            throw AudioDecoderError.unsupportedFormat(url.pathExtension)
+        }
+        guard let track = tracks.first else { throw AudioDecoderError.noAudioTrack }
+
+        return try await Task.detached(priority: .userInitiated) {
+            let reader = try AVAssetReader(asset: asset)
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: sampleRate,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ]
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+            output.alwaysCopiesSampleData = false
+            guard reader.canAdd(output) else { throw AudioDecoderError.unsupportedFormat(url.pathExtension) }
+            reader.add(output)
+            guard reader.startReading() else {
+                throw AudioDecoderError.readFailed(reader.error?.localizedDescription ?? "unknown error")
+            }
+
+            var samples: [Float] = []
+            while let buffer = output.copyNextSampleBuffer() {
+                guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+                let length = CMBlockBufferGetDataLength(block)
+                var chunk = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+                chunk.withUnsafeMutableBytes { raw in
+                    _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+                }
+                samples.append(contentsOf: chunk)
+            }
+            if reader.status == .failed {
+                throw AudioDecoderError.readFailed(reader.error?.localizedDescription ?? "unknown error")
+            }
+            return samples
+        }.value
+    }
+
+    // MARK: - Resampling
+
+    /// Converts mono Float32 samples at `rate` to 16 kHz.
+    public static func resample(_ samples: [Float], from rate: Double) throws -> [Float] {
+        if rate == sampleRate || samples.isEmpty { return samples }
+        guard
+            let inFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
+            let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false),
+            let converter = AVAudioConverter(from: inFormat, to: outFormat),
+            let inBuffer = AVAudioPCMBuffer(pcmFormat: inFormat, frameCapacity: AVAudioFrameCount(samples.count))
+        else { throw AudioDecoderError.readFailed("resampler setup failed") }
+
+        inBuffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { src in
+            inBuffer.floatChannelData![0].update(from: src.baseAddress!, count: samples.count)
+        }
+        let capacity = AVAudioFrameCount(Double(samples.count) * sampleRate / rate) + 1024
+        guard let outBuffer = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: capacity) else {
+            throw AudioDecoderError.readFailed("resampler buffer failed")
+        }
+        var consumed = false
+        var error: NSError?
+        let status = converter.convert(to: outBuffer, error: &error) { _, inputStatus in
+            if consumed {
+                inputStatus.pointee = .endOfStream
+                return nil
+            }
+            consumed = true
+            inputStatus.pointee = .haveData
+            return inBuffer
+        }
+        if status == .error { throw AudioDecoderError.readFailed(error?.localizedDescription ?? "resample failed") }
+        return Array(UnsafeBufferPointer(start: outBuffer.floatChannelData![0], count: Int(outBuffer.frameLength)))
+    }
+}

@@ -1,0 +1,118 @@
+import BobnevisCore
+import Foundation
+import SwiftData
+
+/// A conversation-like container of transcripts (one sidebar row).
+@Model
+public final class Project {
+    public enum Kind: String, Codable, Sendable {
+        case regular
+        /// Built-in project that collects global-hotkey dictations.
+        case dictations
+    }
+
+    public var id: UUID = UUID()
+    public var title: String = ""
+    public var createdAt: Date = Date()
+    public var updatedAt: Date = Date()
+    public var kindRaw: String = Kind.regular.rawValue
+    @Relationship(deleteRule: .cascade, inverse: \Entry.project)
+    public var entries: [Entry]? = []
+
+    public init(title: String, kind: Kind = .regular) {
+        self.id = UUID()
+        self.title = title
+        self.kindRaw = kind.rawValue
+        self.createdAt = Date()
+        self.updatedAt = Date()
+    }
+
+    public var kind: Kind { Kind(rawValue: kindRaw) ?? .regular }
+
+    public var sortedEntries: [Entry] {
+        (entries ?? []).sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Short preview for the sidebar.
+    public var preview: String {
+        sortedEntries.last(where: { !$0.text.isEmpty })?.text ?? ""
+    }
+}
+
+/// One transcript inside a project: a dropped file, a live recording or a dictation.
+@Model
+public final class Entry {
+    public enum Kind: String, Codable, Sendable {
+        case file, live, dictation
+    }
+
+    public enum Status: String, Codable, Sendable {
+        case queued, transcribing, done, failed
+    }
+
+    public var id: UUID = UUID()
+    public var kindRaw: String = Kind.file.rawValue
+    public var statusRaw: String = Status.done.rawValue
+    /// File name for `.file`; nil for live recordings.
+    public var sourceName: String?
+    public var createdAt: Date = Date()
+    public var duration: Double = 0
+    public var text: String = ""
+    public var segmentsData: Data?
+    public var language: String?
+    public var modelID: String?
+    public var errorMessage: String?
+    /// Bookmark to the original file so it can be re-transcribed (the app never copies audio).
+    public var sourceBookmark: Data?
+    public var project: Project?
+
+    public init(kind: Kind, sourceName: String? = nil, status: Status = .done) {
+        self.id = UUID()
+        self.kindRaw = kind.rawValue
+        self.statusRaw = status.rawValue
+        self.sourceName = sourceName
+        self.createdAt = Date()
+    }
+
+    public var kind: Kind { Kind(rawValue: kindRaw) ?? .file }
+
+    public var status: Status {
+        get { Status(rawValue: statusRaw) ?? .done }
+        set { statusRaw = newValue.rawValue }
+    }
+
+    public var segments: [TranscriptSegment] {
+        get {
+            guard let segmentsData else { return [] }
+            return (try? JSONDecoder().decode([TranscriptSegment].self, from: segmentsData)) ?? []
+        }
+        set { segmentsData = try? JSONEncoder().encode(newValue) }
+    }
+
+    public func apply(_ transcript: Transcript, text: String, modelID: String?) {
+        self.text = text
+        self.segments = transcript.segments
+        self.duration = transcript.duration
+        self.language = transcript.language
+        self.modelID = modelID
+        self.status = .done
+        self.errorMessage = nil
+    }
+}
+
+public enum BobnevisSchema {
+    public static let models: [any PersistentModel.Type] = [Project.self, Entry.self]
+
+    public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+        let config: ModelConfiguration
+        if inMemory {
+            config = ModelConfiguration(isStoredInMemoryOnly: true)
+        } else {
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Bobnevis", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            config = ModelConfiguration(url: dir.appendingPathComponent("Library.store"))
+        }
+        return try ModelContainer(for: Schema(models), configurations: config)
+    }
+}
