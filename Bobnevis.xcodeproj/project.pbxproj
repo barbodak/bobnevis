@@ -1,0 +1,585 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058357E1CB2775212D6A6AE0 /* RootView.swift */; };
+		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
+		1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */; };
+		2555CB470048F60AC89514AA /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */; };
+		282E968FB9426130C8F8E000 /* DictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C035171B91B3A8B4B792D335 /* DictationController.swift */; };
+		2C114F589B34E8B084DAC93D /* Vazirmatn-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */; };
+		30146ECD1FE2A5B2FB740921 /* Mascot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F9F7E2B8E47E97278C3D3F /* Mascot.swift */; };
+		354F9A3E74F3C87D1B188AC7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E2B61FF91A194ECD02C20ACF /* Assets.xcassets */; };
+		36C319FBA2CCB2B4EFCCA8C2 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0DE9746AAD9B302296E03A7 /* BobnevisCore */; };
+		3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD90158B19F17904166FC04 /* SettingsView.swift */; };
+		42CD29D9B53A8669A935BE92 /* BobnevisIntegrations in Frameworks */ = {isa = PBXBuildFile; productRef = 7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */; };
+		4FCD07BCDFB210FAA3B17AFF /* MenuBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3639933C47013359D6B2A1B7 /* MenuBar.swift */; };
+		523139CCB3F904160E53D505 /* TranscriptExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C03479D3C2C10417F20A935 /* TranscriptExport.swift */; };
+		6935F857510E3F33B9324901 /* Vazirmatn-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */; };
+		6B2496EF8DDE6DB606DDF6E1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98846080B36F401619F3B797 /* Theme.swift */; };
+		76B3CB40E4BBE9F1F8CBBC5B /* BobnevisStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 93B9444056EE77818AFF1323 /* BobnevisStorage */; };
+		7A28934B5F8CFB41251A96F1 /* LiveRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */; };
+		906F84055980138E0C64104F /* Vazirmatn-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */; };
+		95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */; };
+		97B8AB2DF3A573E32C33F583 /* ProjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678DE8565C53742D3BE18833 /* ProjectView.swift */; };
+		AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C967447338C5B333FB175C81 /* SidebarView.swift */; };
+		B0D78B6157A732CE2423D0A7 /* Vazirmatn-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */; };
+		BCE802C655780532FC86B8F5 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */; };
+		CE25B1850315D2DE56712091 /* TranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */; };
+		D7D6EDA39F75F6705497D272 /* DictationHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */; };
+		DBA06C6EBB51823BC3DC9EBA /* EntryCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD77ABC7F86753A214C542E9 /* EntryCard.swift */; };
+		E3F597C3240F46AADA652262 /* BobnevisDictation in Frameworks */ = {isa = PBXBuildFile; productRef = 29041A39AD11212C38AC5302 /* BobnevisDictation */; };
+		E416DD6DE07781B00652A48B /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7A87AE7596C0CBEEBDFCD3 /* Components.swift */; };
+		E647AC6B0E339CD09BCDC526 /* Vazirmatn-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */; };
+		EFD85F9216867049412144E4 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50D1E6B0709D0BF9E4281E3F /* Preferences.swift */; };
+		F5D6CACA951D4D9BFDD90031 /* Vazirmatn-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9FF50BED8868D248977D2B1E /* Vazirmatn-Medium.ttf */; };
+		FFD826395E50BF8ED572067C /* Vazirmatn-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A3174000A9F08A59A550AA5D /* Vazirmatn-Bold.ttf */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		058357E1CB2775212D6A6AE0 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Thin.ttf"; sourceTree = "<group>"; };
+		15797147EE618084A94C692B /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Light.ttf"; sourceTree = "<group>"; };
+		2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRecorder.swift; sourceTree = "<group>"; };
+		2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-ExtraLight.ttf"; sourceTree = "<group>"; };
+		3639933C47013359D6B2A1B7 /* MenuBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBar.swift; sourceTree = "<group>"; };
+		37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobnevisApp.swift; sourceTree = "<group>"; };
+		4CD90158B19F17904166FC04 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		4E15B84B11D9D5D6514A1116 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		50D1E6B0709D0BF9E4281E3F /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
+		623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionQueue.swift; sourceTree = "<group>"; };
+		678DE8565C53742D3BE18833 /* ProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectView.swift; sourceTree = "<group>"; };
+		73F9F7E2B8E47E97278C3D3F /* Mascot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mascot.swift; sourceTree = "<group>"; };
+		7C03479D3C2C10417F20A935 /* TranscriptExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptExport.swift; sourceTree = "<group>"; };
+		7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bobnevis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		977BF59221417CB298FAB664 /* BobnevisKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BobnevisKit; path = Packages/BobnevisKit; sourceTree = SOURCE_ROOT; };
+		98846080B36F401619F3B797 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Vazirmatn-OFL.txt"; sourceTree = "<group>"; };
+		9FF50BED8868D248977D2B1E /* Vazirmatn-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Medium.ttf"; sourceTree = "<group>"; };
+		A3174000A9F08A59A550AA5D /* Vazirmatn-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Bold.ttf"; sourceTree = "<group>"; };
+		A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHUD.swift; sourceTree = "<group>"; };
+		C035171B91B3A8B4B792D335 /* DictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationController.swift; sourceTree = "<group>"; };
+		C967447338C5B333FB175C81 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerBar.swift; sourceTree = "<group>"; };
+		DD77ABC7F86753A214C542E9 /* EntryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryCard.swift; sourceTree = "<group>"; };
+		DE7A87AE7596C0CBEEBDFCD3 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E2B61FF91A194ECD02C20ACF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Regular.ttf"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		78D68A40ADEE08F39B9FB5AB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				36C319FBA2CCB2B4EFCCA8C2 /* BobnevisCore in Frameworks */,
+				76B3CB40E4BBE9F1F8CBBC5B /* BobnevisStorage in Frameworks */,
+				E3F597C3240F46AADA652262 /* BobnevisDictation in Frameworks */,
+				42CD29D9B53A8669A935BE92 /* BobnevisIntegrations in Frameworks */,
+				2555CB470048F60AC89514AA /* KeyboardShortcuts in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		07ABCA51C47548F5B74B39C3 /* HUD */ = {
+			isa = PBXGroup;
+			children = (
+				BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */,
+			);
+			path = HUD;
+			sourceTree = "<group>";
+		};
+		096772E9E0DD3DDEBFDCD545 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		212102F7BC8622F3CDBBC263 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				15797147EE618084A94C692B /* Base.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		367552B5067756829AA9063A /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				DE7A87AE7596C0CBEEBDFCD3 /* Components.swift */,
+				73F9F7E2B8E47E97278C3D3F /* Mascot.swift */,
+				98846080B36F401619F3B797 /* Theme.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
+		48345629C51E604A0CAE9BD8 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				4E15B84B11D9D5D6514A1116 /* AppModel.swift */,
+				C035171B91B3A8B4B792D335 /* DictationController.swift */,
+				2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */,
+				50D1E6B0709D0BF9E4281E3F /* Preferences.swift */,
+				7C03479D3C2C10417F20A935 /* TranscriptExport.swift */,
+				623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		5B53ED95359C336A8FD51806 /* Sidebar */ = {
+			isa = PBXGroup;
+			children = (
+				C967447338C5B333FB175C81 /* SidebarView.swift */,
+			);
+			path = Sidebar;
+			sourceTree = "<group>";
+		};
+		667D2C1D011385A7733EBD8C /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				977BF59221417CB298FAB664 /* BobnevisKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		69A3C695A2B65E66C3C9C8C6 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		6BC4DB52087EB063CD794B10 = {
+			isa = PBXGroup;
+			children = (
+				DD0E2250F3DE18FE75C0A8F2 /* App */,
+				212102F7BC8622F3CDBBC263 /* Config */,
+				667D2C1D011385A7733EBD8C /* Packages */,
+				096772E9E0DD3DDEBFDCD545 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6F3C500FDCA9A155081E0F9C /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				A3174000A9F08A59A550AA5D /* Vazirmatn-Bold.ttf */,
+				2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */,
+				19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */,
+				9FF50BED8868D248977D2B1E /* Vazirmatn-Medium.ttf */,
+				9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */,
+				EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */,
+				1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		835AC4D58ED8AB2098520C71 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				4CD90158B19F17904166FC04 /* SettingsView.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		C48B63D82F9EC7F50CF341F1 /* Timeline */ = {
+			isa = PBXGroup;
+			children = (
+				CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */,
+				DD77ABC7F86753A214C542E9 /* EntryCard.swift */,
+				678DE8565C53742D3BE18833 /* ProjectView.swift */,
+			);
+			path = Timeline;
+			sourceTree = "<group>";
+		};
+		CA30E4824D08BB75849988EF /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				E2B61FF91A194ECD02C20ACF /* Assets.xcassets */,
+				6F3C500FDCA9A155081E0F9C /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		DD0E2250F3DE18FE75C0A8F2 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */,
+				48345629C51E604A0CAE9BD8 /* Core */,
+				367552B5067756829AA9063A /* Design */,
+				CA30E4824D08BB75849988EF /* Resources */,
+				DD92D561D8B5E149BC509B26 /* UI */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		DD92D561D8B5E149BC509B26 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				3639933C47013359D6B2A1B7 /* MenuBar.swift */,
+				058357E1CB2775212D6A6AE0 /* RootView.swift */,
+				07ABCA51C47548F5B74B39C3 /* HUD */,
+				69A3C695A2B65E66C3C9C8C6 /* Onboarding */,
+				835AC4D58ED8AB2098520C71 /* Settings */,
+				5B53ED95359C336A8FD51806 /* Sidebar */,
+				C48B63D82F9EC7F50CF341F1 /* Timeline */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		8B1FC574ADB6AE2A7F612C0E /* Bobnevis */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3375CCC57D319597FEBF7E64 /* Build configuration list for PBXNativeTarget "Bobnevis" */;
+			buildPhases = (
+				DA9DA5AA58BA221CFA45B6B5 /* Sources */,
+				09180278EC4F67AE832DE9C1 /* Resources */,
+				78D68A40ADEE08F39B9FB5AB /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Bobnevis;
+			packageProductDependencies = (
+				B0DE9746AAD9B302296E03A7 /* BobnevisCore */,
+				93B9444056EE77818AFF1323 /* BobnevisStorage */,
+				29041A39AD11212C38AC5302 /* BobnevisDictation */,
+				7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */,
+				2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */,
+			);
+			productName = Bobnevis;
+			productReference = 7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6B376FBF015A260592922E36 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					8B1FC574ADB6AE2A7F612C0E = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = BD06B462BA877998241A3C16 /* Build configuration list for PBXProject "Bobnevis" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 6BC4DB52087EB063CD794B10;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				8FC8493EA52CC43155E84EE1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */,
+				0770DCB3E339FBB874D48375 /* XCLocalSwiftPackageReference "Packages/BobnevisKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 096772E9E0DD3DDEBFDCD545 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				8B1FC574ADB6AE2A7F612C0E /* Bobnevis */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		09180278EC4F67AE832DE9C1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				354F9A3E74F3C87D1B188AC7 /* Assets.xcassets in Resources */,
+				FFD826395E50BF8ED572067C /* Vazirmatn-Bold.ttf in Resources */,
+				E647AC6B0E339CD09BCDC526 /* Vazirmatn-ExtraLight.ttf in Resources */,
+				2C114F589B34E8B084DAC93D /* Vazirmatn-Light.ttf in Resources */,
+				F5D6CACA951D4D9BFDD90031 /* Vazirmatn-Medium.ttf in Resources */,
+				B0D78B6157A732CE2423D0A7 /* Vazirmatn-OFL.txt in Resources */,
+				6935F857510E3F33B9324901 /* Vazirmatn-Regular.ttf in Resources */,
+				906F84055980138E0C64104F /* Vazirmatn-Thin.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		DA9DA5AA58BA221CFA45B6B5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */,
+				95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */,
+				E416DD6DE07781B00652A48B /* Components.swift in Sources */,
+				1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */,
+				282E968FB9426130C8F8E000 /* DictationController.swift in Sources */,
+				D7D6EDA39F75F6705497D272 /* DictationHUD.swift in Sources */,
+				DBA06C6EBB51823BC3DC9EBA /* EntryCard.swift in Sources */,
+				7A28934B5F8CFB41251A96F1 /* LiveRecorder.swift in Sources */,
+				30146ECD1FE2A5B2FB740921 /* Mascot.swift in Sources */,
+				4FCD07BCDFB210FAA3B17AFF /* MenuBar.swift in Sources */,
+				BCE802C655780532FC86B8F5 /* OnboardingView.swift in Sources */,
+				EFD85F9216867049412144E4 /* Preferences.swift in Sources */,
+				97B8AB2DF3A573E32C33F583 /* ProjectView.swift in Sources */,
+				116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */,
+				3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */,
+				AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */,
+				6B2496EF8DDE6DB606DDF6E1 /* Theme.swift in Sources */,
+				523139CCB3F904160E53D505 /* TranscriptExport.swift in Sources */,
+				CE25B1850315D2DE56712091 /* TranscriptionQueue.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3C72D84D0C480D01E13B8A21 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 15797147EE618084A94C692B /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8405BF216939DB3DD8B4CA26 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Resources/Bobnevis.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.bobnevis.Bobnevis;
+				PRODUCT_NAME = Bobnevis;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		DDF41812BF03FB83C0BE4360 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Resources/Bobnevis.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.bobnevis.Bobnevis;
+				PRODUCT_NAME = Bobnevis;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		EF98EA06BEC9B96C2AB713B0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 15797147EE618084A94C692B /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3375CCC57D319597FEBF7E64 /* Build configuration list for PBXNativeTarget "Bobnevis" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8405BF216939DB3DD8B4CA26 /* Debug */,
+				DDF41812BF03FB83C0BE4360 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BD06B462BA877998241A3C16 /* Build configuration list for PBXProject "Bobnevis" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3C72D84D0C480D01E13B8A21 /* Debug */,
+				EF98EA06BEC9B96C2AB713B0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0770DCB3E339FBB874D48375 /* XCLocalSwiftPackageReference "Packages/BobnevisKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/BobnevisKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		8FC8493EA52CC43155E84EE1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sindresorhus/KeyboardShortcuts";
+			requirement = {
+				kind = exactVersion;
+				version = 3.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		29041A39AD11212C38AC5302 /* BobnevisDictation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BobnevisDictation;
+		};
+		2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8FC8493EA52CC43155E84EE1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */;
+			productName = KeyboardShortcuts;
+		};
+		7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BobnevisIntegrations;
+		};
+		93B9444056EE77818AFF1323 /* BobnevisStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BobnevisStorage;
+		};
+		B0DE9746AAD9B302296E03A7 /* BobnevisCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BobnevisCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 6B376FBF015A260592922E36 /* Project object */;
+}

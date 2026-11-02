@@ -1,0 +1,80 @@
+import AppKit
+import CoreText
+import SwiftData
+import SwiftUI
+
+@main
+struct BobnevisApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
+
+    var body: some Scene {
+        Window("Bobnevis", id: "main") {
+            RootView()
+                .environment(delegate.app)
+                .modelContainer(delegate.app.container)
+                .frame(minWidth: 760, minHeight: 520)
+        }
+        .defaultSize(width: 1100, height: 760)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .commands { AppCommands(app: delegate.app) }
+
+        Settings {
+            SettingsView()
+                .environment(delegate.app)
+                .modelContainer(delegate.app.container)
+        }
+
+        MenuBarExtra(isInserted: $showInMenuBar) {
+            MenuBarMenu()
+                .environment(delegate.app)
+        } label: {
+            MenuBarIcon()
+                .environment(delegate.app)
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let app: AppModel
+
+    override init() {
+        FontRegistry.registerBundledFonts()
+        app = AppModel()
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        app.dictation.install()
+        app.loadSelectedModel()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false // keep running in the menu bar for the dictation hotkey
+    }
+}
+
+enum FontRegistry {
+    static func registerBundledFonts() {
+        let urls = (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [])
+            + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
+        for url in urls {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+}
+
+struct AppCommands: Commands {
+    let app: AppModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Project") { app.createProject() }
+                .keyboardShortcut("n")
+        }
+        CommandMenu("Dictation") {
+            Button("Start or Stop Dictation") { app.dictation.toggle() }
+        }
+    }
+}

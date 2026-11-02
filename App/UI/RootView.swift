@@ -1,0 +1,102 @@
+import SwiftData
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+    @AppStorage(Prefs.Key.onboardingDone) private var onboardingDone = false
+
+    var body: some View {
+        Group {
+            if onboardingDone {
+                MainView()
+            } else {
+                OnboardingView { onboardingDone = true }
+            }
+        }
+        .background(Theme.background)
+        .tint(Theme.accent)
+        .onChange(of: app.models.installedIDs) { _, _ in app.loadSelectedModel() }
+        .onChange(of: app.models.selectedModelID) { _, _ in app.loadSelectedModel() }
+    }
+}
+
+struct MainView: View {
+    @Environment(AppModel.self) private var app
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
+
+    var body: some View {
+        @Bindable var app = app
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            SidebarView(selection: $app.selectedProjectID)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+        } detail: {
+            if let project = app.project(with: app.selectedProjectID) {
+                ProjectView(project: project)
+                    .id(project.id)
+            } else {
+                WelcomeView()
+            }
+        }
+        .background(Theme.background)
+    }
+}
+
+/// Shown when no project is selected.
+struct WelcomeView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.l) {
+            Mascot(mood: .idle)
+                .frame(width: 130, height: 130)
+            VStack(spacing: 6) {
+                Text("Hi! Drop a voice file or start talking.")
+                    .font(Theme.Fonts.display(22))
+                    .foregroundStyle(Theme.ink)
+                Text("Everything is transcribed on your Mac. Audio is never uploaded or saved.")
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.inkSecondary)
+            }
+            Button {
+                app.createProject()
+            } label: {
+                Label("New project", systemImage: "plus")
+            }
+            .buttonStyle(.clay(.primary, size: .large))
+            DictationTip()
+                .padding(.top, Theme.Spacing.s)
+        }
+        .padding(Theme.Spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+        .dropDestination(for: URL.self) { urls, _ in
+            let project = app.createProject()
+            app.queue.add(urls, to: project)
+            return true
+        }
+    }
+}
+
+/// "Press ⌥Space anywhere to dictate" hint.
+struct DictationTip: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Dictate into any app with")
+            ShortcutKeyCaps()
+            Text(Prefs.holdToTalk ? "(tap, or hold to talk)" : "")
+        }
+        .font(Theme.Fonts.ui(12))
+        .foregroundStyle(Theme.inkTertiary)
+    }
+}
+
+import KeyboardShortcuts
+struct ShortcutKeyCaps: View {
+    var body: some View {
+        if let shortcut = KeyboardShortcuts.getShortcut(for: .toggleDictation) {
+            KeyCap(label: shortcut.description)
+        } else {
+            KeyCap(label: String(localized: "not set"))
+        }
+    }
+}

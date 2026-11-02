@@ -1,0 +1,8 @@
+// Shared build settings. Signing defaults to ad-hoc ("Sign to Run Locally") so
+// anyone can build. To keep macOS permissions (Microphone, Accessibility) across
+// rebuilds, sign with your own team: copy Local.example.xcconfig to Local.xcconfig.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

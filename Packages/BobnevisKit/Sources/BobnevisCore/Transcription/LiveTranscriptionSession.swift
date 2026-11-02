@@ -8,6 +8,15 @@ public struct LiveUpdate: Sendable, Equatable {
     public var elapsed: TimeInterval
     public var level: Float
 
+    public init(confirmed: String = "", tentative: String = "", elapsed: TimeInterval = 0, level: Float = 0) {
+        self.confirmed = confirmed
+        self.tentative = tentative
+        self.elapsed = elapsed
+        self.level = level
+    }
+
+    public static let empty = LiveUpdate()
+
     public var fullText: String {
         [confirmed, tentative].filter { !$0.isEmpty }.joined(separator: " ")
     }

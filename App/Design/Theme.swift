@@ -1,0 +1,153 @@
+import AppKit
+import SwiftUI
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Bobnevis design tokens. Every color, font, radius and shadow lives here, so
+//  the whole look can be changed (or reverted) from this one file.
+//
+//  Vibe: a claymation penguin on snow. Snowy off-white surfaces, navy-black clay
+//  ink, orange beak/feet accent, icy blue and blush peach as soft secondaries,
+//  matte castle-stone for chrome. Clean, Claude-like layout on top.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum Theme {
+    // MARK: Palette (raw)
+
+    enum Palette {
+        static let snow = Color(hex: 0xF7F5F1)       // main background
+        static let snowDeep = Color(hex: 0xEFEBE5)   // sidebar
+        static let stone = Color(hex: 0xC9C2B8)      // matte castle wall
+        static let stoneDark = Color(hex: 0x8F887E)
+        static let cream = Color(hex: 0xFFFDF9)      // cards, penguin belly
+        static let navy = Color(hex: 0x1C2340)       // clay ink
+        static let navySoft = Color(hex: 0x2B3456)
+        static let orange = Color(hex: 0xF0732F)     // beak and feet
+        static let peach = Color(hex: 0xF8CFB4)
+        static let blush = Color(hex: 0xF4DCD4)
+        static let ice = Color(hex: 0xA8D5EA)        // skates
+
+        static let nightBG = Color(hex: 0x141A2E)
+        static let nightSidebar = Color(hex: 0x0F1426)
+        static let nightCard = Color(hex: 0x1D2542)
+        static let nightLine = Color(hex: 0x2C3558)
+    }
+
+    // MARK: Semantic colors (light / dark)
+
+    static let background = Color(light: Palette.snow, dark: Palette.nightBG)
+    static let sidebar = Color(light: Palette.snowDeep, dark: Palette.nightSidebar)
+    static let card = Color(light: Palette.cream, dark: Palette.nightCard)
+    static let cardRaised = Color(light: .white, dark: Color(hex: 0x232C4D))
+    static let line = Color(light: Palette.stone.opacity(0.55), dark: Palette.nightLine)
+    static let ink = Color(light: Palette.navy, dark: Color(hex: 0xF3EEE7))
+    static let inkSecondary = Color(light: Palette.navy.opacity(0.62), dark: Color(hex: 0xF3EEE7).opacity(0.62))
+    static let inkTertiary = Color(light: Palette.navy.opacity(0.40), dark: Color(hex: 0xF3EEE7).opacity(0.40))
+    static let accent = Palette.orange
+    static let accentSoft = Color(light: Palette.peach, dark: Palette.orange.opacity(0.22))
+    static let selection = Color(light: Palette.blush, dark: Palette.navySoft)
+    static let info = Color(light: Palette.ice, dark: Palette.ice.opacity(0.35))
+    static let recording = Color(hex: 0xE5484D)
+
+    // MARK: Typography
+
+    enum Fonts {
+        /// Persian transcript text: thin and airy.
+        static func farsi(_ size: CGFloat, weight: FarsiWeight = .light) -> Font {
+            .custom(weight.postScriptName, size: size)
+        }
+
+        /// UI chrome. Latin uses SF; Persian characters fall back to Vazirmatn.
+        static func ui(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+            .system(size: size, weight: weight)
+        }
+
+        /// Big friendly headings (rounded SF, a little clay-like).
+        static func display(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+            .system(size: size, weight: weight, design: .rounded)
+        }
+
+        static let body = ui(13)
+        static let caption = ui(11, weight: .medium)
+        static let transcript = farsi(17, weight: .light)
+    }
+
+    enum FarsiWeight {
+        case thin, extraLight, light, regular, medium, bold
+        var postScriptName: String {
+            switch self {
+            case .thin: return "Vazirmatn-Thin"
+            case .extraLight: return "Vazirmatn-ExtraLight"
+            case .light: return "Vazirmatn-Light"
+            case .regular: return "Vazirmatn-Regular"
+            case .medium: return "Vazirmatn-Medium"
+            case .bold: return "Vazirmatn-Bold"
+            }
+        }
+    }
+
+    // MARK: Shape and spacing
+
+    enum Radius {
+        static let small: CGFloat = 8
+        static let medium: CGFloat = 14
+        static let large: CGFloat = 20
+        static let pill: CGFloat = 999
+    }
+
+    enum Spacing {
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 20
+        static let xl: CGFloat = 32
+    }
+
+    /// Max width of the reading column (Claude-style centered conversation).
+    static let contentWidth: CGFloat = 760
+    static let transcriptLineSpacing: CGFloat = 7
+}
+
+// MARK: - Clay surfaces
+
+extension View {
+    /// Soft matte "clay" card: rounded, a faint top highlight and a soft, low shadow.
+    func clayCard(radius: CGFloat = Theme.Radius.large, fill: Color = Theme.card) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(fill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(colors: [.white.opacity(0.7), .clear],
+                                           startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1)
+                        .blendMode(.overlay)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(Theme.line, lineWidth: 0.5)
+                )
+                .shadow(color: Theme.Palette.navy.opacity(0.06), radius: 1, y: 1)
+                .shadow(color: Theme.Palette.navy.opacity(0.07), radius: 14, y: 6)
+        )
+    }
+}
+
+// MARK: - Color helpers
+
+extension Color {
+    init(hex: UInt32, alpha: Double = 1) {
+        self.init(.sRGB,
+                  red: Double((hex >> 16) & 0xFF) / 255,
+                  green: Double((hex >> 8) & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255,
+                  opacity: alpha)
+    }
+
+    /// A color that follows the system appearance.
+    init(light: Color, dark: Color) {
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(dark) : NSColor(light)
+        })
+    }
+}

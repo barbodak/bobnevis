@@ -1,0 +1,129 @@
+import BobnevisCore
+import BobnevisStorage
+import Foundation
+import Observation
+
+/// Transcribes dropped files one at a time and writes results into their entries.
+/// Progress and partial text are kept in memory only (they're transient).
+@MainActor
+@Observable
+final class TranscriptionQueue {
+    struct Live: Equatable {
+        var fraction: Double
+        var partialText: String
+        var phase: Phase
+    }
+
+    enum Phase: Equatable { case waiting, decoding, transcribing }
+
+    private(set) var live: [UUID: Live] = [:]
+    @ObservationIgnored private weak var app: AppModel?
+    @ObservationIgnored private var pending: [(entryID: UUID, url: URL)] = []
+    @ObservationIgnored private var worker: Task<Void, Never>?
+
+    init(app: AppModel) {
+        self.app = app
+    }
+
+    var isBusy: Bool { !live.isEmpty }
+
+    /// Adds files to a project and starts transcribing them in order.
+    func add(_ urls: [URL], to project: Project) {
+        guard let app else { return }
+        let accepted = urls.filter { AudioDecoder.supportedExtensions.contains($0.pathExtension.lowercased()) }
+        for url in accepted {
+            let entry = Entry(kind: .file, sourceName: url.lastPathComponent, status: .queued)
+            entry.sourceBookmark = try? url.bookmarkData()
+            entry.project = project
+            app.context.insert(entry)
+            live[entry.id] = Live(fraction: 0, partialText: "", phase: .waiting)
+            pending.append((entry.id, url))
+        }
+        app.touch(project)
+        startWorkerIfNeeded()
+    }
+
+    /// Runs a finished or failed file entry again (e.g. after switching models).
+    func retranscribe(_ entry: Entry) {
+        guard entry.kind == .file, let bookmark = entry.sourceBookmark else { return }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
+            entry.status = .failed
+            entry.errorMessage = String(localized: "The original file can't be found any more.")
+            return
+        }
+        entry.status = .queued
+        entry.errorMessage = nil
+        live[entry.id] = Live(fraction: 0, partialText: "", phase: .waiting)
+        pending.append((entry.id, url))
+        startWorkerIfNeeded()
+    }
+
+    func canRetranscribe(_ entry: Entry) -> Bool {
+        entry.kind == .file && entry.sourceBookmark != nil && live[entry.id] == nil
+    }
+
+    func cancel(_ entry: Entry) {
+        pending.removeAll { $0.entryID == entry.id }
+        if live[entry.id]?.phase == .waiting {
+            live[entry.id] = nil
+            entry.status = .failed
+            entry.errorMessage = String(localized: "Cancelled")
+        }
+    }
+
+    private func startWorkerIfNeeded() {
+        guard worker == nil else { return }
+        worker = Task { [weak self] in
+            while let self, !self.pending.isEmpty {
+                let job = self.pending.removeFirst()
+                await self.run(job.entryID, url: job.url)
+            }
+            self?.worker = nil
+        }
+    }
+
+    private func run(_ entryID: UUID, url: URL) async {
+        guard let app, let entry = fetchEntry(entryID) else {
+            live[entryID] = nil
+            return
+        }
+        entry.status = .transcribing
+        live[entryID] = Live(fraction: 0, partialText: "", phase: .decoding)
+        do {
+            let engine = try await app.readyEngine()
+            let samples = try await AudioDecoder.decode(url: url)
+            live[entryID]?.phase = .transcribing
+            let normalizer = Prefs.normalizer(isolateLatin: false)
+            let transcript = try await engine.transcribe(samples: samples, language: Prefs.language) { update in
+                Task { @MainActor [weak self] in
+                    guard self?.live[entryID] != nil else { return }
+                    self?.live[entryID]?.fraction = update.fraction
+                    self?.live[entryID]?.partialText = normalizer.normalize(update.partialText)
+                }
+            }
+            var normalized = transcript
+            normalized.segments = transcript.segments.map {
+                TranscriptSegment(start: $0.start, end: $0.end, text: normalizer.normalize($0.text))
+            }
+            entry.apply(normalized, text: normalizer.normalize(transcript.text), modelID: app.models.selectedModel.id)
+            if transcript.text.isEmpty {
+                entry.errorMessage = String(localized: "No speech was found in this file.")
+            }
+        } catch {
+            entry.status = .failed
+            entry.errorMessage = error.localizedDescription
+        }
+        live[entryID] = nil
+        if let project = entry.project { app.touch(project) }
+        try? app.context.save()
+    }
+
+    private func fetchEntry(_ id: UUID) -> Entry? {
+        guard let app else { return nil }
+        let descriptor = FetchDescriptor<Entry>(predicate: #Predicate { $0.id == id })
+        return try? app.context.fetch(descriptor).first
+    }
+}
+
+import SwiftData

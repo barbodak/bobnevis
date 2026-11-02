@@ -1,0 +1,126 @@
+import BobnevisCore
+import BobnevisStorage
+import Foundation
+import Observation
+import SwiftData
+
+/// App-wide state and services. Views get it from the environment.
+@MainActor
+@Observable
+final class AppModel {
+    enum EngineState: Equatable {
+        case noModel
+        case loading(String)
+        case ready(String)
+        case failed(String)
+
+        var isReady: Bool { if case .ready = self { return true } else { return false } }
+    }
+
+    let models = ModelStore()
+    let engine: TranscriptionEngine = WhisperKitEngine()
+    let container: ModelContainer
+
+    private(set) var engineState: EngineState = .noModel
+    var selectedProjectID: UUID?
+
+    @ObservationIgnored lazy var queue = TranscriptionQueue(app: self)
+    @ObservationIgnored lazy var recorder = LiveRecorder(app: self)
+    @ObservationIgnored lazy var dictation = DictationController(app: self)
+
+    private var loadTask: Task<Void, Never>?
+
+    init() {
+        Prefs.register()
+        do {
+            container = try BobnevisSchema.makeContainer()
+        } catch {
+            // A broken store shouldn't brick the app; fall back to memory and say so in the log.
+            NSLog("Bobnevis: couldn't open the library (\(error)); using a temporary one.")
+            container = try! BobnevisSchema.makeContainer(inMemory: true)
+        }
+    }
+
+    var context: ModelContext { container.mainContext }
+
+    // MARK: - Engine
+
+    /// Loads the selected model if it's on disk. Safe to call repeatedly.
+    func loadSelectedModel() {
+        let model = models.selectedModel
+        guard models.isInstalled(model) else {
+            engineState = .noModel
+            return
+        }
+        if engineState == .ready(model.id) || engineState == .loading(model.id) { return }
+        engineState = .loading(model.id)
+        loadTask?.cancel()
+        let folder = models.folder(for: model)
+        loadTask = Task {
+            do {
+                try await engine.load(model: model, from: folder)
+                if models.selectedModel.id == model.id { engineState = .ready(model.id) }
+            } catch {
+                engineState = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Waits until a model is loaded, starting the load if needed.
+    func readyEngine() async throws -> TranscriptionEngine {
+        loadSelectedModel()
+        while true {
+            switch engineState {
+            case .ready: return engine
+            case .noModel: throw TranscriptionError.modelNotDownloaded(models.selectedModel.displayName)
+            case .failed(let message): throw TranscriptionError.engineFailure(message)
+            case .loading: try await Task.sleep(for: .milliseconds(150))
+            }
+        }
+    }
+
+    // MARK: - Projects
+
+    @discardableResult
+    func createProject(title: String = "") -> Project {
+        let project = Project(title: title.isEmpty ? defaultProjectTitle() : title)
+        context.insert(project)
+        try? context.save()
+        selectedProjectID = project.id
+        return project
+    }
+
+    func project(with id: UUID?) -> Project? {
+        guard let id else { return nil }
+        let descriptor = FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
+    }
+
+    /// The built-in project that collects hotkey dictations.
+    func dictationsProject() -> Project {
+        let raw = Project.Kind.dictations.rawValue
+        let descriptor = FetchDescriptor<Project>(predicate: #Predicate { $0.kindRaw == raw })
+        if let existing = try? context.fetch(descriptor).first { return existing }
+        let project = Project(title: String(localized: "Dictations"), kind: .dictations)
+        context.insert(project)
+        try? context.save()
+        return project
+    }
+
+    func delete(_ project: Project) {
+        if selectedProjectID == project.id { selectedProjectID = nil }
+        context.delete(project)
+        try? context.save()
+    }
+
+    func touch(_ project: Project) {
+        project.updatedAt = Date()
+        try? context.save()
+    }
+
+    private func defaultProjectTitle() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, HH:mm"
+        return String(localized: "New project") + " · " + f.string(from: Date())
+    }
+}

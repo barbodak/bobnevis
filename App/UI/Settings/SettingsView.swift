@@ -1,0 +1,182 @@
+import BobnevisCore
+import BobnevisDictation
+import BobnevisIntegrations
+import KeyboardShortcuts
+import SwiftUI
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings()
+                .tabItem { Label("General", systemImage: "gearshape") }
+            ModelSettings()
+                .tabItem { Label("Models", systemImage: "cpu") }
+            DictationSettings()
+                .tabItem { Label("Dictation", systemImage: "keyboard") }
+            IntegrationSettings()
+                .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
+            AboutSettings()
+                .tabItem { Label("About", systemImage: "info.circle") }
+        }
+        .frame(width: 620, height: 520)
+        .tint(Theme.accent)
+    }
+}
+
+private struct GeneralSettings: View {
+    @AppStorage(Prefs.Key.language) private var language = SpokenLanguage.persian.rawValue
+    @AppStorage(Prefs.Key.fixHalfSpaces) private var fixHalfSpaces = true
+    @AppStorage(Prefs.Key.persianDigits) private var persianDigits = false
+    @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
+
+    var body: some View {
+        Form {
+            Picker("Spoken language", selection: $language) {
+                ForEach(SpokenLanguage.allCases) { Text($0.displayName).tag($0.rawValue) }
+            }
+            Section("Persian text cleanup") {
+                Toggle("Fix half-spaces (می‌خواهم, کتاب‌ها)", isOn: $fixHalfSpaces)
+                Toggle("Use Persian digits (۱۲۳)", isOn: $persianDigits)
+                Text("Arabic ي and ك are always replaced with Persian ی and ک.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Show in menu bar", isOn: $showInMenuBar)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct ModelSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var customRepo = ""
+    @State private var customVariant = ""
+    @State private var customName = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                Text("Click a downloaded model to use it. Models are stored in ~/Library/Application Support/Bobnevis/Models.")
+                    .font(Theme.Fonts.ui(12))
+                    .foregroundStyle(Theme.inkSecondary)
+                ForEach(app.models.allModels) { model in
+                    ModelRow(model: model)
+                        .contextMenu {
+                            if app.models.isInstalled(model) {
+                                Button("Delete download", role: .destructive) { try? app.models.delete(model) }
+                            }
+                            if model.isCustom {
+                                Button("Remove from list", role: .destructive) { app.models.removeCustomModel(model) }
+                            }
+                            Button("Show in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([app.models.folder(for: model)])
+                            }
+                        }
+                }
+                GroupBox("Add a custom model") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Any WhisperKit (CoreML) model on Hugging Face, e.g. a Persian fine-tune converted with whisperkittools.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        TextField("Hugging Face repo, e.g. argmaxinc/whisperkit-coreml", text: $customRepo)
+                        TextField("Model folder in the repo, e.g. openai_whisper-large-v3", text: $customVariant)
+                        TextField("Display name (optional)", text: $customName)
+                        Button("Add model") {
+                            app.models.addCustomModel(repo: customRepo.trimmingCharacters(in: .whitespaces),
+                                                      variant: customVariant.trimmingCharacters(in: .whitespaces),
+                                                      displayName: customName)
+                            customRepo = ""; customVariant = ""; customName = ""
+                        }
+                        .disabled(customRepo.isEmpty || customVariant.isEmpty)
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .padding(6)
+                }
+            }
+            .padding(Theme.Spacing.l)
+        }
+    }
+}
+
+private struct DictationSettings: View {
+    @AppStorage(Prefs.Key.holdToTalk) private var holdToTalk = true
+    @AppStorage(Prefs.Key.typeTentative) private var typeTentative = true
+    @AppStorage(Prefs.Key.silenceTimeout) private var silenceTimeout = 0.0
+    @AppStorage(Prefs.Key.saveDictations) private var saveDictations = true
+    @State private var axGranted = LiveTyper.isTrusted
+
+    var body: some View {
+        Form {
+            Section {
+                KeyboardShortcuts.Recorder("Dictation shortcut:", name: .toggleDictation)
+                Toggle("Hold the shortcut to talk, release to stop", isOn: $holdToTalk)
+                Text("A quick tap starts dictation and another tap stops it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Typing") {
+                Toggle("Type words immediately, then correct them", isOn: $typeTentative)
+                Text("When off, Bobnevis waits until each phrase is final before typing (no corrections, slightly slower).")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Stop automatically after silence", selection: $silenceTimeout) {
+                    Text("Never").tag(0.0)
+                    Text("2 seconds").tag(2.0)
+                    Text("3 seconds").tag(3.0)
+                    Text("5 seconds").tag(5.0)
+                }
+                Toggle("Keep a history in the Dictations project", isOn: $saveDictations)
+            }
+            Section("Permission") {
+                HStack {
+                    Label(axGranted ? "Accessibility is allowed" : "Accessibility is needed to type into other apps",
+                          systemImage: axGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(axGranted ? .green : .orange)
+                    Spacer()
+                    if !axGranted {
+                        Button("Open System Settings") {
+                            LiveTyper.requestTrust()
+                            LiveTyper.openAccessibilitySettings()
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
+            axGranted = LiveTyper.isTrusted
+        }
+    }
+}
+
+private struct IntegrationSettings: View {
+    var body: some View {
+        VStack(spacing: Theme.Spacing.m) {
+            Image(systemName: "puzzlepiece.extension")
+                .font(.system(size: 34))
+                .foregroundStyle(Theme.accent)
+            Text("Integrations are coming")
+                .font(Theme.Fonts.display(18))
+            Text("Add-ons like a local Telegram bot that transcribes your voice notes will appear here. Developers: see Packages/BobnevisKit/Sources/BobnevisIntegrations/README.md.")
+                .font(Theme.Fonts.ui(12))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct AboutSettings: View {
+    var body: some View {
+        VStack(spacing: Theme.Spacing.m) {
+            Mascot(mood: .happy).frame(width: 110, height: 110)
+            Text("Bobnevis").font(Theme.Fonts.display(24))
+            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("On-device Farsi speech-to-text. Open source under the MIT license.\nBuilt with WhisperKit, KeyboardShortcuts, libopus and the Vazirmatn font.")
+                .font(Theme.Fonts.ui(12))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
