@@ -21,7 +21,7 @@ enum Prefs {
             Key.language: SpokenLanguage.persian.rawValue,
             Key.silenceTimeout: 0.0,
             Key.fixHalfSpaces: true,
-            Key.persianDigits: false,
+            Key.persianDigits: true,
             Key.typeTentative: true,
             Key.holdToTalk: true,
             Key.onboardingDone: false,

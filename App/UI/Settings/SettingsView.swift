@@ -26,7 +26,7 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     @AppStorage(Prefs.Key.language) private var language = SpokenLanguage.persian.rawValue
     @AppStorage(Prefs.Key.fixHalfSpaces) private var fixHalfSpaces = true
-    @AppStorage(Prefs.Key.persianDigits) private var persianDigits = false
+    @AppStorage(Prefs.Key.persianDigits) private var persianDigits = true
     @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
 
     var body: some View {

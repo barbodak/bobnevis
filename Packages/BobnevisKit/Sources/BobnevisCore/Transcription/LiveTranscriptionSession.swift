@@ -56,7 +56,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
 
     private let engine: TranscriptionEngine
     private let config: Configuration
-    private let mic = MicrophoneCapture()
+    private let mic: AudioSource
     private let lock = NSLock()
 
     // Guarded by `lock`.
@@ -74,9 +74,12 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
     private var loopTask: Task<Void, Never>?
     private var autoStopSent = false
 
-    public init(engine: TranscriptionEngine, configuration: Configuration) {
+    /// - Parameter source: where audio comes from; the microphone by default. Pass a
+    ///   `SimulatedAudioSource` to replay a file in real time (tests and benchmarks).
+    public init(engine: TranscriptionEngine, configuration: Configuration, source: AudioSource? = nil) {
         self.engine = engine
         self.config = configuration
+        self.mic = source ?? MicrophoneCapture()
     }
 
     public func start() throws {

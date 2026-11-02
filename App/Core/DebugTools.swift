@@ -24,6 +24,11 @@ enum DebugTools {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: break
         }
+        // BOBNEVIS_TRANSCRIBE=a.wav,b.ogg → add files to a fresh test project.
+        if let files = env["BOBNEVIS_TRANSCRIBE"] {
+            let project = app.createProject(title: "E2E test")
+            app.queue.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, to: project)
+        }
         if let path = env["BOBNEVIS_SNAPSHOT"] {
             let delay = Double(env["BOBNEVIS_SNAPSHOT_DELAY"] ?? "") ?? 2.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {

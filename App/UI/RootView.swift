@@ -11,6 +11,7 @@ struct RootView: View {
                 MainView()
             } else {
                 OnboardingView { onboardingDone = true }
+                    .modifier(HiddenToolbarBackground())
             }
         }
         .background(Theme.background)
@@ -97,6 +98,19 @@ struct ShortcutKeyCaps: View {
             KeyCap(label: shortcut.description)
         } else {
             KeyCap(label: String(localized: "not set"))
+        }
+    }
+}
+
+/// Lets the window background run under the title bar (macOS 15+).
+struct HiddenToolbarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .ignoresSafeArea(.container, edges: .top)
+        } else {
+            content
         }
     }
 }

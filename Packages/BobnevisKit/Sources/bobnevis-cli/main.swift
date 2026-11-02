@@ -82,6 +82,18 @@ func run() async throws {
             "\n[model %@] audio %.1fs · load %.1fs · decode %.2fs · transcribe %.1fs · speed %.1fx realtime\n",
             variant, duration, loadTime, decodeTime, transcribeTime, duration / max(transcribeTime, 0.001)).utf8))
 
+    case "stream":
+        // stream FILE [--model X] [--lang fa] [--speed 1]
+        let variant = option("--model") ?? store.selectedModel.variant
+        let language = SpokenLanguage(rawValue: option("--lang") ?? "fa") ?? .persian
+        let speed = Double(option("--speed") ?? "1") ?? 1
+        guard let path = args.first,
+              let model = store.allModels.first(where: { $0.variant == variant || ($0.engine == .mlx && $0.repo == variant) }),
+              store.isInstalled(model) else { print("usage: stream FILE --model X"); return }
+        let engine = EngineFactory.make(model.engine)
+        try await engine.load(model: model, from: store.folder(for: model))
+        try await StreamSim.run(engine: engine, file: URL(fileURLWithPath: path), language: language, speed: speed)
+
     case "bench":
         // bench TSV WAVDIR [--model X] [--n 50] [--label name]
         let variant = option("--model") ?? store.selectedModel.variant

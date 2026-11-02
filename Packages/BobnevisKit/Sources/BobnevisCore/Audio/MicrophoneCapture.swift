@@ -4,7 +4,54 @@ import Foundation
 /// Captures the default input device as 16 kHz mono Float32.
 /// Handles device/format changes (AirPods switching to HFP mid-recording)
 /// by rebuilding the tap instead of aborting.
-public final class MicrophoneCapture: @unchecked Sendable {
+public protocol AudioSource: AnyObject {
+    /// Called with 16 kHz mono chunks and their RMS level (0…1).
+    var onSamples: (@Sendable ([Float], Float) -> Void)? { get set }
+    func start() throws
+    func stop()
+}
+
+/// Replays samples in real time as if they came from a microphone.
+public final class SimulatedAudioSource: AudioSource, @unchecked Sendable {
+    public var onSamples: (@Sendable ([Float], Float) -> Void)?
+    private let samples: [Float]
+    private let speed: Double
+    private var timer: DispatchSourceTimer?
+    private var position = 0
+    public private(set) var finished = false
+
+    public init(samples: [Float], speed: Double = 1) {
+        self.samples = samples
+        self.speed = speed
+    }
+
+    public func start() throws {
+        let chunk = Int(AudioDecoder.sampleRate * 0.1)
+        let t = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+        t.schedule(deadline: .now(), repeating: 0.1 / speed)
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            guard self.position < self.samples.count else {
+                self.finished = true
+                self.timer?.cancel()
+                return
+            }
+            let end = min(self.position + chunk, self.samples.count)
+            let slice = Array(self.samples[self.position ..< end])
+            self.position = end
+            self.onSamples?(slice, MicrophoneCapture.rms(slice))
+        }
+        timer = t
+        t.resume()
+    }
+
+    public func stop() {
+        timer?.cancel()
+        timer = nil
+    }
+}
+
+public final class MicrophoneCapture: AudioSource, @unchecked Sendable {
     /// Called on an audio thread with each converted chunk and its RMS level (0…1).
     public var onSamples: (@Sendable ([Float], Float) -> Void)?
 
