@@ -255,6 +255,16 @@ final class DictationController {
         }
     }
 
+    #if DEBUG
+    /// Shows the HUD in a given state with sample text (for UI review snapshots).
+    func debugShowHUD(phase: Phase, confirmed: String, tentative: String) {
+        if hud == nil { hud = DictationHUDController(controller: self) }
+        self.phase = phase
+        update = LiveUpdate(confirmed: confirmed, tentative: tentative, elapsed: 7, level: 0.35)
+        hud?.show()
+    }
+    #endif
+
     /// Copies the last dictation and pastes it into the focused app.
     func pasteLast() {
         guard !lastText.isEmpty, !isActive else { return }

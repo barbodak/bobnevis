@@ -11,12 +11,15 @@ Bobnevis turns Persian (and English) speech into clean text, entirely on your Ma
   Telegram/WhatsApp `.ogg` voice notes, m4a, mp3, wav, flac and video files all work.
 - **Live microphone.** Press the mic in a project and watch the text appear as you talk.
   Only the text is kept; the audio is thrown away.
-- **Dictate into any app.** Press <kbd>⌥ Space</kbd> (changeable) in any text field and speak Farsi.
-  Words are typed live as you talk. Tap to start and stop, or hold to talk.
+- **Dictate into any app.** Tap <kbd>Right ⌥</kbd> (or <kbd>⌥ Space</kbd>, Fn/🌐, Right ⌘; all changeable) in any
+  text field and speak Farsi. Words are typed live as you talk, and the final text is corrected in place when
+  you stop. Tap to start and stop, or hold to talk. <kbd>Esc</kbd> cancels; <kbd>⌃⌘V</kbd> pastes the last dictation again.
 - **Proper Persian text.** Persian «ی» and «ک», half-spaces (می‌خواهم، کتاب‌ها), and
   right-to-left text with English words kept in the right place.
 - **Swappable models.** Whisper Large v3 Turbo by default, plus Large v3, a compact build
   for 8 GB Macs, Small, or any custom WhisperKit model from Hugging Face (e.g. a Persian fine-tune).
+  Already have MLX Whisper models from `mlx_whisper`? Bobnevis finds them in your Hugging Face cache and
+  can use them directly (needs Python with `mlx-whisper`).
 - **Private by design.** No account, no cloud, no telemetry. Models download once from
   Hugging Face; after that it works offline.
 
@@ -29,6 +32,20 @@ Bobnevis turns Persian (and English) speech into clean text, entirely on your Ma
    the Microphone and Accessibility permissions (Accessibility is what lets Bobnevis type into other apps).
 
 Requires macOS 14 or later on an Apple Silicon Mac (M1 or newer).
+
+## Accuracy
+
+Measured with `bobnevis-cli bench` on 100 clips of the [FLEURS](https://huggingface.co/datasets/google/fleurs)
+Persian test set, on an M4 Pro (WER and CER after removing punctuation, diacritics and half-spaces):
+
+| Model | Engine | WER | CER | Speed |
+|---|---|---|---|---|
+| Whisper Large v3 Turbo + Persian prompt | WhisperKit (CoreML) | 22.3% | 6.3% | 9.5× realtime |
+| Whisper Large v3 Turbo + Persian prompt | MLX | 22.3% | 6.6% | 24.8× realtime |
+| Whisper Large v3 Turbo, no prompt | MLX | 28.3% | 6.9% | 24× realtime |
+
+The Persian decoding prompt Bobnevis uses cuts word errors by about a fifth. Persian fine-tuned models
+should do much better; support for them is on the roadmap.
 
 ## Build from source
 

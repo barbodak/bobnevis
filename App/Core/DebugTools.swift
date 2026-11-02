@@ -35,6 +35,13 @@ enum DebugTools {
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
             }
         }
+        if env["BOBNEVIS_HUD_DEMO"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                app.dictation.debugShowHUD(phase: .listening,
+                                           confirmed: "سلام، امروز می‌خواهم دربارهٔ برنامهٔ",
+                                           tentative: "هفتهٔ بعد صحبت کنم")
+            }
+        }
         if let path = env["BOBNEVIS_SNAPSHOT"] {
             let delay = Double(env["BOBNEVIS_SNAPSHOT_DELAY"] ?? "") ?? 2.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -45,6 +52,14 @@ enum DebugTools {
     }
 
     static func snapshot(to url: URL) {
+        if env["BOBNEVIS_HUD_DEMO"] == "1",
+           let hud = NSApp.windows.first(where: { $0 is NSPanel && $0.isVisible && $0.level == .statusBar }),
+           let view = hud.contentView,
+           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
         let preferSettings = env["BOBNEVIS_OPEN_SETTINGS"] == "1"
         let candidates = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.height > 300 }
         guard let window = (preferSettings ? candidates.min(by: { $0.frame.width < $1.frame.width }) : candidates.max(by: { $0.frame.width < $1.frame.width })),

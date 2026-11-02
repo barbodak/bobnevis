@@ -15,6 +15,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
         await unload()
         let config = WhisperKitConfig(
             modelFolder: folder.path,
+            computeOptions: Self.computeOptions(),
             verbose: false,
             logLevel: .error,
             prewarm: true,
@@ -73,6 +74,21 @@ public actor WhisperKitEngine: TranscriptionEngine {
     }
 
     // MARK: - Helpers
+
+    /// Compute units per model part. Override for benchmarking with
+    /// BOBNEVIS_WK_COMPUTE = "ane" (default), "gpu", or "encoderGPU" (encoder GPU, decoder ANE).
+    static func computeOptions() -> ModelComputeOptions {
+        switch ProcessInfo.processInfo.environment["BOBNEVIS_WK_COMPUTE"] {
+        case "gpu":
+            return ModelComputeOptions(melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndGPU, textDecoderCompute: .cpuAndGPU)
+        case "encoderGPU":
+            return ModelComputeOptions(melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndGPU, textDecoderCompute: .cpuAndNeuralEngine)
+        case "decoderGPU":
+            return ModelComputeOptions(melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuAndGPU)
+        default:
+            return ModelComputeOptions()
+        }
+    }
 
     static func decodingOptions(language: SpokenLanguage) -> DecodingOptions {
         DecodingOptions(
