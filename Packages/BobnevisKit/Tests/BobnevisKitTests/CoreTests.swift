@@ -84,3 +84,19 @@ final class AudioDecoderTests: XCTestCase {
         XCTAssertEqual(Double(ogg.count), Double(wav.count), accuracy: AudioDecoder.sampleRate * 0.1)
     }
 }
+
+final class HallucinationFilterTests: XCTestCase {
+    func testDropsLoopsAndCredits() {
+        XCTAssertTrue(HallucinationFilter.isHallucination("نیم‌یدیدیدیدیدیدیدیدیدید"))
+        XCTAssertTrue(HallucinationFilter.isHallucination("زیرنویس توسط امیر"))
+        XCTAssertTrue(HallucinationFilter.isHallucination("این یک متن فارسی با نگارش درست است"))
+        XCTAssertFalse(HallucinationFilter.isHallucination("سلام، امروز هوا خیلی خوب است."))
+        XCTAssertFalse(HallucinationFilter.isHallucination("hahaha no"))
+    }
+
+    func testDropsRepeatedSegments() {
+        let seg = { (t: String) in TranscriptSegment(start: 0, end: 1, text: t) }
+        let out = HallucinationFilter.clean([seg("ممنونم از شما"), seg("ممنونم از شما"), seg("خداحافظ")])
+        XCTAssertEqual(out.map(\.text), ["ممنونم از شما", "خداحافظ"])
+    }
+}

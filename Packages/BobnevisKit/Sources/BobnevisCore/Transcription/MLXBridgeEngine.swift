@@ -127,7 +127,8 @@ public actor MLXBridgeEngine: TranscriptionEngine {
 
         var req: [String: Any] = ["cmd": "transcribe", "audio": url.path, "final": mode == .accurate, "progress": progress != nil]
         req["language"] = language.whisperCode ?? NSNull()
-        if let prompt = DecodingPrompt.text(for: language) { req["prompt"] = prompt }
+        // Prompt only on accurate passes: on short live windows it can be echoed back.
+        if mode == .accurate, let prompt = DecodingPrompt.text(for: language) { req["prompt"] = prompt }
         let reply = try await request(req)
         guard reply["ok"] as? Bool == true else {
             throw TranscriptionError.engineFailure(reply["error"] as? String ?? "MLX transcription failed")

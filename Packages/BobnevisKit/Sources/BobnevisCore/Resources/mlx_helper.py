@@ -43,6 +43,7 @@ def transcribe(req):
         no_speech_threshold=0.6,
         condition_on_previous_text=False,  # stops repetition loops from spreading
         initial_prompt=req.get("prompt"),
+        **({} if final else {"sample_len": 160}),
         verbose=False if req.get("progress") else None,  # tqdm progress on stderr for files
     )
     segments = [

@@ -49,8 +49,12 @@ public actor WhisperKitEngine: TranscriptionEngine {
         }
 
         var options = Self.decodingOptions(language: language)
-        if mode == .fast { options.temperatureFallbackCount = 0 }
-        if let prompt = DecodingPrompt.text(for: language), let tokenizer = pipe.tokenizer {
+        if mode == .fast {
+            options.temperatureFallbackCount = 0
+            options.sampleLength = 160 // live windows are short; cap runaway decodes
+        }
+        // Prompt only on accurate passes: on short live windows it can be echoed back.
+        if mode == .accurate, let prompt = DecodingPrompt.text(for: language), let tokenizer = pipe.tokenizer {
             options.promptTokens = tokenizer.encode(text: " " + prompt)
                 .filter { $0 < tokenizer.specialTokens.specialTokenBegin }
         }
@@ -85,8 +89,12 @@ public actor WhisperKitEngine: TranscriptionEngine {
             return ModelComputeOptions(melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndGPU, textDecoderCompute: .cpuAndNeuralEngine)
         case "decoderGPU":
             return ModelComputeOptions(melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuAndGPU)
-        default:
+        case "ane":
             return ModelComputeOptions()
+        default:
+            // Measured on M4 Pro (FLEURS fa, 30 clips): encoder on GPU + decoder on ANE is
+            // ~8% faster than all-ANE (10.8x vs 10.0x realtime), all-GPU is slowest (7.3x).
+            return ModelComputeOptions(melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndGPU, textDecoderCompute: .cpuAndNeuralEngine)
         }
     }
 

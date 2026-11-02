@@ -10,9 +10,16 @@ public enum HallucinationFilter {
         "amara.org", "subtitles by", "thanks for watching", "thank you for watching",
     ]
 
+    /// 1–4 characters repeated 6+ times in a row ("یدیدیدیدید…"): a decoding loop.
+    static let loopRegex = try! NSRegularExpression(pattern: "(.{1,4})\\1{6,}")
+
     public static func isHallucination(_ text: String) -> Bool {
         let t = text.lowercased()
-        return patterns.contains { t.contains($0) }
+        if patterns.contains(where: { t.contains($0) }) { return true }
+        if loopRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return true }
+        // The decoding prompt echoed back instead of transcribed speech.
+        if text.contains("نگارش درست") || text.contains("علائم نگارشی") { return true }
+        return false
     }
 
     /// Removes hallucinated segments, plus exact repeats of the previous segment

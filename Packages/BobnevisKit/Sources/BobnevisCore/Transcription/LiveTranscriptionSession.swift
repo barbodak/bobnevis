@@ -191,7 +191,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
             return
         }
         lastProcessedCount = total
-        guard hasVoice, window.count >= Int(AudioDecoder.sampleRate * 0.5) else {
+        guard hasVoice, window.count >= Int(AudioDecoder.sampleRate * 1.0) else {
             if final { tentativeText = "" }
             emit(elapsed: elapsed, level: level)
             return
