@@ -29,6 +29,12 @@ enum DebugTools {
             let project = app.createProject(title: "E2E test")
             app.queue.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, to: project)
         }
+        if env["BOBNEVIS_OPEN_SETTINGS"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                NSApp.activate(ignoringOtherApps: true)
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            }
+        }
         if let path = env["BOBNEVIS_SNAPSHOT"] {
             let delay = Double(env["BOBNEVIS_SNAPSHOT_DELAY"] ?? "") ?? 2.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -39,7 +45,9 @@ enum DebugTools {
     }
 
     static func snapshot(to url: URL) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.height > 300 }),
+        let preferSettings = env["BOBNEVIS_OPEN_SETTINGS"] == "1"
+        let candidates = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.height > 300 }
+        guard let window = (preferSettings ? candidates.min(by: { $0.frame.width < $1.frame.width }) : candidates.max(by: { $0.frame.width < $1.frame.width })),
               let view = window.contentView?.superview ?? window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { return }

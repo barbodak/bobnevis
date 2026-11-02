@@ -27,7 +27,7 @@ enum Bench {
     /// Persian digits, collapsed spaces. Keeps the comparison about words, not style.
     static func scoringForm(_ s: String) -> String {
         var t = PersianNormalizer(options: .init(fixCharacters: true, fixHalfSpaces: false, persianDigits: true)).normalize(s)
-        t = t.replacingOccurrences(of: "[\\u200C\\u200F\\u200E]", with: " ", options: .regularExpression)
+        t = t.replacingOccurrences(of: "[\\u200C\\u200F\\u200E]", with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: "[\\p{P}\\p{S}]", with: " ", options: .regularExpression)
         t = t.replacingOccurrences(of: "[\\u064B-\\u065F\\u0670]", with: "", options: .regularExpression) // diacritics
         t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)

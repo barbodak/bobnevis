@@ -139,7 +139,7 @@ final class DictationController {
         if text.isEmpty {
             message = String(localized: "Didn't catch anything")
         } else if typer.state == .typing {
-            typer.update(to: text)
+            typer.finish(with: text)
             message = String(localized: "Done")
         } else {
             copyToClipboard(PersianNormalizer.stripBidiControls(text))
@@ -172,7 +172,15 @@ final class DictationController {
         u.confirmed = normalized(raw.confirmed)
         u.tentative = normalized(raw.tentative)
         update = u
-        let target = Prefs.typeTentative ? normalized(raw.fullText) : u.confirmed
+        // Type only what's stable: confirmed text plus the tentative words except the last
+        // one (it changes most). The HUD shows everything, including the last word.
+        var target = u.confirmed
+        if Prefs.typeTentative {
+            let words = raw.tentative.split(separator: " ")
+            if words.count > 1 {
+                target = normalized(raw.confirmed + " " + words.dropLast().joined(separator: " "))
+            }
+        }
         typer.update(to: target)
     }
 

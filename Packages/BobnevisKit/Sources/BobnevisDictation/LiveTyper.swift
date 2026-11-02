@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import BobnevisCore
 import Foundation
 
@@ -23,8 +24,14 @@ public final class LiveTyper {
     public private(set) var typed = ""
 
     private var targetPID: pid_t?
+    private var targetElement: AXUIElement?
     private var stripBidi = false
-    private let source = CGEventSource(stateID: .combinedSessionState)
+    /// Private state: our events don't inherit modifiers the user is physically holding
+    /// (e.g. ⌥ during hold-to-talk would turn backspace into delete-word).
+    private let source = CGEventSource(stateID: .privateState)
+
+    /// Live passes may erase at most this many characters; bigger rewrites wait for `finish`.
+    public var maxLiveErase = 24
 
     public init() {}
 
@@ -58,6 +65,7 @@ public final class LiveTyper {
         }
         let front = NSWorkspace.shared.frontmostApplication
         targetPID = front?.processIdentifier
+        targetElement = FocusInspector.focusedElement()
         stripBidi = FocusInspector.prefersPlainText(bundleID: front?.bundleIdentifier)
         if FocusInspector.focusedElementIsSecure() {
             state = .abandoned("This is a password field, so dictation is off here.")
@@ -67,33 +75,55 @@ public final class LiveTyper {
         return true
     }
 
-    /// Brings the field's content (since `begin`) in line with `target`.
+    /// Live update while the user is still talking. Only appends, or revises at most
+    /// `maxLiveErase` characters; larger rewrites are deferred to `finish(with:)`.
     public func update(to target: String) {
+        apply(target, final: false)
+    }
+
+    /// Final text: applies any correction, however large.
+    public func finish(with target: String) {
+        apply(target, final: true)
+    }
+
+    private func apply(_ target: String, final: Bool) {
         guard state == .typing else { return }
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPID {
-            state = .abandoned("You switched apps, so the rest was copied to the clipboard.")
+        guard focusUnchanged() else {
+            state = .abandoned("Focus moved, so the rest was copied to the clipboard.")
             return
         }
         let desired = stripBidi ? PersianNormalizer.stripBidiControls(target) : target
         let edit = TypingEdit.between(typed: typed, target: desired)
         guard !edit.isEmpty else { return }
+        if !final, edit.deleteCount > maxLiveErase { return }
         pressBackspace(times: edit.deleteCount)
         type(edit.insert)
         typed = desired
     }
 
+    /// Same app and, when the app exposes it, the same focused text element.
+    private func focusUnchanged() -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { return false }
+        if let targetElement, let current = FocusInspector.focusedElement() {
+            return CFEqual(targetElement, current)
+        }
+        return true
+    }
+
     public func end() {
         state = .idle
         targetPID = nil
+        targetElement = nil
     }
 
     // MARK: - Key events
 
     private func pressBackspace(times: Int) {
         guard times > 0 else { return }
-        for _ in 0 ..< times {
+        for i in 0 ..< times {
             postKey(code: 51, down: true)
             postKey(code: 51, down: false)
+            if i % 8 == 7 { usleep(2000) }
         }
     }
 
@@ -109,17 +139,20 @@ public final class LiveTyper {
         let units = Array(text.utf16)
         var index = 0
         while index < units.count {
-            var end = min(index + 16, units.count)
+            var end = min(index + 20, units.count)
             // Don't split a surrogate pair.
             if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) { end -= 1 }
             var chunk = Array(units[index ..< end])
             for down in [true, false] {
-                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+                // Space (0x31), not "a" (0): apps that read the key code instead of the
+                // unicode payload then insert a harmless space rather than a letter.
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0x31, keyDown: down) else { continue }
                 event.flags = []
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                 event.post(tap: .cghidEventTap)
             }
             index = end
+            usleep(4000) // let the target app keep up
         }
     }
 }
@@ -139,7 +172,17 @@ public enum FocusInspector {
         return plainTextBundleIDs.contains(bundleID) || bundleID.hasPrefix("com.jetbrains.")
     }
 
+    public static func focusedElement() -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        else { return nil }
+        return (focused as! AXUIElement)
+    }
+
     public static func focusedElementIsSecure() -> Bool {
+        if IsSecureEventInputEnabled() { return true }
         let system = AXUIElementCreateSystemWide()
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,

@@ -155,6 +155,10 @@ struct SearchField: View {
                 .textFieldStyle(.plain)
                 .font(Theme.Fonts.ui(12))
                 .focused($focused)
+                .onAppear {
+                    // Don't grab keyboard focus on launch (macOS focuses the first field).
+                    DispatchQueue.main.async { focused = false; NSApp.keyWindow?.makeFirstResponder(nil) }
+                }
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.inkTertiary)

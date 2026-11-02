@@ -42,6 +42,9 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         public var tentativeSegments = 1
         /// RMS level (0…1, see MicrophoneCapture) treated as voice.
         public var voiceThreshold: Float = 0.06
+        /// When stopping, re-transcribe the whole recording in accurate mode (if no longer
+        /// than this many seconds) and use that as the final text. 0 disables.
+        public var finalFullPassMaxSeconds: TimeInterval = 600
 
         public init(language: SpokenLanguage = .persian, silenceTimeout: TimeInterval? = nil,
                     maxDuration: TimeInterval = 600) {
@@ -70,6 +73,8 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
     private var confirmedOffset = 0
     private var tentativeText = ""
     private var lastProcessedCount = 0
+    /// Segments from the previous pass (absolute times), for agreement-based confirmation.
+    private var previousPass: [TranscriptSegment] = []
 
     private var loopTask: Task<Void, Never>?
     private var autoStopSent = false
@@ -96,8 +101,21 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         loopTask?.cancel()
         _ = await loopTask?.value
         loopTask = nil
-        await process(final: true)
-        let duration = AudioDecoder.duration(ofSamples: lock.withLock { samples.count })
+        let (all, voiced) = lock.withLock { (samples, lastVoiceSample >= 0) }
+        let duration = AudioDecoder.duration(ofSamples: all.count)
+        var finalSegments: [TranscriptSegment]?
+        if voiced, config.finalFullPassMaxSeconds > 0, duration <= config.finalFullPassMaxSeconds,
+           let full = try? await engine.transcribe(samples: all, language: config.language, mode: .accurate, progress: nil),
+           !full.text.isEmpty {
+            finalSegments = full.segments
+        }
+        if let finalSegments {
+            confirmedSegments = finalSegments
+            tentativeText = ""
+            emit(elapsed: duration, level: 0)
+        } else {
+            await process(final: true)
+        }
         let text = confirmedSegments.map(\.text).joined(separator: " ")
         lock.withLock {
             samples.removeAll()
@@ -161,7 +179,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         let (window, total, hasVoice, level) = lock.withLock { () -> ([Float], Int, Bool, Float) in
             let total = samples.count
             let start = min(confirmedOffset, total)
-            let voiced = voiceSampleIndices.contains { $0 >= start }
+            let voiced = lastVoiceSample > start  // any voiced audio after the confirmed point
             return (Array(samples[start ..< total]), total, voiced, self.level)
         }
         let elapsed = AudioDecoder.duration(ofSamples: total)
@@ -179,7 +197,8 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
             return
         }
 
-        guard let result = try? await engine.transcribe(samples: window, language: config.language, progress: nil) else {
+        guard let result = try? await engine.transcribe(samples: window, language: config.language,
+                                                      mode: final ? .accurate : .fast, progress: nil) else {
             emit(elapsed: elapsed, level: level)
             return
         }
@@ -188,21 +207,39 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
             TranscriptSegment(start: $0.start + offsetSeconds, end: $0.end + offsetSeconds, text: $0.text)
         }
 
-        // Keep the window under Whisper's 30 s context: confirm more aggressively when long.
+        // A segment is confirmed when two consecutive passes agree on it (same text), except
+        // the newest `keep` segments. Long windows confirm everything but the last segment,
+        // to stay inside Whisper's 30 s context.
         let windowSeconds = AudioDecoder.duration(ofSamples: window.count)
-        let keep = final ? 0 : (windowSeconds > 20 ? 0 : config.tentativeSegments)
-        if segments.count > keep {
-            let toConfirm = segments.prefix(segments.count - keep)
+        let keep = final ? 0 : config.tentativeSegments
+        var confirmCount = 0
+        if final {
+            confirmCount = segments.count
+        } else {
+            let candidates = max(0, segments.count - keep)
+            while confirmCount < candidates,
+                  confirmCount < previousPass.count,
+                  Self.sameText(previousPass[confirmCount].text, segments[confirmCount].text) {
+                confirmCount += 1
+            }
+            if windowSeconds > 20 { confirmCount = max(confirmCount, segments.count - 1) }
+        }
+        if confirmCount > 0 {
+            let toConfirm = segments.prefix(confirmCount)
             confirmedSegments.append(contentsOf: toConfirm)
             if let lastEnd = toConfirm.last?.end {
                 confirmedOffset = max(confirmedOffset, Int(lastEnd * AudioDecoder.sampleRate))
             }
-            tentativeText = segments.suffix(keep).map(\.text).joined(separator: " ")
-        } else {
-            tentativeText = segments.map(\.text).joined(separator: " ")
         }
-        if final { tentativeText = "" }
+        let rest = Array(segments.dropFirst(confirmCount))
+        previousPass = rest
+        tentativeText = final ? "" : rest.map(\.text).joined(separator: " ")
         emit(elapsed: elapsed, level: level)
+    }
+
+    static func sameText(_ a: String, _ b: String) -> Bool {
+        let strip: (String) -> String = { $0.filter { !$0.isWhitespace && !$0.isPunctuation } }
+        return strip(a) == strip(b)
     }
 
     private func emit(elapsed: TimeInterval, level: Float) {

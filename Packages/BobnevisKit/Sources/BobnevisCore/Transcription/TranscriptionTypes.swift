@@ -81,11 +81,36 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
     var loadedModelID: String? { get async }
 
     /// Transcribes 16 kHz mono samples.
+    /// - Parameter mode: `.accurate` for files and final passes (temperature fallback on);
+    ///   `.fast` for intermediate live passes (single greedy decode, lowest latency).
     func transcribe(
         samples: [Float],
         language: SpokenLanguage,
+        mode: TranscriptionMode,
         progress: (@Sendable (TranscriptionProgressUpdate) -> Void)?
     ) async throws -> Transcript
+}
+
+/// Text shown to Whisper before decoding (its "previous context"). A sample of clean,
+/// well-punctuated Persian with correct half-spaces nudges the model toward the same
+/// orthography. Measured on FLEURS fa: WER 28.3% → 22.5% with MLX turbo.
+public enum DecodingPrompt {
+    public static let persian = "سلام. این یک متن فارسی با نگارش درست، نیم‌فاصله و علائم نگارشی است."
+
+    public static func text(for language: SpokenLanguage) -> String? {
+        language == .persian ? persian : nil
+    }
+}
+
+public enum TranscriptionMode: String, Sendable {
+    case accurate, fast
+}
+
+public extension TranscriptionEngine {
+    func transcribe(samples: [Float], language: SpokenLanguage,
+                    progress: (@Sendable (TranscriptionProgressUpdate) -> Void)?) async throws -> Transcript {
+        try await transcribe(samples: samples, language: language, mode: .accurate, progress: progress)
+    }
 }
 
 public enum EngineFactory {

@@ -37,12 +37,13 @@ def transcribe(req):
         path_or_hf_repo=model_path,
         language=req.get("language"),
         task="transcribe",
-        temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+        temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0) if final else 0.0,
         compression_ratio_threshold=2.4,
         logprob_threshold=-1.0,
         no_speech_threshold=0.6,
         condition_on_previous_text=False,  # stops repetition loops from spreading
-        verbose=False if final else None,  # tqdm progress on stderr for files
+        initial_prompt=req.get("prompt"),
+        verbose=False if req.get("progress") else None,  # tqdm progress on stderr for files
     )
     segments = [
         {"start": float(s["start"]), "end": float(s["end"]), "text": s["text"].strip()}

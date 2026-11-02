@@ -57,6 +57,7 @@ struct WelcomeView: View {
                 Text("Everything is transcribed on your Mac. Audio is never uploaded or saved.")
                     .font(Theme.Fonts.body)
                     .foregroundStyle(Theme.inkSecondary)
+                    .multilineTextAlignment(.center)
             }
             Button {
                 app.createProject()

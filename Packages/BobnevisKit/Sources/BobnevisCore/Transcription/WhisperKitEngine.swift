@@ -38,6 +38,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
     public func transcribe(
         samples: [Float],
         language: SpokenLanguage,
+        mode: TranscriptionMode,
         progress: (@Sendable (TranscriptionProgressUpdate) -> Void)?
     ) async throws -> Transcript {
         guard let pipe else { throw TranscriptionError.modelNotLoaded }
@@ -47,6 +48,11 @@ public actor WhisperKitEngine: TranscriptionEngine {
         }
 
         var options = Self.decodingOptions(language: language)
+        if mode == .fast { options.temperatureFallbackCount = 0 }
+        if let prompt = DecodingPrompt.text(for: language), let tokenizer = pipe.tokenizer {
+            options.promptTokens = tokenizer.encode(text: " " + prompt)
+                .filter { $0 < tokenizer.specialTokens.specialTokenBegin }
+        }
         // Long files: split on silences and decode chunks in parallel.
         options.chunkingStrategy = duration > 30 ? .vad : ChunkingStrategy.none
 
@@ -92,8 +98,9 @@ public actor WhisperKitEngine: TranscriptionEngine {
             .map { TranscriptSegment(start: TimeInterval($0.start), end: TimeInterval($0.end), text: clean($0.text)) }
             .filter { !$0.text.isEmpty }
             .sorted { $0.start < $1.start }
-        let text = segments.map(\.text).joined(separator: " ")
-        return Transcript(text: text, segments: segments,
+        let cleanSegments = HallucinationFilter.clean(segments)
+        let text = cleanSegments.map(\.text).joined(separator: " ")
+        return Transcript(text: text, segments: cleanSegments,
                           language: results.first?.language ?? fallbackLanguage,
                           duration: duration)
     }

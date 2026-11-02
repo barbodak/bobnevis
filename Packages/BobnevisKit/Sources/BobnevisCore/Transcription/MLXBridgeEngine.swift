@@ -111,7 +111,7 @@ public actor MLXBridgeEngine: TranscriptionEngine {
         currentModelID = nil
     }
 
-    public func transcribe(samples: [Float], language: SpokenLanguage,
+    public func transcribe(samples: [Float], language: SpokenLanguage, mode: TranscriptionMode,
                            progress: (@Sendable (TranscriptionProgressUpdate) -> Void)?) async throws -> Transcript {
         guard process?.isRunning == true else { throw TranscriptionError.modelNotLoaded }
         let duration = AudioDecoder.duration(ofSamples: samples.count)
@@ -125,16 +125,17 @@ public actor MLXBridgeEngine: TranscriptionEngine {
         stderrState.handler = progress.map { cb in { fraction in cb(TranscriptionProgressUpdate(fraction: fraction, partialText: "")) } }
         defer { stderrState.handler = nil }
 
-        var req: [String: Any] = ["cmd": "transcribe", "audio": url.path, "final": progress != nil]
+        var req: [String: Any] = ["cmd": "transcribe", "audio": url.path, "final": mode == .accurate, "progress": progress != nil]
         req["language"] = language.whisperCode ?? NSNull()
+        if let prompt = DecodingPrompt.text(for: language) { req["prompt"] = prompt }
         let reply = try await request(req)
         guard reply["ok"] as? Bool == true else {
             throw TranscriptionError.engineFailure(reply["error"] as? String ?? "MLX transcription failed")
         }
-        let segments = (reply["segments"] as? [[String: Any]] ?? []).compactMap { s -> TranscriptSegment? in
+        let segments = HallucinationFilter.clean((reply["segments"] as? [[String: Any]] ?? []).compactMap { s -> TranscriptSegment? in
             guard let text = s["text"] as? String, !text.isEmpty else { return nil }
             return TranscriptSegment(start: s["start"] as? Double ?? 0, end: s["end"] as? Double ?? 0, text: text)
-        }
+        })
         return Transcript(text: segments.map(\.text).joined(separator: " "), segments: segments,
                           language: reply["language"] as? String ?? language.whisperCode, duration: duration)
     }
