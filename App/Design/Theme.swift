@@ -58,14 +58,25 @@ enum Theme {
             .custom(weight.postScriptName, size: size)
         }
 
-        /// UI chrome. Latin uses SF; Persian characters fall back to Vazirmatn.
+        /// UI chrome: Vazirmatn when the interface is Farsi (thin, consistent Persian type),
+        /// SF otherwise.
         static func ui(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-            .system(size: size, weight: weight)
+            Prefs.isFarsiUI ? .custom(vazir(for: weight), size: size * 1.02) : .system(size: size, weight: weight)
         }
 
-        /// Big friendly headings (rounded SF, a little clay-like).
+        /// Big friendly headings (rounded SF in English, Vazirmatn in Farsi).
         static func display(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-            .system(size: size, weight: weight, design: .rounded)
+            Prefs.isFarsiUI ? .custom(vazir(for: weight), size: size) : .system(size: size, weight: weight, design: .rounded)
+        }
+
+        static func vazir(for weight: Font.Weight) -> String {
+            switch weight {
+            case .ultraLight, .thin: return "Vazirmatn-Thin"
+            case .light: return "Vazirmatn-Light"
+            case .medium: return "Vazirmatn-Medium"
+            case .semibold, .bold, .heavy, .black: return "Vazirmatn-Bold"
+            default: return "Vazirmatn-Regular"
+            }
         }
 
         static let body = ui(13)

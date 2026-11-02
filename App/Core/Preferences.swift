@@ -1,5 +1,6 @@
 import BobnevisCore
 import Foundation
+import SwiftUI
 
 /// UserDefaults keys and defaults. Views use @AppStorage(Prefs.Key.x); services
 /// read through the static accessors.
@@ -20,6 +21,33 @@ enum Prefs {
         static let transcriptTypeface = "transcriptTypeface"
         static let transcriptWeight = "transcriptWeight"
         static let transcriptSize = "transcriptSize"
+        static let appLanguage = "appLanguage"            // "fa" or "en"
+    }
+
+    /// Applies the UI language before any localized string is loaded (called first thing
+    /// at launch). Farsi is the default; the layout follows (right-to-left).
+    static func applyAppLanguage() {
+        let lang = UserDefaults.standard.string(forKey: Key.appLanguage) ?? "fa"
+        let d = UserDefaults.standard
+        d.set([lang], forKey: "AppleLanguages")
+        if lang == "fa" {
+            // Mirror the whole interface (AppKit + SwiftUI) and use Iranian formatting:
+            // Solar Hijri dates and Persian digits.
+            d.set(true, forKey: "AppleTextDirection")
+            d.set(true, forKey: "NSForceRightToLeftWritingDirection")
+            d.set("fa_IR", forKey: "AppleLocale")
+        } else {
+            d.removeObject(forKey: "AppleTextDirection")
+            d.removeObject(forKey: "NSForceRightToLeftWritingDirection")
+            d.removeObject(forKey: "AppleLocale")
+        }
+    }
+
+    static var uiLocale: Locale { isFarsiUI ? Locale(identifier: "fa_IR") : Locale.current }
+    static var uiLayoutDirection: LayoutDirection { isFarsiUI ? .rightToLeft : .leftToRight }
+
+    static var isFarsiUI: Bool {
+        (UserDefaults.standard.string(forKey: Key.appLanguage) ?? "fa") == "fa"
     }
 
     static func register() {

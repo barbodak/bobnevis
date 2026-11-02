@@ -35,6 +35,20 @@ enum DebugTools {
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
             }
         }
+        // BOBNEVIS_LIVE_FILE=path → replay a file as if it were the microphone, in the demo project.
+        if let file = env["BOBNEVIS_LIVE_FILE"] {
+            Task { @MainActor in
+                guard let project = app.project(with: app.selectedProjectID) ?? app.createProject(title: "Live test") as Project?,
+                      let samples = try? await AudioDecoder.decode(url: URL(fileURLWithPath: file)) else { return }
+                _ = try? await app.readyEngine()
+                await app.recorder.start(in: project, source: SimulatedAudioSource(samples: samples))
+                let seconds = AudioDecoder.duration(ofSamples: samples.count)
+                if env["BOBNEVIS_LIVE_STOP"] == "1" {
+                    try? await Task.sleep(for: .seconds(seconds + 0.5))
+                    await app.recorder.stop()
+                }
+            }
+        }
         if env["BOBNEVIS_HUD_DEMO"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 app.dictation.debugShowHUD(phase: .listening,

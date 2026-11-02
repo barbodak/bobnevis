@@ -49,14 +49,14 @@ struct ComposerBar: View {
         Menu {
             Picker("Language", selection: $language) {
                 ForEach(SpokenLanguage.allCases) { lang in
-                    Text(lang.displayName).tag(lang.rawValue)
+                    Text(LocalizedStringKey(lang.displayName)).tag(lang.rawValue)
                 }
             }
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "globe")
-                Text(SpokenLanguage(rawValue: language)?.displayName ?? "")
+                Text(LocalizedStringKey(SpokenLanguage(rawValue: language)?.displayName ?? ""))
             }
             .font(Theme.Fonts.ui(12, weight: .medium))
             .foregroundStyle(Theme.inkSecondary)

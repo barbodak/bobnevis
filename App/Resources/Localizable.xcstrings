@@ -1,0 +1,1691 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%lld transcripts · %@ of audio": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld متن · %@ صدا"
+          }
+        }
+      }
+    },
+    "%lld%%": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld٪"
+          }
+        }
+      }
+    },
+    "(tap, or hold to talk)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(یک بار بزنید، یا نگه دارید و حرف بزنید)"
+          }
+        }
+      }
+    },
+    "2 seconds": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "۲ ثانیه"
+          }
+        }
+      }
+    },
+    "3 seconds": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "۳ ثانیه"
+          }
+        }
+      }
+    },
+    "5 seconds": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "۵ ثانیه"
+          }
+        }
+      }
+    },
+    "A quick tap starts dictation and another tap stops it.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک ضربهٔ کوتاه دیکته را شروع می‌کند و ضربهٔ بعدی آن را تمام می‌کند."
+          }
+        }
+      }
+    },
+    "A recording is already running in Bobnevis.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک ضبط دیگر در باب‌نویس در جریان است."
+          }
+        }
+      }
+    },
+    "About": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دربارهٔ برنامه"
+          }
+        }
+      }
+    },
+    "Accessibility": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دسترسی‌پذیری (Accessibility)"
+          }
+        }
+      }
+    },
+    "Accessibility is allowed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دسترسی‌پذیری فعال است"
+          }
+        }
+      }
+    },
+    "Accessibility is needed to type into other apps": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای تایپ در برنامه‌های دیگر، دسترسی‌پذیری لازم است"
+          }
+        }
+      }
+    },
+    "Add a custom model": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزودن مدل دلخواه"
+          }
+        }
+      }
+    },
+    "Add model": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزودن مدل"
+          }
+        }
+      }
+    },
+    "Add voice files": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزودن فایل صوتی"
+          }
+        }
+      }
+    },
+    "Add-ons like a local Telegram bot that transcribes your voice notes will appear here. Developers: see Packages/BobnevisKit/Sources/BobnevisIntegrations/README.md.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزونه‌هایی مثل ربات محلی تلگرام که پیام‌های صوتی‌تان را به متن تبدیل می‌کند اینجا نمایش داده می‌شوند. برای توسعه‌دهندگان: Packages/BobnevisKit/Sources/BobnevisIntegrations/README.md"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اجازه بده"
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مجاز است"
+          }
+        }
+      }
+    },
+    "Already on this Mac": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "از قبل روی این مک"
+          }
+        }
+      }
+    },
+    "Also trigger with a single key:": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع با یک کلید تکی:"
+          }
+        }
+      }
+    },
+    "Any WhisperKit (CoreML) model on Hugging Face, e.g. a Persian fine-tune converted with whisperkittools.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هر مدل WhisperKit (CoreML) روی Hugging Face؛ مثلاً یک مدل فارسیِ تنظیم‌شده که با whisperkittools تبدیل شده."
+          }
+        }
+      }
+    },
+    "Arabic ي and ك are always replaced with Persian ی and ک.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«ي» و «ك» عربی همیشه با «ی» و «ک» فارسی جایگزین می‌شوند."
+          }
+        }
+      }
+    },
+    "Audio file": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل صوتی"
+          }
+        }
+      }
+    },
+    "Bobnevis": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باب‌نویس"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لغو"
+          }
+        }
+      }
+    },
+    "Cancel download": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لغو دانلود"
+          }
+        }
+      }
+    },
+    "Cancelled": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لغو شد"
+          }
+        }
+      }
+    },
+    "Choose a speech model": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک مدل گفتار انتخاب کنید"
+          }
+        }
+      }
+    },
+    "Choose files…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتخاب فایل…"
+          }
+        }
+      }
+    },
+    "Click a downloaded model to use it. Models are stored in ~/Library/Application Support/Bobnevis/Models.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای استفاده، روی یک مدل دانلودشده کلیک کنید. مدل‌ها در ~/Library/Application Support/Bobnevis/Models ذخیره می‌شوند."
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ادامه"
+          }
+        }
+      }
+    },
+    "Copied to clipboard": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در کلیپ‌بورد کپی شد"
+          }
+        }
+      }
+    },
+    "Copied to clipboard. Allow Accessibility so Bobnevis can type for you.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در کلیپ‌بورد کپی شد. به «دسترسی‌پذیری» اجازه بدهید تا باب‌نویس خودش تایپ کند."
+          }
+        }
+      }
+    },
+    "Copy all text": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کپی همهٔ متن"
+          }
+        }
+      }
+    },
+    "Copy text": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کپی متن"
+          }
+        }
+      }
+    },
+    "Copy with timestamps": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کپی با زمان‌بندی"
+          }
+        }
+      }
+    },
+    "Created %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ساخته‌شده در %@"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف"
+          }
+        }
+      }
+    },
+    "Delete download": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف فایل دانلودشده"
+          }
+        }
+      }
+    },
+    "Dictate into any app with": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیکته در هر برنامه‌ای با"
+          }
+        }
+      }
+    },
+    "Dictation": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیکته"
+          }
+        }
+      }
+    },
+    "Dictation in %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیکته در %@"
+          }
+        }
+      }
+    },
+    "Dictation shortcut:": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میان‌بر دیکته:"
+          }
+        }
+      }
+    },
+    "Dictations": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیکته‌ها"
+          }
+        }
+      }
+    },
+    "Didn't catch anything": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "چیزی نشنیدم"
+          }
+        }
+      }
+    },
+    "Display name (optional)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نام نمایشی (اختیاری)"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمام شد"
+          }
+        }
+      }
+    },
+    "Download": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دانلود"
+          }
+        }
+      }
+    },
+    "Downloaded": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دانلود شده"
+          }
+        }
+      }
+    },
+    "Drop to transcribe": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رها کنید تا به متن تبدیل شود"
+          }
+        }
+      }
+    },
+    "Drop voice files here": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل صوتی را اینجا رها کنید"
+          }
+        }
+      }
+    },
+    "Drop voice files or tap the mic": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل صوتی را رها کنید یا میکروفون را بزنید"
+          }
+        }
+      }
+    },
+    "Everything is transcribed on your Mac. Audio is never uploaded or saved.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همه‌چیز روی همین مک به متن تبدیل می‌شود. صدا هرگز آپلود یا ذخیره نمی‌شود."
+          }
+        }
+      }
+    },
+    "Export": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خروجی گرفتن"
+          }
+        }
+      }
+    },
+    "Finishing…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تمام کردن…"
+          }
+        }
+      }
+    },
+    "Fix half-spaces (می‌خواهم, کتاب‌ها)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "درست کردن نیم‌فاصله (می‌خواهم، کتاب‌ها)"
+          }
+        }
+      }
+    },
+    "Font": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قلم"
+          }
+        }
+      }
+    },
+    "General": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عمومی"
+          }
+        }
+      }
+    },
+    "Get started": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع کنیم"
+          }
+        }
+      }
+    },
+    "Getting ready…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال آماده شدن…"
+          }
+        }
+      }
+    },
+    "Hi! Drop a voice file or start talking.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سلام! یک فایل صوتی بیندازید یا شروع به صحبت کنید."
+          }
+        }
+      }
+    },
+    "Hold the shortcut to talk, release to stop": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میان‌بر را نگه دارید و حرف بزنید، رها کنید تا تمام شود"
+          }
+        }
+      }
+    },
+    "Hugging Face repo, e.g. argmaxinc/whisperkit-coreml": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مخزن Hugging Face، مثلاً argmaxinc/whisperkit-coreml"
+          }
+        }
+      }
+    },
+    "Integrations": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزونه‌ها"
+          }
+        }
+      }
+    },
+    "Integrations are coming": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزونه‌ها به‌زودی"
+          }
+        }
+      }
+    },
+    "It downloads once and then works offline. You can switch any time in Settings.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فقط یک بار دانلود می‌شود و بعد بدون اینترنت کار می‌کند. هر وقت خواستید از تنظیمات عوضش کنید."
+          }
+        }
+      }
+    },
+    "Keep a history in the Dictations project": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نگه داشتن تاریخچه در پروژهٔ «دیکته‌ها»"
+          }
+        }
+      }
+    },
+    "Language": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زبان"
+          }
+        }
+      }
+    },
+    "Listening": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال شنیدن"
+          }
+        }
+      }
+    },
+    "Listening…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال شنیدن…"
+          }
+        }
+      }
+    },
+    "Live recording": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضبط زنده"
+          }
+        }
+      }
+    },
+    "Loading %@…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال بارگذاری %@…"
+          }
+        }
+      }
+    },
+    "Markdown (.md)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مارک‌داون (‎.md)"
+          }
+        }
+      }
+    },
+    "Microphone": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میکروفون"
+          }
+        }
+      }
+    },
+    "Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دسترسی به میکروفون خاموش است. از تنظیمات سیستم ← حریم خصوصی و امنیت ← میکروفون روشنش کنید."
+          }
+        }
+      }
+    },
+    "Microphone access is off. Turn it on in System Settings.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دسترسی به میکروفون خاموش است. از تنظیمات سیستم روشنش کنید."
+          }
+        }
+      }
+    },
+    "Model failed to load": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بارگذاری مدل ناموفق بود"
+          }
+        }
+      }
+    },
+    "Model folder in the repo, e.g. openai_whisper-large-v3": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پوشهٔ مدل در مخزن، مثلاً openai_whisper-large-v3"
+          }
+        }
+      }
+    },
+    "Models": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مدل‌ها"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نام"
+          }
+        }
+      }
+    },
+    "Never": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هرگز"
+          }
+        }
+      }
+    },
+    "New Project": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پروژهٔ جدید"
+          }
+        }
+      }
+    },
+    "New project": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پروژهٔ جدید"
+          }
+        }
+      }
+    },
+    "No matches": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "چیزی پیدا نشد"
+          }
+        }
+      }
+    },
+    "No model downloaded": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هیچ مدلی دانلود نشده"
+          }
+        }
+      }
+    },
+    "No speech found.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صحبتی پیدا نشد."
+          }
+        }
+      }
+    },
+    "No speech was found in this file.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در این فایل صحبتی پیدا نشد."
+          }
+        }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خاموش"
+          }
+        }
+      }
+    },
+    "Older": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قدیمی‌تر"
+          }
+        }
+      }
+    },
+    "On-device Farsi speech-to-text. Open source under the MIT license.\nBuilt with WhisperKit, KeyboardShortcuts, libopus and the Vazirmatn font.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبدیل گفتار فارسی به متن، روی خود دستگاه. متن‌باز با مجوز MIT.\nساخته‌شده با WhisperKit، KeyboardShortcuts، libopus و قلم وزیرمتن."
+          }
+        }
+      }
+    },
+    "Open Bobnevis": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن باب‌نویس"
+          }
+        }
+      }
+    },
+    "Open System Settings": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن تنظیمات سیستم"
+          }
+        }
+      }
+    },
+    "Paste last dictation:": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "چسباندن آخرین دیکته:"
+          }
+        }
+      }
+    },
+    "Permission": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مجوز"
+          }
+        }
+      }
+    },
+    "Persian text cleanup": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پاک‌سازی متن فارسی"
+          }
+        }
+      }
+    },
+    "Plain text (.txt)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متن ساده (‎.txt)"
+          }
+        }
+      }
+    },
+    "Play start and stop sounds": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پخش صدای شروع و پایان"
+          }
+        }
+      }
+    },
+    "Press Esc while dictating to cancel.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای لغو دیکته، Esc را بزنید."
+          }
+        }
+      }
+    },
+    "Previous 7 days": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هفت روز گذشته"
+          }
+        }
+      }
+    },
+    "Project name": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نام پروژه"
+          }
+        }
+      }
+    },
+    "Quit Bobnevis": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خروج از باب‌نویس"
+          }
+        }
+      }
+    },
+    "Reading audio…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال خواندن صدا…"
+          }
+        }
+      }
+    },
+    "Recommended": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیشنهادی"
+          }
+        }
+      }
+    },
+    "Record from the microphone": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضبط از میکروفون"
+          }
+        }
+      }
+    },
+    "Recording. Audio isn't saved.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال ضبط. صدا ذخیره نمی‌شود."
+          }
+        }
+      }
+    },
+    "Remove from list": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف از فهرست"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغییر نام"
+          }
+        }
+      }
+    },
+    "Rename project": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغییر نام پروژه"
+          }
+        }
+      }
+    },
+    "Rename…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغییر نام…"
+          }
+        }
+      }
+    },
+    "Safety net": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پشتیبان"
+          }
+        }
+      }
+    },
+    "Search": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جستجو"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنظیمات"
+          }
+        }
+      }
+    },
+    "Settings…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنظیمات…"
+          }
+        }
+      }
+    },
+    "Shortcut: %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میان‌بر: %@"
+          }
+        }
+      }
+    },
+    "Show in Finder": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش در Finder"
+          }
+        }
+      }
+    },
+    "Show in menu bar": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش در نوار منو"
+          }
+        }
+      }
+    },
+    "Size": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اندازه"
+          }
+        }
+      }
+    },
+    "So Bobnevis can hear you and type for you.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تا باب‌نویس صدایتان را بشنود و برایتان تایپ کند."
+          }
+        }
+      }
+    },
+    "Something went wrong.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مشکلی پیش آمد."
+          }
+        }
+      }
+    },
+    "Spoken language": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زبان صحبت"
+          }
+        }
+      }
+    },
+    "Start Dictation": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع دیکته"
+          }
+        }
+      }
+    },
+    "Start or Stop Dictation": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع یا توقف دیکته"
+          }
+        }
+      }
+    },
+    "Start speaking. Your words will appear here.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع کنید؛ حرف‌هایتان اینجا نوشته می‌شود."
+          }
+        }
+      }
+    },
+    "Start using Bobnevis": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع استفاده از باب‌نویس"
+          }
+        }
+      }
+    },
+    "Stop Dictation": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف دیکته"
+          }
+        }
+      }
+    },
+    "Stop automatically after silence": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف خودکار بعد از سکوت"
+          }
+        }
+      }
+    },
+    "Stop recording": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف ضبط"
+          }
+        }
+      }
+    },
+    "Subtitles (.srt)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زیرنویس (‎.srt)"
+          }
+        }
+      }
+    },
+    "The original file can't be found any more.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل اصلی دیگر پیدا نمی‌شود."
+          }
+        }
+      }
+    },
+    "Tip: set System Settings → Keyboard → “Press 🌐 key to” → Do Nothing.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نکته: در تنظیمات سیستم ← صفحه‌کلید، گزینهٔ «با فشردن کلید 🌐» را روی «هیچ کاری نکن» بگذارید."
+          }
+        }
+      }
+    },
+    "To hear you. Audio stays in memory and is thrown away after transcription.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای شنیدن صدای شما. صدا فقط در حافظه می‌ماند و بعد از تبدیل پاک می‌شود."
+          }
+        }
+      }
+    },
+    "To type your words into other apps when you use the dictation shortcut.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای تایپ حرف‌هایتان در برنامه‌های دیگر، وقتی از میان‌بر دیکته استفاده می‌کنید."
+          }
+        }
+      }
+    },
+    "Today": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "امروز"
+          }
+        }
+      }
+    },
+    "Transcribe Farsi voice files and dictate into any app. It all runs on your Mac: no account, no cloud, and your audio is never saved.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل‌های صوتی فارسی را به متن تبدیل کنید و در هر برنامه‌ای دیکته کنید. همه‌چیز روی همین مک انجام می‌شود: بدون حساب کاربری، بدون فضای ابری، و صدایتان هرگز ذخیره نمی‌شود."
+          }
+        }
+      }
+    },
+    "Transcribe again with the current model": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبدیل دوباره با مدل فعلی"
+          }
+        }
+      }
+    },
+    "Transcribing %lld file(s)…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تبدیل %lld فایل…"
+          }
+        }
+      }
+    },
+    "Transcribing…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تبدیل به متن…"
+          }
+        }
+      }
+    },
+    "Transcript text": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متن نوشتاری"
+          }
+        }
+      }
+    },
+    "Two quick permissions": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دو اجازهٔ کوچک"
+          }
+        }
+      }
+    },
+    "Type words immediately, then correct them": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کلمه‌ها را فوراً تایپ کن و بعد اصلاح کن"
+          }
+        }
+      }
+    },
+    "Typing": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تایپ"
+          }
+        }
+      }
+    },
+    "Use Persian digits (۱۲۳)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استفاده از اعداد فارسی (۱۲۳)"
+          }
+        }
+      }
+    },
+    "Version %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نسخهٔ %@"
+          }
+        }
+      }
+    },
+    "Waiting in line…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در صف انتظار…"
+          }
+        }
+      }
+    },
+    "Weight": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضخامت"
+          }
+        }
+      }
+    },
+    "Welcome to Bobnevis": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به باب‌نویس خوش آمدید"
+          }
+        }
+      }
+    },
+    "When off, Bobnevis waits until each phrase is final before typing (no corrections, slightly slower).": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اگر خاموش باشد، باب‌نویس صبر می‌کند تا هر عبارت قطعی شود و بعد تایپ می‌کند (بدون اصلاح، کمی کندتر)."
+          }
+        }
+      }
+    },
+    "Yesterday": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیروز"
+          }
+        }
+      }
+    },
+    "You can skip a permission now and grant it later.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "می‌توانید فعلاً رد شوید و بعداً اجازه بدهید."
+          }
+        }
+      }
+    },
+    "m4a, mp3, wav, ogg (Telegram voice notes), video files… or press the microphone to talk.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "m4a، mp3، wav، ogg (پیام صوتی تلگرام)، فایل‌های ویدیویی… یا میکروفون را بزنید و حرف بزنید."
+          }
+        }
+      }
+    },
+    "not set": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنظیم نشده"
+          }
+        }
+      }
+    },
+    "or": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یا"
+          }
+        }
+      }
+    },
+    "Auto": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خودکار"
+          }
+        }
+      }
+    },
+    "Start Dictation ": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع دیکته"
+          }
+        }
+      }
+    },
+    "Dictation trigger": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع دیکته"
+          }
+        }
+      }
+    },
+    "Projects": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پروژه‌ها"
+          }
+        }
+      }
+    },
+    "Search transcripts": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جستجو در متن‌ها"
+          }
+        }
+      }
+    },
+    "Focus moved, so the rest was copied to the clipboard.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمرکز جابه‌جا شد؛ بقیهٔ متن در کلیپ‌بورد کپی شد."
+          }
+        }
+      }
+    },
+    "App language": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زبان برنامه"
+          }
+        }
+      }
+    },
+    "Restart Bobnevis to apply.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای اعمال، باب‌نویس را دوباره باز کنید."
+          }
+        }
+      }
+    },
+    "Best balance of accuracy and speed. Recommended.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بهترین تعادل بین دقت و سرعت. پیشنهادی."
+          }
+        }
+      }
+    },
+    "Compressed turbo for Macs with 8 GB of memory.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نسخهٔ فشردهٔ توربو برای مک‌هایی با ۸ گیگابایت حافظه."
+          }
+        }
+      }
+    },
+    "The full original model. Slowest, sometimes more accurate.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مدل کامل اصلی. کندترین، گاهی دقیق‌تر."
+          }
+        }
+      }
+    },
+    "Small and fast. Noticeably less accurate in Persian.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کوچک و سریع. در فارسی به‌طور محسوسی کم‌دقت‌تر."
+          }
+        }
+      }
+    },
+    "Persian fine-tune of Large v3 Turbo. Most accurate for Farsi.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نسخهٔ تنظیم‌شده برای فارسی از Large v3 Turbo. دقیق‌ترین برای فارسی."
+          }
+        }
+      }
+    },
+    "فارسی": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فارسی"
+          }
+        }
+      }
+    },
+    "English": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English"
+          }
+        }
+      }
+    },
+    "": {
+      "shouldTranslate": false
+    },
+    " ": {
+      "shouldTranslate": false
+    },
+    "z": {
+      "shouldTranslate": false
+    },
+    "⌘N": {
+      "shouldTranslate": false
+    },
+    "سلام! صدایت را به متن تبدیل می‌کنم.": {
+      "shouldTranslate": false
+    }
+  },
+  "version": "1.0"
+}

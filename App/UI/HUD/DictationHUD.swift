@@ -23,7 +23,9 @@ final class DictationHUDController {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.hidesOnDeactivate = false
-        let host = NSHostingView(rootView: DictationHUDView(controller: controller))
+        let host = NSHostingView(rootView: DictationHUDView(controller: controller)
+            .environment(\.layoutDirection, Prefs.uiLayoutDirection)
+            .environment(\.locale, Prefs.uiLocale))
         host.sizingOptions = [.intrinsicContentSize]
         panel.contentView = host
     }

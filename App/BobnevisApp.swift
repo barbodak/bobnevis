@@ -5,12 +5,16 @@ import SwiftUI
 
 @main
 struct BobnevisApp: App {
+    init() { Prefs.applyAppLanguage() }
+
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
 
     var body: some Scene {
         Window("Bobnevis", id: "main") {
             RootView()
+                .environment(\.layoutDirection, Prefs.uiLayoutDirection)
+                .environment(\.locale, Prefs.uiLocale)
                 .environment(delegate.app)
                 .modelContainer(delegate.app.container)
                 .frame(minWidth: 760, minHeight: 520)
@@ -21,6 +25,8 @@ struct BobnevisApp: App {
 
         Settings {
             SettingsView()
+                .environment(\.layoutDirection, Prefs.uiLayoutDirection)
+                .environment(\.locale, Prefs.uiLocale)
                 .environment(delegate.app)
                 .modelContainer(delegate.app.container)
         }
@@ -40,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let app: AppModel
 
     override init() {
+        Prefs.applyAppLanguage()
         FontRegistry.registerBundledFonts()
         app = AppModel()
         super.init()

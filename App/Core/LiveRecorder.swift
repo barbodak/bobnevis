@@ -44,12 +44,13 @@ final class LiveRecorder {
         }
     }
 
-    func start(in project: Project) async {
+    func start(in project: Project, source: AudioSource? = nil) async {
         guard let app, state == .idle else { return }
         if app.dictation.isActive { return } // one microphone user at a time
         errorMessage = nil
         state = .starting
-        guard await MicrophoneCapture.requestPermission() else {
+        let micAllowed = source != nil ? true : await MicrophoneCapture.requestPermission()
+        guard micAllowed else {
             errorMessage = String(localized: "Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone.")
             state = .idle
             return
@@ -58,7 +59,8 @@ final class LiveRecorder {
             let engine = try await app.readyEngine()
             let session = LiveTranscriptionSession(
                 engine: engine,
-                configuration: .init(language: Prefs.language, silenceTimeout: nil, maxDuration: 60 * 60))
+                configuration: .init(language: Prefs.language, silenceTimeout: nil, maxDuration: 60 * 60),
+                source: source)
             let normalizer = Prefs.normalizer(isolateLatin: false)
             session.onUpdate = { [weak self] update in
                 Task { @MainActor in

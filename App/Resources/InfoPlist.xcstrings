@@ -1,0 +1,46 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باب‌نویس"
+          }
+        }
+      }
+    },
+    "CFBundleName": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باب‌نویس"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باب‌نویس صدای شما را می‌شنود تا به متن تبدیلش کند. صدا روی همین مک می‌ماند و ذخیره نمی‌شود."
+          }
+        }
+      }
+    },
+    "NSHumanReadableCopyright": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مجوز MIT"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

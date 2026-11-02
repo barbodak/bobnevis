@@ -214,7 +214,7 @@ struct ModelRow: View {
                     Text(model.displayName).font(Theme.Fonts.ui(14, weight: .semibold)).foregroundStyle(Theme.ink)
                     if model.isRecommended { Chip(text: String(localized: "Recommended"), tint: Theme.accent, fill: Theme.accentSoft) }
                 }
-                Text(model.subtitle).font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
+                Text(LocalizedStringKey(model.subtitle)).font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
                 if case .downloading(let p) = store.downloadStates[model.id] {
                     ClayProgressBar(value: p, height: 4).padding(.top, 4)
                 }

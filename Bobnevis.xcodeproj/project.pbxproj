@@ -15,6 +15,7 @@
 		282E968FB9426130C8F8E000 /* DictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C035171B91B3A8B4B792D335 /* DictationController.swift */; };
 		2C114F589B34E8B084DAC93D /* Vazirmatn-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */; };
 		30146ECD1FE2A5B2FB740921 /* Mascot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F9F7E2B8E47E97278C3D3F /* Mascot.swift */; };
+		3055A67266F03818F0CBE821 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 96BF645F4FEEDB3B07A2E306 /* InfoPlist.xcstrings */; };
 		354F9A3E74F3C87D1B188AC7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E2B61FF91A194ECD02C20ACF /* Assets.xcassets */; };
 		36C319FBA2CCB2B4EFCCA8C2 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0DE9746AAD9B302296E03A7 /* BobnevisCore */; };
 		3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD90158B19F17904166FC04 /* SettingsView.swift */; };
@@ -25,6 +26,7 @@
 		5559FFEA42F4A8B41F0DF876 /* IBMPlexSansArabic-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */; };
 		55C7C75A051F70AA88C1DC50 /* Estedad-ExtraLight.otf in Resources */ = {isa = PBXBuildFile; fileRef = 349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */; };
 		67362B13CEA1C1112C982C99 /* IBMPlexSansArabic-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */; };
+		675545004D1A0E0D96C6C664 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E1D6119E048D73393B58A031 /* Localizable.xcstrings */; };
 		6935F857510E3F33B9324901 /* Vazirmatn-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */; };
 		6B2496EF8DDE6DB606DDF6E1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98846080B36F401619F3B797 /* Theme.swift */; };
 		7241856413A9199DDF1F4532 /* Estedad-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = 18F17C6E13800DA249632F1B /* Estedad-Regular.otf */; };
@@ -80,6 +82,7 @@
 		7C03479D3C2C10417F20A935 /* TranscriptExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptExport.swift; sourceTree = "<group>"; };
 		7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bobnevis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Regular.ttf"; sourceTree = "<group>"; };
+		96BF645F4FEEDB3B07A2E306 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		977BF59221417CB298FAB664 /* BobnevisKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BobnevisKit; path = Packages/BobnevisKit; sourceTree = SOURCE_ROOT; };
 		98846080B36F401619F3B797 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-ExtraLight.ttf"; sourceTree = "<group>"; };
@@ -96,6 +99,7 @@
 		DD77ABC7F86753A214C542E9 /* EntryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryCard.swift; sourceTree = "<group>"; };
 		DE7A87AE7596C0CBEEBDFCD3 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		E12ABEA0AE576D96EF948506 /* IBMPlexSansArabic-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Light.ttf"; sourceTree = "<group>"; };
+		E1D6119E048D73393B58A031 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		E2B61FF91A194ECD02C20ACF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Regular.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -246,6 +250,8 @@
 			isa = PBXGroup;
 			children = (
 				E2B61FF91A194ECD02C20ACF /* Assets.xcassets */,
+				96BF645F4FEEDB3B07A2E306 /* InfoPlist.xcstrings */,
+				E1D6119E048D73393B58A031 /* Localizable.xcstrings */,
 				6F3C500FDCA9A155081E0F9C /* Fonts */,
 			);
 			path = Resources;
@@ -325,6 +331,7 @@
 			knownRegions = (
 				Base,
 				en,
+				fa,
 			);
 			mainGroup = 6BC4DB52087EB063CD794B10;
 			minimizedProjectReferenceProxies = 1;
@@ -357,6 +364,8 @@
 				45E8F737E1A032FBA02473B5 /* IBMPlexSansArabic-Light.ttf in Resources */,
 				5559FFEA42F4A8B41F0DF876 /* IBMPlexSansArabic-Regular.ttf in Resources */,
 				67362B13CEA1C1112C982C99 /* IBMPlexSansArabic-Thin.ttf in Resources */,
+				3055A67266F03818F0CBE821 /* InfoPlist.xcstrings in Resources */,
+				675545004D1A0E0D96C6C664 /* Localizable.xcstrings in Resources */,
 				8B11A038C468FFD752825B97 /* Shabnam-Light.ttf in Resources */,
 				9D999D7AFDA05B0CF1DAE21F /* Shabnam-Thin.ttf in Resources */,
 				78F4FAB7B436D4733FE889B5 /* Shabnam.ttf in Resources */,
@@ -481,10 +490,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.bobnevis.Bobnevis;
 				PRODUCT_NAME = Bobnevis;
 				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -503,10 +514,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.bobnevis.Bobnevis;
 				PRODUCT_NAME = Bobnevis;
 				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

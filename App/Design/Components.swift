@@ -162,6 +162,16 @@ extension TimeInterval {
     var clockString: String {
         let total = Int(self.rounded())
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+        let latin = h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+        return Prefs.isFarsiUI ? latin.persianDigits : latin
+    }
+}
+
+extension String {
+    /// "12:05" → "۱۲:۰۵"
+    var persianDigits: String {
+        let map: [Character: Character] = ["0": "۰", "1": "۱", "2": "۲", "3": "۳", "4": "۴",
+                                           "5": "۵", "6": "۶", "7": "۷", "8": "۸", "9": "۹"]
+        return String(self.map { map[$0] ?? $0 })
     }
 }
