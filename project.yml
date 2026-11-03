@@ -32,6 +32,8 @@ targets:
         product: BobnevisDictation
       - package: BobnevisKit
         product: BobnevisIntegrations
+      - package: BobnevisKit
+        product: BobnevisTelegram
       - package: KeyboardShortcuts
       # Command-line tools shipped inside the app (Contents/MacOS):
       - target: bobnevis-mcp
@@ -39,7 +41,7 @@ targets:
         codeSign: true
         copy:
           destination: executables
-      - target: bobnevis
+      - target: bobnevis-cli
         embed: true
         codeSign: true
         copy:
@@ -74,8 +76,8 @@ targets:
         SWIFT_VERSION: "5.0"
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
-  # Developer / power-user CLI.
-  bobnevis:
+  # Developer / power-user CLI (installed as `bobnevis`).
+  bobnevis-cli:
     type: tool
     platform: macOS
     sources:
@@ -85,7 +87,9 @@ targets:
         product: BobnevisCore
     settings:
       base:
-        PRODUCT_NAME: bobnevis
+        # Not "bobnevis": the bundle's file system is case-insensitive and that would
+        # overwrite the app's own "Bobnevis" executable. Installed as `bobnevis` via symlink.
+        PRODUCT_NAME: bobnevis-cli
         SWIFT_VERSION: "5.0"
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES

@@ -1,3 +1,4 @@
+import ServiceManagement
 import BobnevisCore
 import BobnevisDictation
 import BobnevisIntegrations
@@ -74,6 +75,9 @@ private struct GeneralSettings: View {
             }
             Section {
                 Toggle("Show in menu bar", isOn: $showInMenuBar)
+                Toggle("Open at login", isOn: Binding(
+                    get: { SMAppService.mainApp.status == .enabled },
+                    set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }))
             }
         }
         .formStyle(.grouped)
@@ -200,6 +204,12 @@ private struct DictationSettings: View {
 }
 
 private struct IntegrationSettings: View {
+    var body: some View {
+        TelegramSetupView()
+    }
+}
+
+private struct ComingIntegrations: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.m) {
             Image(systemName: "puzzlepiece.extension")

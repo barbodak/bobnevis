@@ -1691,6 +1691,216 @@
         }
       }
     },
+    "Open at login": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز شدن هنگام ورود به سیستم"
+          }
+        }
+      }
+    },
+    "Create your bot": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ربات خودتان را بسازید"
+          }
+        }
+      }
+    },
+    "In Telegram, open @BotFather, send /newbot, pick a name, and copy the token it gives you.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در تلگرام، ‎@BotFather را باز کنید، ‎/newbot را بفرستید، یک نام انتخاب کنید و توکنی را که می‌دهد کپی کنید."
+          }
+        }
+      }
+    },
+    "Open @BotFather": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن ‎@BotFather"
+          }
+        }
+      }
+    },
+    "Paste the token": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توکن را بچسبانید"
+          }
+        }
+      }
+    },
+    "Remove bot": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف ربات"
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال"
+          }
+        }
+      }
+    },
+    "The token is stored in your Mac's Keychain.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توکن در Keychain مک شما نگه داشته می‌شود."
+          }
+        }
+      }
+    },
+    "Pair your Telegram account": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حساب تلگرام خود را وصل کنید"
+          }
+        }
+      }
+    },
+    "Open this link (or scan it with your phone) and press Start. Only paired accounts can use your bot.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این لینک را باز کنید (یا با گوشی اسکن کنید) و Start را بزنید. فقط حساب‌های وصل‌شده می‌توانند از ربات شما استفاده کنند."
+          }
+        }
+      }
+    },
+    "Open pairing link": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن لینک اتصال"
+          }
+        }
+      }
+    },
+    "The bot must be turned on (step 4) for pairing to work.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای اتصال، ربات باید روشن باشد (مرحلهٔ ۴)."
+          }
+        }
+      }
+    },
+    "Connect a bot first.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اول یک ربات وصل کنید."
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف"
+          }
+        }
+      }
+    },
+    "Turn it on": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "روشنش کنید"
+          }
+        }
+      }
+    },
+    "Run the bot while Bobnevis is open": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ربات تا وقتی باب‌نویس باز است کار کند"
+          }
+        }
+      }
+    },
+    "Bobnevis keeps running in the menu bar when you close the window. Turn on “Open at login” in General so the bot is always available.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "با بستن پنجره، باب‌نویس در نوار منو باز می‌ماند. «باز شدن هنگام ورود به سیستم» را در بخش عمومی روشن کنید تا ربات همیشه در دسترس باشد."
+          }
+        }
+      }
+    },
+    "Telegram bot": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ربات تلگرام"
+          }
+        }
+      }
+    },
+    "Send or forward voice notes and videos to your own bot. It replies with the text (and subtitles for videos), transcribed on this Mac.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام‌های صوتی و ویدیوها را برای ربات خودتان بفرستید یا فوروارد کنید. متنشان را (و برای ویدیوها زیرنویس) پس می‌دهد؛ همه روی همین مک."
+          }
+        }
+      }
+    },
+    "Connecting…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال اتصال…"
+          }
+        }
+      }
+    },
+    "Running as @%@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعال با نام ‎@%@"
+          }
+        }
+      }
+    },
     "AI tools": {
       "localizations": {
         "fa": {

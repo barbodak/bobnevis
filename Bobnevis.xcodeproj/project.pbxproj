@@ -8,27 +8,30 @@
 
 /* Begin PBXBuildFile section */
 		0334024622A060F2B2589C4B /* AIToolsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */; };
+		048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */; };
 		08049A3CA611FE6E95674380 /* IBMPlexSansArabic-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */; };
 		116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058357E1CB2775212D6A6AE0 /* RootView.swift */; };
+		1185A8B20FE4A22316F2FBA1 /* TelegramSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF618C8A3CF0C7AA7939DC2 /* TelegramSetupView.swift */; };
 		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
 		1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */; };
-		2555CB470048F60AC89514AA /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */; };
+		20CC0C7365C235BF635236DC /* Bench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1B0A128C86FFED456D677A /* Bench.swift */; };
+		2555CB470048F60AC89514AA /* BobnevisTelegram in Frameworks */ = {isa = PBXBuildFile; productRef = BEFA8DBA015ACC4F62386B72 /* BobnevisTelegram */; };
 		282E968FB9426130C8F8E000 /* DictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C035171B91B3A8B4B792D335 /* DictationController.swift */; };
 		2C114F589B34E8B084DAC93D /* Vazirmatn-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */; };
+		2D7AEFEFA396C3928945D0B2 /* bobnevis-cli in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 7A4D4D4865F37F85F390BF19 /* bobnevis-cli */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		30146ECD1FE2A5B2FB740921 /* Mascot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F9F7E2B8E47E97278C3D3F /* Mascot.swift */; };
 		3055A67266F03818F0CBE821 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 96BF645F4FEEDB3B07A2E306 /* InfoPlist.xcstrings */; };
-		34E690075F68599B1919957A /* Bench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1B0A128C86FFED456D677A /* Bench.swift */; };
+		3454F3C02F6455977B360CAC /* Stream.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53D444CBEE5969CFBA488BA /* Stream.swift */; };
 		354F9A3E74F3C87D1B188AC7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E2B61FF91A194ECD02C20ACF /* Assets.xcassets */; };
 		36C319FBA2CCB2B4EFCCA8C2 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0DE9746AAD9B302296E03A7 /* BobnevisCore */; };
 		3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD90158B19F17904166FC04 /* SettingsView.swift */; };
 		42CD29D9B53A8669A935BE92 /* BobnevisIntegrations in Frameworks */ = {isa = PBXBuildFile; productRef = 7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */; };
 		45E8F737E1A032FBA02473B5 /* IBMPlexSansArabic-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E12ABEA0AE576D96EF948506 /* IBMPlexSansArabic-Light.ttf */; };
-		4F8A564EAAE803595367A677 /* Stream.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53D444CBEE5969CFBA488BA /* Stream.swift */; };
 		4FCD07BCDFB210FAA3B17AFF /* MenuBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3639933C47013359D6B2A1B7 /* MenuBar.swift */; };
 		523139CCB3F904160E53D505 /* TranscriptExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C03479D3C2C10417F20A935 /* TranscriptExport.swift */; };
 		5559FFEA42F4A8B41F0DF876 /* IBMPlexSansArabic-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */; };
 		55C7C75A051F70AA88C1DC50 /* Estedad-ExtraLight.otf in Resources */ = {isa = PBXBuildFile; fileRef = 349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */; };
-		59B1195144FEFF079647C1B0 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = 60C42788981C6D77C406FCDE /* BobnevisCore */; };
+		62450187117C096F26A1F2F6 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2819B8F2B1102441A6BA8ACC /* BobnevisCore */; };
 		67362B13CEA1C1112C982C99 /* IBMPlexSansArabic-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */; };
 		675545004D1A0E0D96C6C664 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E1D6119E048D73393B58A031 /* Localizable.xcstrings */; };
 		6935F857510E3F33B9324901 /* Vazirmatn-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */; };
@@ -37,13 +40,11 @@
 		73D069E311238C3BBF843358 /* bobnevis-mcp in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = B9D6B31E72806E805F5ADDA9 /* bobnevis-mcp */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		7505567AC4CBEED406215C25 /* Estedad-Light.otf in Resources */ = {isa = PBXBuildFile; fileRef = A5839B2EF80DDC680F1F75F6 /* Estedad-Light.otf */; };
 		75D33D8B73C11DE297F8D5A6 /* SubtitleExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA1A0C27013167597499AB8 /* SubtitleExport.swift */; };
-		75DEB8B5C07389749C520F5F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B047710098DB53B9625C90B5 /* main.swift */; };
 		765207EA05637F6BAF8A7617 /* Estedad-Thin.otf in Resources */ = {isa = PBXBuildFile; fileRef = 4B3115143030A2440BBB233C /* Estedad-Thin.otf */; };
 		76B3CB40E4BBE9F1F8CBBC5B /* BobnevisStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 93B9444056EE77818AFF1323 /* BobnevisStorage */; };
 		78F4FAB7B436D4733FE889B5 /* Shabnam.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 14E7BD87B6F1C6B8925DA8A3 /* Shabnam.ttf */; };
 		7A28934B5F8CFB41251A96F1 /* LiveRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */; };
 		8B11A038C468FFD752825B97 /* Shabnam-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4BC050065E7E8878644380DA /* Shabnam-Light.ttf */; };
-		8FCFE438A7422B4840FC2517 /* bobnevis in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 3AC2C507D2C2D2E49B753B21 /* bobnevis */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		906F84055980138E0C64104F /* Vazirmatn-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */; };
 		95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */; };
 		97B8AB2DF3A573E32C33F583 /* ProjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678DE8565C53742D3BE18833 /* ProjectView.swift */; };
@@ -52,12 +53,14 @@
 		A1F508530E0F8B2AE80F126D /* DebugTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56FECE7FC689F32182CA7E7 /* DebugTools.swift */; };
 		AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C967447338C5B333FB175C81 /* SidebarView.swift */; };
 		B0D78B6157A732CE2423D0A7 /* Vazirmatn-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */; };
+		B93A6F51F94C53FEB382EB60 /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */; };
 		BCE802C655780532FC86B8F5 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */; };
 		CD977E315CB1B5F947AABA78 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F989252B878CF21AD826EC7B /* main.swift */; };
 		CE25B1850315D2DE56712091 /* TranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */; };
 		D7D6EDA39F75F6705497D272 /* DictationHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */; };
 		DAF52B1C44A34796F7DAF9B4 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1757A3FD41BCC3FCC4931585 /* Motion.swift */; };
 		DBA06C6EBB51823BC3DC9EBA /* EntryCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD77ABC7F86753A214C542E9 /* EntryCard.swift */; };
+		DF56D3CA967DDA2DB1B7FFEF /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B047710098DB53B9625C90B5 /* main.swift */; };
 		E3F597C3240F46AADA652262 /* BobnevisDictation in Frameworks */ = {isa = PBXBuildFile; productRef = 29041A39AD11212C38AC5302 /* BobnevisDictation */; };
 		E416DD6DE07781B00652A48B /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7A87AE7596C0CBEEBDFCD3 /* Components.swift */; };
 		E647AC6B0E339CD09BCDC526 /* Vazirmatn-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */; };
@@ -69,19 +72,19 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		176737DE2011B8EE37F9D87B /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6B376FBF015A260592922E36 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 1A7D4A2EFCC4C5D1C88B8886;
-			remoteInfo = bobnevis;
-		};
 		A1C9BAEB9551D41FC8443A57 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 6B376FBF015A260592922E36 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 95A7156A5ED943AD3B71DB41;
 			remoteInfo = "bobnevis-mcp";
+		};
+		AA620D885856BEB4DBB835A8 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6B376FBF015A260592922E36 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AEE39A4E954E819721117CAE;
+			remoteInfo = "bobnevis-cli";
 		};
 /* End PBXContainerItemProxy section */
 
@@ -93,7 +96,7 @@
 			dstSubfolderSpec = 6;
 			files = (
 				73D069E311238C3BBF843358 /* bobnevis-mcp in Embed Dependencies */,
-				8FCFE438A7422B4840FC2517 /* bobnevis in Embed Dependencies */,
+				2D7AEFEFA396C3928945D0B2 /* bobnevis-cli in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -115,7 +118,6 @@
 		349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-ExtraLight.otf"; sourceTree = "<group>"; };
 		3639933C47013359D6B2A1B7 /* MenuBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBar.swift; sourceTree = "<group>"; };
 		37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobnevisApp.swift; sourceTree = "<group>"; };
-		3AC2C507D2C2D2E49B753B21 /* bobnevis */ = {isa = PBXFileReference; includeInIndex = 0; path = bobnevis; sourceTree = BUILT_PRODUCTS_DIR; };
 		3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIToolsSettings.swift; sourceTree = "<group>"; };
 		4B3115143030A2440BBB233C /* Estedad-Thin.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-Thin.otf"; sourceTree = "<group>"; };
 		4BC050065E7E8878644380DA /* Shabnam-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Shabnam-Light.ttf"; sourceTree = "<group>"; };
@@ -127,10 +129,13 @@
 		623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionQueue.swift; sourceTree = "<group>"; };
 		678DE8565C53742D3BE18833 /* ProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectView.swift; sourceTree = "<group>"; };
 		73F9F7E2B8E47E97278C3D3F /* Mascot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mascot.swift; sourceTree = "<group>"; };
+		7A4D4D4865F37F85F390BF19 /* bobnevis-cli */ = {isa = PBXFileReference; includeInIndex = 0; path = "bobnevis-cli"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Thin.ttf"; sourceTree = "<group>"; };
 		7C03479D3C2C10417F20A935 /* TranscriptExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptExport.swift; sourceTree = "<group>"; };
 		7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bobnevis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Regular.ttf"; sourceTree = "<group>"; };
+		85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelegramController.swift; sourceTree = "<group>"; };
+		8FF618C8A3CF0C7AA7939DC2 /* TelegramSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelegramSetupView.swift; sourceTree = "<group>"; };
 		96BF645F4FEEDB3B07A2E306 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		977BF59221417CB298FAB664 /* BobnevisKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BobnevisKit; path = Packages/BobnevisKit; sourceTree = SOURCE_ROOT; };
 		98846080B36F401619F3B797 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -167,7 +172,16 @@
 				76B3CB40E4BBE9F1F8CBBC5B /* BobnevisStorage in Frameworks */,
 				E3F597C3240F46AADA652262 /* BobnevisDictation in Frameworks */,
 				42CD29D9B53A8669A935BE92 /* BobnevisIntegrations in Frameworks */,
-				2555CB470048F60AC89514AA /* KeyboardShortcuts in Frameworks */,
+				2555CB470048F60AC89514AA /* BobnevisTelegram in Frameworks */,
+				B93A6F51F94C53FEB382EB60 /* KeyboardShortcuts in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9AD52E319D4689641F6EA9CA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				62450187117C096F26A1F2F6 /* BobnevisCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -176,14 +190,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				F1BC23139E8689DB867BD879 /* BobnevisCore in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		FB0EBC8A4423E43970AD12F4 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				59B1195144FEFF079647C1B0 /* BobnevisCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -217,7 +223,7 @@
 		096772E9E0DD3DDEBFDCD545 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				3AC2C507D2C2D2E49B753B21 /* bobnevis */,
+				7A4D4D4865F37F85F390BF19 /* bobnevis-cli */,
 				B9D6B31E72806E805F5ADDA9 /* bobnevis-mcp */,
 				7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */,
 			);
@@ -252,6 +258,7 @@
 				2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */,
 				50D1E6B0709D0BF9E4281E3F /* Preferences.swift */,
 				5BA1A0C27013167597499AB8 /* SubtitleExport.swift */,
+				85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */,
 				7C03479D3C2C10417F20A935 /* TranscriptExport.swift */,
 				623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */,
 			);
@@ -333,6 +340,7 @@
 			children = (
 				3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */,
 				4CD90158B19F17904166FC04 /* SettingsView.swift */,
+				8FF618C8A3CF0C7AA7939DC2 /* TelegramSetupView.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -406,25 +414,6 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		1A7D4A2EFCC4C5D1C88B8886 /* bobnevis */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 0EF53C9022B91BDBF2532DE4 /* Build configuration list for PBXNativeTarget "bobnevis" */;
-			buildPhases = (
-				5F70A69A88B070CE8DFD56A0 /* Sources */,
-				FB0EBC8A4423E43970AD12F4 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = bobnevis;
-			packageProductDependencies = (
-				60C42788981C6D77C406FCDE /* BobnevisCore */,
-			);
-			productName = bobnevis;
-			productReference = 3AC2C507D2C2D2E49B753B21 /* bobnevis */;
-			productType = "com.apple.product-type.tool";
-		};
 		8B1FC574ADB6AE2A7F612C0E /* Bobnevis */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 3375CCC57D319597FEBF7E64 /* Build configuration list for PBXNativeTarget "Bobnevis" */;
@@ -438,7 +427,7 @@
 			);
 			dependencies = (
 				77FDCBE2F979419A0B1B62E7 /* PBXTargetDependency */,
-				124FC0E2C28007099D117F8B /* PBXTargetDependency */,
+				5450B9F2FD8E5D21C8221314 /* PBXTargetDependency */,
 			);
 			name = Bobnevis;
 			packageProductDependencies = (
@@ -446,6 +435,7 @@
 				93B9444056EE77818AFF1323 /* BobnevisStorage */,
 				29041A39AD11212C38AC5302 /* BobnevisDictation */,
 				7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */,
+				BEFA8DBA015ACC4F62386B72 /* BobnevisTelegram */,
 				2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */,
 			);
 			productName = Bobnevis;
@@ -471,6 +461,25 @@
 			productReference = B9D6B31E72806E805F5ADDA9 /* bobnevis-mcp */;
 			productType = "com.apple.product-type.tool";
 		};
+		AEE39A4E954E819721117CAE /* bobnevis-cli */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 802058408EE153230F515F9B /* Build configuration list for PBXNativeTarget "bobnevis-cli" */;
+			buildPhases = (
+				910B6EFFC2969F033261F18A /* Sources */,
+				9AD52E319D4689641F6EA9CA /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "bobnevis-cli";
+			packageProductDependencies = (
+				2819B8F2B1102441A6BA8ACC /* BobnevisCore */,
+			);
+			productName = "bobnevis-cli";
+			productReference = 7A4D4D4865F37F85F390BF19 /* bobnevis-cli */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -480,15 +489,15 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
-					1A7D4A2EFCC4C5D1C88B8886 = {
-						DevelopmentTeam = "";
-						ProvisioningStyle = Manual;
-					};
 					8B1FC574ADB6AE2A7F612C0E = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
 					95A7156A5ED943AD3B71DB41 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+					AEE39A4E954E819721117CAE = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
@@ -515,7 +524,7 @@
 			targets = (
 				8B1FC574ADB6AE2A7F612C0E /* Bobnevis */,
 				95A7156A5ED943AD3B71DB41 /* bobnevis-mcp */,
-				1A7D4A2EFCC4C5D1C88B8886 /* bobnevis */,
+				AEE39A4E954E819721117CAE /* bobnevis-cli */,
 			);
 		};
 /* End PBXProject section */
@@ -561,13 +570,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		5F70A69A88B070CE8DFD56A0 /* Sources */ = {
+		910B6EFFC2969F033261F18A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				34E690075F68599B1919957A /* Bench.swift in Sources */,
-				4F8A564EAAE803595367A677 /* Stream.swift in Sources */,
-				75DEB8B5C07389749C520F5F /* main.swift in Sources */,
+				20CC0C7365C235BF635236DC /* Bench.swift in Sources */,
+				3454F3C02F6455977B360CAC /* Stream.swift in Sources */,
+				DF56D3CA967DDA2DB1B7FFEF /* main.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -596,6 +605,8 @@
 				3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */,
 				AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */,
 				75D33D8B73C11DE297F8D5A6 /* SubtitleExport.swift in Sources */,
+				048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */,
+				1185A8B20FE4A22316F2FBA1 /* TelegramSetupView.swift in Sources */,
 				6B2496EF8DDE6DB606DDF6E1 /* Theme.swift in Sources */,
 				523139CCB3F904160E53D505 /* TranscriptExport.swift in Sources */,
 				CE25B1850315D2DE56712091 /* TranscriptionQueue.swift in Sources */,
@@ -605,10 +616,10 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		124FC0E2C28007099D117F8B /* PBXTargetDependency */ = {
+		5450B9F2FD8E5D21C8221314 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 1A7D4A2EFCC4C5D1C88B8886 /* bobnevis */;
-			targetProxy = 176737DE2011B8EE37F9D87B /* PBXContainerItemProxy */;
+			target = AEE39A4E954E819721117CAE /* bobnevis-cli */;
+			targetProxy = AA620D885856BEB4DBB835A8 /* PBXContainerItemProxy */;
 		};
 		77FDCBE2F979419A0B1B62E7 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -618,23 +629,6 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		1D75CC03C85C928F7DD56E62 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				COMBINE_HIDPI_IMAGES = YES;
-				ENABLE_HARDENED_RUNTIME = YES;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bobnevis.bobnevis;
-				PRODUCT_NAME = bobnevis;
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
 		3C72D84D0C480D01E13B8A21 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 15797147EE618084A94C692B /* Base.xcconfig */;
@@ -716,7 +710,7 @@
 			};
 			name = Release;
 		};
-		4D2B44CA0002D49044CDC00E /* Release */ = {
+		5D1961E6D9EF2A4A32FA225E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				COMBINE_HIDPI_IMAGES = YES;
@@ -725,13 +719,30 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bobnevis.bobnevis;
-				PRODUCT_NAME = bobnevis;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.bobnevis.bobnevis-cli";
+				PRODUCT_NAME = "bobnevis-cli";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
+		};
+		67D1C4D337ED7400DF4A87AF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.bobnevis.bobnevis-cli";
+				PRODUCT_NAME = "bobnevis-cli";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
 		};
 		8405BF216939DB3DD8B4CA26 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -858,15 +869,6 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		0EF53C9022B91BDBF2532DE4 /* Build configuration list for PBXNativeTarget "bobnevis" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				1D75CC03C85C928F7DD56E62 /* Debug */,
-				4D2B44CA0002D49044CDC00E /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
 		3375CCC57D319597FEBF7E64 /* Build configuration list for PBXNativeTarget "Bobnevis" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -881,6 +883,15 @@
 			buildConfigurations = (
 				EB730E821FA6B6E35D80D9AB /* Debug */,
 				4106D85367A67BE7B0305FAB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		802058408EE153230F515F9B /* Build configuration list for PBXNativeTarget "bobnevis-cli" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				67D1C4D337ED7400DF4A87AF /* Debug */,
+				5D1961E6D9EF2A4A32FA225E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -919,6 +930,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = BobnevisCore;
 		};
+		2819B8F2B1102441A6BA8ACC /* BobnevisCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BobnevisCore;
+		};
 		29041A39AD11212C38AC5302 /* BobnevisDictation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BobnevisDictation;
@@ -927,10 +942,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 8FC8493EA52CC43155E84EE1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */;
 			productName = KeyboardShortcuts;
-		};
-		60C42788981C6D77C406FCDE /* BobnevisCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BobnevisCore;
 		};
 		7D2E37E1E7FE4E9E1EA007E9 /* BobnevisIntegrations */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -943,6 +954,10 @@
 		B0DE9746AAD9B302296E03A7 /* BobnevisCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BobnevisCore;
+		};
+		BEFA8DBA015ACC4F62386B72 /* BobnevisTelegram */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BobnevisTelegram;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

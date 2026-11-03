@@ -8,7 +8,7 @@ struct AIToolsSettings: View {
 
     private var macOSDir: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS") }
     private var mcpPath: String { macOSDir.appendingPathComponent("bobnevis-mcp").path }
-    private var cliPath: String { macOSDir.appendingPathComponent("bobnevis").path }
+    private var cliPath: String { macOSDir.appendingPathComponent("bobnevis-cli").path }
 
     var body: some View {
         ScrollView {

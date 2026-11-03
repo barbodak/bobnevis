@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "BobnevisStorage", targets: ["BobnevisStorage"]),
         .library(name: "BobnevisDictation", targets: ["BobnevisDictation"]),
         .library(name: "BobnevisIntegrations", targets: ["BobnevisIntegrations"]),
+        .library(name: "BobnevisTelegram", targets: ["BobnevisTelegram"]),
         .executable(name: "bobnevis-mcp", targets: ["bobnevis-mcp"]),
         .executable(name: "bobnevis", targets: ["bobnevis-cli"]),
     ],
@@ -32,13 +33,15 @@ let package = Package(
         .target(name: "BobnevisDictation", dependencies: ["BobnevisCore"]),
         // Stable facade for add-ons (e.g. a future Telegram bot transcriber).
         .target(name: "BobnevisIntegrations", dependencies: ["BobnevisCore", "BobnevisStorage"], exclude: ["README.md"]),
+        // Personal Telegram bot transcriber.
+        .target(name: "BobnevisTelegram", dependencies: ["BobnevisCore", "BobnevisIntegrations"]),
         // Developer CLI for downloading models, transcribing and benchmarking.
         .executableTarget(name: "bobnevis-cli", dependencies: ["BobnevisCore"]),
         // MCP server: local speech-to-text as a tool for AI agents.
         .executableTarget(name: "bobnevis-mcp", dependencies: ["BobnevisCore"]),
         .testTarget(
             name: "BobnevisKitTests",
-            dependencies: ["BobnevisCore", "BobnevisDictation", "BobnevisStorage"],
+            dependencies: ["BobnevisCore", "BobnevisDictation", "BobnevisStorage", "BobnevisTelegram"],
             resources: [.copy("Fixtures")]
         ),
     ]

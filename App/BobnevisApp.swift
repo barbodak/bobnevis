@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Prefs.applyAppearance()
         app.dictation.install()
         app.loadSelectedModel()
+        app.telegram.startIfEnabled()
         #if DEBUG
         DebugTools.applyLaunchOptions(app: app)
         #endif

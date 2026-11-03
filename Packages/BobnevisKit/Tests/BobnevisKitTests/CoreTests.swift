@@ -204,3 +204,38 @@ final class MixedAudioSourceTests: XCTestCase {
         XCTAssertGreaterThan(out.samples.count, 8_000)
     }
 }
+
+@testable import BobnevisTelegram
+
+final class TelegramTests: XCTestCase {
+    func testDecodesVoiceUpdate() throws {
+        let json = """
+        {"ok":true,"result":[{"update_id":5,"message":{"message_id":9,"from":{"id":42,"is_bot":false,"first_name":"Barbod"},
+        "chat":{"id":42,"type":"private"},"voice":{"file_id":"abc","file_size":1234,"duration":3,"mime_type":"audio/ogg"}}}]}
+        """
+        let env = try TelegramBotAPI.decoder.decode(TelegramBotAPI.Envelope<[TelegramBotAPI.Update]>.self, from: Data(json.utf8))
+        let msg = try XCTUnwrap(env.result?.first?.message)
+        XCTAssertEqual(msg.voice?.fileId, "abc")
+        XCTAssertEqual(msg.from?.firstName, "Barbod")
+    }
+
+    @MainActor
+    func testSplitsLongMessages() {
+        let text = String(repeating: "کلمه ", count: 2000)
+        let parts = TelegramBotModule.split(text, limit: 4000)
+        XCTAssertGreaterThan(parts.count, 2)
+        XCTAssertTrue(parts.allSatisfy { $0.count <= 4000 })
+    }
+
+    func testPairingStore() {
+        let defaults = UserDefaults(suiteName: "test.telegram.\(UUID().uuidString)")!
+        let store = TelegramSettingsStore(defaults: defaults)
+        let json = #"{"id":7,"first_name":"A"}"#
+        let user = try! TelegramBotAPI.decoder.decode(TelegramBotAPI.User.self, from: Data(json.utf8))
+        XCTAssertFalse(store.isPaired(7))
+        store.pair(user)
+        XCTAssertTrue(store.isPaired(7))
+        store.unpair(7)
+        XCTAssertFalse(store.isPaired(7))
+    }
+}
