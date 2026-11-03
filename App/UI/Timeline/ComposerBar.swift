@@ -30,6 +30,7 @@ struct ComposerBar: View {
                             .foregroundStyle(Theme.accent)
                     }
                 }
+                .farsiAligned()
 
                 Spacer()
 

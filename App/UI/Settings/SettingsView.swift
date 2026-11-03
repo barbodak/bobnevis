@@ -33,6 +33,7 @@ private struct GeneralSettings: View {
     @AppStorage(Prefs.Key.transcriptSize) private var size = 17.0
 
     @AppStorage(Prefs.Key.appLanguage) private var appLanguage = "fa"
+    @AppStorage(Prefs.Key.appearance) private var appearance = "system"
 
     var body: some View {
         Form {
@@ -42,6 +43,13 @@ private struct GeneralSettings: View {
             }
             .onChange(of: appLanguage) { _, _ in Prefs.applyAppLanguage() }
             Text("Restart Bobnevis to apply.").font(.caption).foregroundStyle(.secondary)
+            Picker("Appearance", selection: $appearance) {
+                Text("System").tag("system")
+                Text("Light").tag("light")
+                Text("Dark").tag("dark")
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: appearance) { _, _ in Prefs.applyAppearance() }
             Picker("Spoken language", selection: $language) {
                 ForEach(SpokenLanguage.allCases) { Text(LocalizedStringKey($0.displayName)).tag($0.rawValue) }
             }

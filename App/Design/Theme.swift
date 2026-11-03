@@ -1,3 +1,4 @@
+import BobnevisCore
 import AppKit
 import SwiftUI
 
@@ -200,6 +201,20 @@ extension View {
                 .shadow(color: Theme.Palette.navy.opacity(0.06), radius: 1, y: 1)
                 .shadow(color: Theme.Palette.navy.opacity(0.07), radius: 14, y: 6)
         )
+    }
+}
+
+// MARK: - Farsi text alignment
+
+extension View {
+    /// Right-to-left wrapping and right alignment for Persian text, inside a normal
+    /// left-to-right Mac layout. Pass the text so mixed/English text stays left-aligned.
+    func farsiAligned(_ text: String? = nil, frame: Bool = true) -> some View {
+        let rtl = text.map { PersianNormalizer.containsPersian($0) } ?? Prefs.isFarsiUI
+        // Frame inside the RTL environment, so `.leading` means the right edge for Persian.
+        return self
+            .frame(maxWidth: frame ? .infinity : nil, alignment: .leading)
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
     }
 }
 

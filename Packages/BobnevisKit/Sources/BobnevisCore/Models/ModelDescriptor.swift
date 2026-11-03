@@ -87,7 +87,7 @@ public enum ModelCatalog {
                 guard hasWeights, fm.fileExists(atPath: folder.appendingPathComponent("config.json").path) else { continue }
                 let repo = dir.dropFirst("models--".count).replacingOccurrences(of: "--", with: "/")
                 let name = repo.split(separator: "/").last.map(String.init) ?? repo
-                let size = (try? fm.attributesOfItem(atPath: folder.appendingPathComponent("weights.safetensors").resolvingSymlinksInPath().path)[.size] as? NSNumber)?.intValue ?? 0
+                let size = fileSizeMB(folder.appendingPathComponent("weights.safetensors")) * 1_000_000
                 found.append((ModelDescriptor(
                     displayName: prettyMLXName(name),
                     subtitle: "MLX · \(repo) (already on this Mac)",
@@ -117,8 +117,16 @@ public enum ModelCatalog {
                 displayName: info?["displayName"] ?? name,
                 subtitle: info?["subtitle"] ?? "MLX",
                 engine: .mlx, repo: "local/\(name)", variant: "mlx",
-                approximateSizeMB: 0, isRecommended: info?["recommended"] == "true"), folder)
+                approximateSizeMB: fileSizeMB(folder.appendingPathComponent("weights.safetensors")), isRecommended: info?["recommended"] == "true"), folder)
         }
+    }
+
+    /// Size in MB, following symlinks (the HF cache links snapshot files to blobs).
+    static func fileSizeMB(_ url: URL) -> Int {
+        let resolved = (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path))
+            .map { URL(fileURLWithPath: $0, relativeTo: url.deletingLastPathComponent()) } ?? url
+        let bytes = (try? resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return bytes / 1_000_000
     }
 
     static var hubCacheURL: URL {

@@ -1,4 +1,5 @@
 import BobnevisCore
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -22,6 +23,7 @@ enum Prefs {
         static let transcriptWeight = "transcriptWeight"
         static let transcriptSize = "transcriptSize"
         static let appLanguage = "appLanguage"            // "fa" or "en"
+        static let appearance = "appearance"              // system / light / dark
     }
 
     /// Applies the UI language before any localized string is loaded (called first thing
@@ -30,21 +32,28 @@ enum Prefs {
         let lang = UserDefaults.standard.string(forKey: Key.appLanguage) ?? "fa"
         let d = UserDefaults.standard
         d.set([lang], forKey: "AppleLanguages")
+        // Normal Mac layout (sidebar left, standard controls) in both languages; only
+        // Persian text itself is right-to-left. Farsi uses Iranian formatting.
+        d.removeObject(forKey: "AppleTextDirection")
+        d.removeObject(forKey: "NSForceRightToLeftWritingDirection")
         if lang == "fa" {
-            // Mirror the whole interface (AppKit + SwiftUI) and use Iranian formatting:
-            // Solar Hijri dates and Persian digits.
-            d.set(true, forKey: "AppleTextDirection")
-            d.set(true, forKey: "NSForceRightToLeftWritingDirection")
             d.set("fa_IR", forKey: "AppleLocale")
         } else {
-            d.removeObject(forKey: "AppleTextDirection")
-            d.removeObject(forKey: "NSForceRightToLeftWritingDirection")
             d.removeObject(forKey: "AppleLocale")
         }
     }
 
     static var uiLocale: Locale { isFarsiUI ? Locale(identifier: "fa_IR") : Locale.current }
-    static var uiLayoutDirection: LayoutDirection { isFarsiUI ? .rightToLeft : .leftToRight }
+    static var uiLayoutDirection: LayoutDirection { .leftToRight }
+
+    /// "system", "light" or "dark".
+    static func applyAppearance() {
+        switch UserDefaults.standard.string(forKey: Key.appearance) ?? "system" {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
 
     static var isFarsiUI: Bool {
         (UserDefaults.standard.string(forKey: Key.appLanguage) ?? "fa") == "fa"

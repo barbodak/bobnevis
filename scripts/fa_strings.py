@@ -117,6 +117,7 @@ FA = {
  "Search transcripts": "جستجو در متن‌ها",
  "Focus moved, so the rest was copied to the clipboard.": "تمرکز جابه‌جا شد؛ بقیهٔ متن در کلیپ‌بورد کپی شد.",
  "App language": "زبان برنامه",
+ "Appearance": "ظاهر", "System": "سیستم", "Light": "روشن", "Dark": "تیره",
  "Password field: the text was copied instead of typed.": "این یک فیلد رمز است؛ متن به‌جای تایپ کپی شد.",
  "Restart Bobnevis to apply.": "برای اعمال، باب‌نویس را دوباره باز کنید.",
  "Best balance of accuracy and speed. Recommended.": "بهترین تعادل بین دقت و سرعت. پیشنهادی.",

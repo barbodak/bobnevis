@@ -137,6 +137,7 @@ struct SidebarSectionHeader: View {
         Text(title)
             .font(Theme.Fonts.ui(11, weight: .semibold))
             .foregroundStyle(Theme.inkTertiary)
+            .farsiAligned()
             .padding(.horizontal, 10)
             .padding(.top, Theme.Spacing.m)
             .padding(.bottom, 4)
@@ -209,7 +210,7 @@ struct ProjectRow: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
+                .farsiAligned()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)

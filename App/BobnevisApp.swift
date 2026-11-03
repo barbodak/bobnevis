@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Prefs.applyAppearance()
         app.dictation.install()
         app.loadSelectedModel()
         #if DEBUG
