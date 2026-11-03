@@ -118,7 +118,10 @@ final class TranscriptionQueue {
             entry.errorMessage = error.localizedDescription
         }
         live[entryID] = nil
-        if let project = entry.project { app.touch(project) }
+        if let project = entry.project {
+            app.touch(project)
+            if project.showSpeakers, entry.status == .done { app.speakers.enqueue(entry) }
+        }
         try? app.context.save()
     }
 

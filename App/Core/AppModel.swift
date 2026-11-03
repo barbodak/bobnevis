@@ -40,6 +40,7 @@ final class AppModel {
     @ObservationIgnored lazy var telegram = TelegramController(app: self)
     @ObservationIgnored let titler = AutoTitler()
     let playback = PlaybackController()
+    @ObservationIgnored lazy var speakers = SpeakerService(app: self)
 
     private var loadTask: Task<Void, Never>?
 
@@ -104,6 +105,11 @@ final class AppModel {
         try? context.save()
         selectedProjectID = project.id
         return project
+    }
+
+    func entry(with id: UUID) -> Entry? {
+        let descriptor = FetchDescriptor<Entry>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
     }
 
     func project(with id: UUID?) -> Project? {

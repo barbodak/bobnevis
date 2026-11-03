@@ -21,6 +21,8 @@ public final class Project {
     public var titleIsAuto: Bool = true
     /// Word count of the document when the title was last generated.
     public var titledAtWordCount: Int = 0
+    /// Show speaker labels ("who said what") in this project's document.
+    public var showSpeakers: Bool = false
     @Relationship(deleteRule: .cascade, inverse: \Entry.project)
     public var entries: [Entry]? = []
 
@@ -113,6 +115,48 @@ public final class Entry {
     }
 
     public var isEdited: Bool { originalText != nil && originalText != text }
+
+    public var speakerTurns: [SpeakerTurn]? {
+        get { speakersData.flatMap { try? JSONDecoder().decode([SpeakerTurn].self, from: $0) } }
+        set { speakersData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    public var hasSpeakers: Bool { speakersData != nil && segments.contains { $0.speaker != nil } }
+
+    public var speakerNames: [Int: String] {
+        get {
+            guard let data = speakerNamesData,
+                  let raw = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+            return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in Int(k).map { ($0, v) } })
+        }
+        set {
+            speakerNamesData = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }))
+        }
+    }
+
+    /// Consecutive segments by the same speaker, as paragraphs.
+    public var speakerParagraphs: [(speaker: Int, segmentIndices: [Int], text: String)] {
+        var out: [(Int, [Int], String)] = []
+        for (i, seg) in segments.enumerated() {
+            let speaker = seg.speaker ?? -1
+            if let last = out.last, last.0 == speaker {
+                out[out.count - 1].1.append(i)
+                out[out.count - 1].2 += (seg.text.isEmpty ? "" : " " + seg.text)
+            } else {
+                out.append((speaker, [i], seg.text))
+            }
+        }
+        return out.map { (speaker: $0.0, segmentIndices: $0.1, text: $0.2.trimmingCharacters(in: .whitespaces)) }
+    }
+
+    /// Records an edit to one speaker paragraph (keeps timing; the paragraph's first
+    /// segment carries the new text).
+    public func editParagraph(_ indices: [Int], to newText: String) {
+        var segs = segments
+        for (n, i) in indices.enumerated() where i < segs.count { segs[i].text = n == 0 ? newText : "" }
+        segments = segs
+        userEdited(to: speakerParagraphs.map(\.text).joined(separator: "\n\n"))
+    }
 
     /// Records a user edit, keeping the first machine transcript as the original.
     public func userEdited(to newText: String) {

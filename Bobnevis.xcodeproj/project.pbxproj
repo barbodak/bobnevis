@@ -42,6 +42,7 @@
 		7505567AC4CBEED406215C25 /* Estedad-Light.otf in Resources */ = {isa = PBXBuildFile; fileRef = A5839B2EF80DDC680F1F75F6 /* Estedad-Light.otf */; };
 		75D33D8B73C11DE297F8D5A6 /* SubtitleExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA1A0C27013167597499AB8 /* SubtitleExport.swift */; };
 		765207EA05637F6BAF8A7617 /* Estedad-Thin.otf in Resources */ = {isa = PBXBuildFile; fileRef = 4B3115143030A2440BBB233C /* Estedad-Thin.otf */; };
+		76B0AAC90F91F4EA55EFE463 /* SpeakerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55563B97F7DB113E77AE0C0F /* SpeakerService.swift */; };
 		76B3CB40E4BBE9F1F8CBBC5B /* BobnevisStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 93B9444056EE77818AFF1323 /* BobnevisStorage */; };
 		78F4FAB7B436D4733FE889B5 /* Shabnam.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 14E7BD87B6F1C6B8925DA8A3 /* Shabnam.ttf */; };
 		7A28934B5F8CFB41251A96F1 /* LiveRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */; };
@@ -129,6 +130,7 @@
 		4E15B84B11D9D5D6514A1116 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		4F0BABD54C21CBA7DD35340C /* Shabnam-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Shabnam-Thin.ttf"; sourceTree = "<group>"; };
 		50D1E6B0709D0BF9E4281E3F /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
+		55563B97F7DB113E77AE0C0F /* SpeakerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeakerService.swift; sourceTree = "<group>"; };
 		5BA1A0C27013167597499AB8 /* SubtitleExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleExport.swift; sourceTree = "<group>"; };
 		623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionQueue.swift; sourceTree = "<group>"; };
 		678DE8565C53742D3BE18833 /* ProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectView.swift; sourceTree = "<group>"; };
@@ -266,6 +268,7 @@
 				2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */,
 				2268D0F6B9C690E37EB8F425 /* PlaybackController.swift */,
 				50D1E6B0709D0BF9E4281E3F /* Preferences.swift */,
+				55563B97F7DB113E77AE0C0F /* SpeakerService.swift */,
 				5BA1A0C27013167597499AB8 /* SubtitleExport.swift */,
 				85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */,
 				7C03479D3C2C10417F20A935 /* TranscriptExport.swift */,
@@ -616,6 +619,7 @@
 				116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */,
 				3DBF38EEA5D237854D223232 /* SettingsView.swift in Sources */,
 				AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */,
+				76B0AAC90F91F4EA55EFE463 /* SpeakerService.swift in Sources */,
 				75D33D8B73C11DE297F8D5A6 /* SubtitleExport.swift in Sources */,
 				048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */,
 				1185A8B20FE4A22316F2FBA1 /* TelegramSetupView.swift in Sources */,

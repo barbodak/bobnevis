@@ -78,6 +78,19 @@ struct ProjectView: View {
         }
         .navigationTitle(project.title)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Toggle(isOn: Binding(
+                    get: { project.showSpeakers },
+                    set: { on in
+                        project.showSpeakers = on
+                        try? app.context.save()
+                        if on { app.speakers.detectMissing(in: project) }
+                    })) {
+                    Label("Speakers", systemImage: "person.2.wave.2")
+                }
+                .toggleStyle(.button)
+                .help(String(localized: "Show who is speaking"))
+            }
             ToolbarItem(placement: .primaryAction) { ExportMenu(project: project) }
         }
     }
@@ -121,7 +134,8 @@ struct ProjectHeader: View {
         VStack(alignment: .leading, spacing: 6) {
             TextField("Project name", text: Binding(
                 get: { project.title },
-                set: { project.title = $0; project.titleIsAuto = false }))
+                set: { project.title = $0; project.titleIsAuto = false }), axis: .vertical)
+                .lineLimit(1 ... 3)
                 .textFieldStyle(.plain)
                 .font(Theme.Fonts.display(28))
                 .foregroundStyle(Theme.ink)

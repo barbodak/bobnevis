@@ -1691,6 +1691,86 @@
         }
       }
     },
+    "Speakers": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوینده‌ها"
+          }
+        }
+      }
+    },
+    "Show who is speaking": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش اینکه چه کسی صحبت می‌کند"
+          }
+        }
+      }
+    },
+    "Detecting speakers…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تشخیص گوینده‌ها…"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نامشخص"
+          }
+        }
+      }
+    },
+    "Rename this speaker": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغییر نام این گوینده"
+          }
+        }
+      }
+    },
+    "Speaker name": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نام گوینده"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذخیره"
+          }
+        }
+      }
+    },
+    "Speaker %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوینده %@"
+          }
+        }
+      }
+    },
     "Best for your Mac": {
       "localizations": {
         "fa": {

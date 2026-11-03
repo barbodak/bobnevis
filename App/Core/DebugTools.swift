@@ -27,6 +27,7 @@ enum DebugTools {
         // BOBNEVIS_TRANSCRIBE=a.wav,b.ogg → add files to a fresh test project.
         if let files = env["BOBNEVIS_TRANSCRIBE"] {
             let project = app.createProject(title: "E2E test")
+            if env["BOBNEVIS_SPEAKERS"] == "1" { project.showSpeakers = true }
             app.queue.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, to: project)
         }
         if env["BOBNEVIS_OPEN_SETTINGS"] == "1" {

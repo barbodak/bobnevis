@@ -23,6 +23,7 @@ let package = Package(
             name: "BobnevisCore",
             dependencies: [
                 .product(name: "WhisperKit", package: "WhisperKit"),
+                .product(name: "SpeakerKit", package: "WhisperKit"),
                 .product(name: "Copus", package: "swift-opus"),
             ],
             resources: [.copy("Resources/mlx_helper.py")]

@@ -149,6 +149,14 @@ struct DocumentSection: View {
             Text(entry.errorMessage ?? String(localized: "No speech found."))
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
+        } else if entry.project?.showSpeakers == true, app.speakers.detecting.contains(entry.id) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Detecting speakers…", systemImage: "person.2.wave.2")
+                    .font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
+                TranscribingPlaceholder(fraction: 0.5, lines: 2, rightToLeft: Prefs.isFarsiUI)
+            }
+        } else if entry.project?.showSpeakers == true, entry.hasSpeakers {
+            SpeakerParagraphs(entry: entry)
         } else {
             EditableTranscript(text: $draft, highlight: playbackHighlight, onClick: playbackClick) { newText in
                 entry.userEdited(to: newText)
@@ -296,5 +304,91 @@ struct Blink: ViewModifier {
     func body(content: Content) -> some View {
         content.opacity(on ? 1 : 0.25)
             .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { on = false } }
+    }
+}
+
+/// A section shown as speaker paragraphs: a colored, renamable speaker chip above each
+/// stretch of speech by the same person. Paragraphs stay editable.
+struct SpeakerParagraphs: View {
+    @Environment(AppModel.self) private var app
+    @Bindable var entry: Entry
+    @State private var renaming: Int?
+    @State private var nameDraft = ""
+
+    static let colors: [Color] = [Theme.accent, Color(hex: 0x3B82C4), Color(hex: 0x2E9E6B), Color(hex: 0x9B5DE5),
+                                  Color(hex: 0xD6455D), Color(hex: 0xC99A06)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(Array(entry.speakerParagraphs.enumerated()), id: \.offset) { _, paragraph in
+                VStack(alignment: .leading, spacing: 6) {
+                    chip(paragraph.speaker)
+                    ParagraphEditor(text: paragraph.text) { newText in
+                        entry.editParagraph(paragraph.segmentIndices, to: newText)
+                        if let project = entry.project { app.touch(project) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func name(_ speaker: Int) -> String {
+        speaker < 0 ? String(localized: "Unknown") : (entry.speakerNames[speaker] ?? SpeakerService.defaultName(speaker))
+    }
+
+    private func chip(_ speaker: Int) -> some View {
+        let color = speaker < 0 ? Theme.inkTertiary : Self.colors[speaker % Self.colors.count]
+        return Button {
+            nameDraft = entry.speakerNames[speaker] ?? ""
+            renaming = speaker
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text(name(speaker))
+                    .font(Theme.Fonts.ui(12, weight: .semibold))
+                    .foregroundStyle(color)
+                Image(systemName: "pencil").font(.system(size: 9)).foregroundStyle(Theme.inkTertiary)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(Capsule().fill(color.opacity(0.12)))
+        }
+        .buttonStyle(JellyPressStyle())
+        .help(String(localized: "Rename this speaker"))
+        .popover(isPresented: Binding(get: { renaming == speaker }, set: { if !$0 { renaming = nil } })) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Speaker name").font(Theme.Fonts.ui(12, weight: .semibold))
+                TextField(SpeakerService.defaultName(speaker), text: $nameDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 200)
+                    .onSubmit { saveName(speaker) }
+                HStack {
+                    Spacer()
+                    Button("Save") { saveName(speaker) }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    private func saveName(_ speaker: Int) {
+        var names = entry.speakerNames
+        let trimmed = nameDraft.trimmingCharacters(in: .whitespaces)
+        names[speaker] = trimmed.isEmpty ? nil : trimmed
+        entry.speakerNames = names
+        try? app.context.save()
+        renaming = nil
+    }
+}
+
+/// One editable paragraph (keeps its own draft, commits after typing pauses).
+private struct ParagraphEditor: View {
+    let text: String
+    var onCommit: (String) -> Void
+    @State private var draft = ""
+
+    var body: some View {
+        EditableTranscript(text: $draft, onCommit: onCommit)
+            .onAppear { draft = text }
+            .onChange(of: text) { _, new in if new != draft { draft = new } }
     }
 }

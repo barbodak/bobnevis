@@ -242,3 +242,14 @@ final class TelegramTests: XCTestCase {
         XCTAssertFalse(store.isPaired(7))
     }
 }
+
+final class SpeakerAssignTests: XCTestCase {
+    func testAssignsMajorityOverlapSpeaker() {
+        let turns = [SpeakerTurn(start: 0, end: 5, speaker: 0), SpeakerTurn(start: 5, end: 12, speaker: 1)]
+        let segs = [TranscriptSegment(start: 0, end: 4, text: "a"),
+                    TranscriptSegment(start: 4, end: 11, text: "b"),
+                    TranscriptSegment(start: 12.5, end: 13, text: "c")]
+        let out = SpeakerDetector.assign(turns, to: segs)
+        XCTAssertEqual(out.map(\.speaker), [0, 1, 1])
+    }
+}

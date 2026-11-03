@@ -104,6 +104,16 @@ func run() async throws {
         try await engine.load(model: model, from: store.folder(for: model))
         try await StreamSim.run(engine: engine, file: URL(fileURLWithPath: path), language: language, speed: speed)
 
+    case "speakers":
+        // speakers FILE: who spoke when
+        guard let path = args.first else { print("usage: speakers FILE"); return }
+        let samples = try await AudioDecoder.decode(url: URL(fileURLWithPath: path))
+        let t0 = Date()
+        let turns = try await SpeakerDetector().detect(samples: samples)
+        for t in turns { print(String(format: "%6.1f – %6.1f  speaker %d", t.start, t.end, t.speaker + 1)) }
+        print(String(format: "%d speakers · %.1fs for %.0fs of audio", Set(turns.map(\.speaker)).count,
+                     Date().timeIntervalSince(t0), AudioDecoder.duration(ofSamples: samples.count)))
+
     case "bench":
         // bench TSV WAVDIR [--model X] [--n 50] [--label name]
         let variant = option("--model") ?? store.selectedModel.variant
