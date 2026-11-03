@@ -168,3 +168,39 @@ final class VideoDecodingTests: XCTestCase {
         XCTAssertGreaterThan(samples.map(abs).max() ?? 0, 0.05)
     }
 }
+
+final class MixedAudioSourceTests: XCTestCase {
+    final class FakeSource: AudioSource {
+        var onSamples: (@Sendable ([Float], Float) -> Void)?
+        func start() throws {}
+        func stop() {}
+        func send(_ s: [Float]) { onSamples?(s, 0) }
+    }
+
+    final class Collector: @unchecked Sendable {
+        var samples: [Float] = []
+    }
+
+    func testMixesAlignedChunks() throws {
+        let a = FakeSource(), b = FakeSource()
+        let mix = MixedAudioSource(sources: [a, b])
+        let out = Collector()
+        mix.onSamples = { s, _ in out.samples += s }
+        try mix.start()
+        a.send([Float](repeating: 0.1, count: 1600))
+        XCTAssertTrue(out.samples.isEmpty, "waits for the other source")
+        b.send([Float](repeating: 0.2, count: 1600))
+        XCTAssertEqual(out.samples.count, 1600)
+        XCTAssertEqual(out.samples[0], tanh(0.3), accuracy: 1e-5)
+    }
+
+    func testDoesNotStallWhenOneSourceIsSilent() throws {
+        let a = FakeSource(), b = FakeSource()
+        let mix = MixedAudioSource(sources: [a, b])
+        let out = Collector()
+        mix.onSamples = { s, _ in out.samples += s }
+        try mix.start()
+        a.send([Float](repeating: 0.1, count: 16_000))  // 1 s from the mic, nothing from system
+        XCTAssertGreaterThan(out.samples.count, 8_000)
+    }
+}

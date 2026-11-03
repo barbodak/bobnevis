@@ -122,6 +122,7 @@ FA = {
  "Automatically save subtitles next to dropped videos": "ذخیرهٔ خودکار زیرنویس کنار ویدیوها",
  "Microphone ": "میکروفون", "System audio": "صدای سیستم", "Mic + system": "میکروفون + صدای سیستم",
  "Record from": "ضبط از",
+ "To record system audio, allow Bobnevis in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.": "برای ضبط صدای سیستم، در تنظیمات سیستم ← حریم خصوصی و امنیت ← «ضبط صفحه و صدای سیستم» به باب‌نویس اجازه بدهید و برنامه را دوباره باز کنید.",
  "Appearance": "ظاهر", "System": "سیستم", "Light": "روشن", "Dark": "تیره",
  "Password field: the text was copied instead of typed.": "این یک فیلد رمز است؛ متن به‌جای تایپ کپی شد.",
  "Restart Bobnevis to apply.": "برای اعمال، باب‌نویس را دوباره باز کنید.",

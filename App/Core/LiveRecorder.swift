@@ -49,18 +49,35 @@ final class LiveRecorder {
         if app.dictation.isActive { return } // one microphone user at a time
         errorMessage = nil
         state = .starting
-        let micAllowed = source != nil ? true : await MicrophoneCapture.requestPermission()
-        guard micAllowed else {
-            errorMessage = String(localized: "Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone.")
-            state = .idle
-            return
+        let kind = AudioSourceKind(rawValue: UserDefaults.standard.string(forKey: Prefs.Key.recordingSource) ?? "") ?? .microphone
+        if source == nil {
+            if kind != .system, !(await MicrophoneCapture.requestPermission()) {
+                errorMessage = String(localized: "Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone.")
+                state = .idle
+                return
+            }
+            if kind != .microphone, !SystemAudioCapture.hasPermission {
+                SystemAudioCapture.requestPermission()
+                if !SystemAudioCapture.hasPermission {
+                    errorMessage = String(localized: "To record system audio, allow Bobnevis in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.")
+                    SystemAudioCapture.openPermissionSettings()
+                    state = .idle
+                    return
+                }
+            }
+        }
+        let audioSource = source ?? kind.makeSource()
+        if let system = audioSource as? SystemAudioCapture {
+            system.onError = { [weak self] error in
+                Task { @MainActor in self?.errorMessage = error.localizedDescription }
+            }
         }
         do {
             let engine = try await app.readyEngine()
             let session = LiveTranscriptionSession(
                 engine: engine,
-                configuration: .init(language: Prefs.language, silenceTimeout: nil, maxDuration: 60 * 60),
-                source: source)
+                configuration: .init(language: Prefs.language, silenceTimeout: nil, maxDuration: 3 * 60 * 60),
+                source: audioSource)
             let normalizer = Prefs.normalizer(isolateLatin: false)
             session.onUpdate = { [weak self] update in
                 Task { @MainActor in

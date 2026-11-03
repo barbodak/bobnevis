@@ -8,6 +8,7 @@ struct ComposerBar: View {
     let project: Project
     var onAddFiles: () -> Void
     @AppStorage(Prefs.Key.language) private var language = SpokenLanguage.persian.rawValue
+    @AppStorage(Prefs.Key.recordingSource) private var source = AudioSourceKind.microphone.rawValue
 
     var body: some View {
         VStack(spacing: 6) {
@@ -35,6 +36,7 @@ struct ComposerBar: View {
                 Spacer()
 
                 languageMenu
+                sourceMenu
                 recordButton
             }
             .padding(.leading, 8)
@@ -67,6 +69,30 @@ struct ComposerBar: View {
         .disabled(isRecording)
     }
 
+    private var sourceKind: AudioSourceKind { AudioSourceKind(rawValue: source) ?? .microphone }
+
+    private var sourceMenu: some View {
+        Menu {
+            Picker("Record from", selection: $source) {
+                Label("Microphone ", systemImage: AudioSourceKind.microphone.symbolName).tag(AudioSourceKind.microphone.rawValue)
+                Label("System audio", systemImage: AudioSourceKind.system.symbolName).tag(AudioSourceKind.system.rawValue)
+                Label("Mic + system", systemImage: AudioSourceKind.both.symbolName).tag(AudioSourceKind.both.rawValue)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: sourceKind.symbolName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.inkSecondary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Theme.selection.opacity(0.6)))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(isRecording)
+        .help(String(localized: "Record from"))
+    }
+
     private var recordButton: some View {
         Button {
             app.recorder.toggle(in: project)
@@ -81,7 +107,7 @@ struct ComposerBar: View {
                 } else if case .starting = app.recorder.state {
                     ProgressView().controlSize(.small).tint(.white)
                 } else {
-                    Image(systemName: isRecording ? "stop.fill" : "mic.fill")
+                    Image(systemName: isRecording ? "stop.fill" : sourceKind.symbolName)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white)
                 }

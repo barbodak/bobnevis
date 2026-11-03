@@ -1691,6 +1691,16 @@
         }
       }
     },
+    "To record system audio, allow Bobnevis in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای ضبط صدای سیستم، در تنظیمات سیستم ← حریم خصوصی و امنیت ← «ضبط صفحه و صدای سیستم» به باب‌نویس اجازه بدهید و برنامه را دوباره باز کنید."
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "fa": {
