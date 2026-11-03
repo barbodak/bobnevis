@@ -30,18 +30,18 @@ final class AppTranscriptionService: TranscriptionService, @unchecked Sendable {
     }
 
     @MainActor
-    func save(_ transcript: IntegrationTranscript, sourceName: String, toProjectNamed name: String) async throws {
+    func save(_ transcript: IntegrationTranscript, from source: IntegrationSource) async throws {
         guard let app else { return }
-        let descriptor = FetchDescriptor<Project>(predicate: #Predicate { $0.title == name })
-        let project = (try? app.context.fetch(descriptor).first) ?? {
-            let p = Project(title: name)
-            app.context.insert(p)
-            return p
-        }()
-        let entry = Entry(kind: .telegram, sourceName: sourceName)
+        let project = app.telegramProject(botName: source.botName)
+        let entry = Entry(kind: .telegram, sourceName: source.mediaLabel)
         entry.apply(Transcript(text: transcript.text, segments: transcript.segments,
                                language: transcript.language, duration: transcript.duration),
                     text: transcript.text, modelID: transcript.modelID)
+        entry.senderName = source.senderName
+        entry.forwardedBy = source.forwardedBy
+        entry.chatKey = source.chatKey
+        entry.chatTitle = source.chatTitle
+        entry.speakerTurns = [] // no audio is kept, so no speaker detection
         entry.project = project
         app.context.insert(entry)
         app.touch(project)

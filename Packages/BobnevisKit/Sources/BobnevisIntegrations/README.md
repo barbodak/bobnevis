@@ -9,7 +9,7 @@ outside the main window. Nothing is implemented yet; this folder defines the con
   - `transcribe(fileAt:language:)` decodes any supported file, including Telegram/WhatsApp
     `.ogg` Opus voice notes, and runs the user's selected model. It returns a
     cleaned-up `IntegrationTranscript`.
-  - `save(_:sourceName:toProjectNamed:)` stores the result in a project so it appears in the app.
+  - `save(_:from:)` stores the text (never the audio) in the integration's feed in the app, grouped by chat.
 - `IntegrationModule`: what your module implements (`start(service:)`, `stop()`, display info).
 - `IntegrationRegistry.available`: where modules are registered so they show up in Settings.
 
@@ -26,7 +26,7 @@ all transcribed locally on your Mac.
    (split at 4096 characters), and delete the temp file.
 3. User-account route (reads your own chats): use TDLib (`tdjson`) instead of the Bot API.
    It's heavier, but it can transcribe voice notes in any chat.
-4. Optionally call `service.save(...)` into a "Telegram" project, so you keep a history.
+4. Optionally call `service.save(_:from:)` so the text shows up in the app's Telegram feed.
 5. Register `TelegramBotModule.self` in `IntegrationRegistry.available`.
 
 Keep secrets (bot tokens, TDLib keys) in the Keychain, never in UserDefaults or the repo.

@@ -36,8 +36,14 @@ struct MainView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             if let project = app.project(with: app.selectedProjectID) {
-                ProjectView(project: project)
-                    .id(project.id)
+                Group {
+                    if project.kind == .telegram {
+                        TelegramFeedView(project: project)
+                    } else {
+                        ProjectView(project: project)
+                    }
+                }
+                .id(project.id)
             } else {
                 WelcomeView()
             }

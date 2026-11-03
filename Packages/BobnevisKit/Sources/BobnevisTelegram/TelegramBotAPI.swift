@@ -51,6 +51,34 @@ public struct TelegramBotAPI: Sendable {
         public let caption: String?
         /// The forum topic the message belongs to (groups with topics).
         public let messageThreadId: Int?
+        /// For forwarded messages: who originally sent it.
+        public let forwardOrigin: ForwardOrigin?
+        public let forwardSenderName: String?
+        public let forwardFrom: User?
+
+        /// The person whose voice this is: the original author of a forwarded message,
+        /// otherwise the sender.
+        public var speakerName: String? {
+            forwardOrigin?.displayName ?? forwardFrom?.displayName ?? forwardSenderName ?? from?.displayName
+        }
+
+        public var isForwarded: Bool { forwardOrigin != nil || forwardFrom != nil || forwardSenderName != nil }
+    }
+
+    public struct ForwardOrigin: Decodable, Sendable {
+        public let type: String
+        public let senderUser: User?
+        public let senderUserName: String?
+        public let senderChat: Chat?
+        public let chat: Chat?
+        public let authorSignature: String?
+
+        public var displayName: String? {
+            if let senderUser { return senderUser.displayName }
+            if let senderUserName { return senderUserName }
+            if let authorSignature { return authorSignature }
+            return (senderChat ?? chat).map { $0.title ?? $0.firstName ?? $0.username ?? "" }
+        }
     }
 
     public struct Update: Decodable, Sendable {

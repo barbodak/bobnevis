@@ -60,7 +60,7 @@ final class TranscriptionQueue {
     }
 
     func canRetranscribe(_ entry: Entry) -> Bool {
-        (entry.kind == .file || entry.kind == .video) && entry.sourceBookmark != nil && live[entry.id] == nil
+        (entry.kind == .file || entry.kind == .video) && live[entry.id] == nil && PlaybackController.audioURL(for: entry) != nil
     }
 
     func cancel(_ entry: Entry) {

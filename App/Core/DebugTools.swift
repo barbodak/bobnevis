@@ -32,6 +32,31 @@ enum DebugTools {
             if env["BOBNEVIS_SPEAKERS"] == "1" { project.showSpeakers = true }
             app.queue.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, to: project)
         }
+        // BOBNEVIS_TG_DEMO=1 (with BOBNEVIS_SCRATCH=1) → sample Telegram feed.
+        if env["BOBNEVIS_TG_DEMO"] == "1", env["BOBNEVIS_SCRATCH"] == "1" {
+            let feed = app.telegramProject(botName: "@bobnevis_bot")
+            let samples: [(String?, String, String?, String, Double)] = [
+                (nil, "باربد", nil, "سلام، این یک تست است. می‌خواهم ببینم متن پیام صوتی درست درمی‌آید یا نه.", 6),
+                (nil, "سارا", "باربد", "فردا ساعت ده جلسه داریم، لطفاً گزارش هفته را آماده کنید.", 9),
+                ("Barsa 📊", "آیسا", nil, "دارم چک می‌کنم، تا یک ساعت دیگر خبرتان می‌کنم.", 4),
+                ("Barsa 📊", "باربد", nil, "باشه، فقط فایل‌ها را هم در گروه بفرست که همه ببینند.", 5),
+                ("HRT ماژول مالی", "شمیم", nil, "فاکتورهای این ماه را ثبت کردم، فقط دو مورد مانده که فردا انجام می‌دهم.", 11),
+            ]
+            for (i, s) in samples.enumerated() {
+                let e = Entry(kind: .telegram, sourceName: "voice")
+                e.text = s.3
+                e.duration = s.4
+                e.senderName = s.1
+                e.forwardedBy = s.2
+                e.chatTitle = s.0
+                e.chatKey = s.0 ?? "private"
+                e.createdAt = Date().addingTimeInterval(Double(i - samples.count) * 600)
+                e.project = feed
+                app.context.insert(e)
+            }
+            try? app.context.save()
+            app.selectedProjectID = feed.id
+        }
         // BOBNEVIS_SELECT=title → open that project.
         if let title = env["BOBNEVIS_SELECT"],
            let project = ((try? app.context.fetch(FetchDescriptor<Project>())) ?? []).first(where: { $0.title == title }) {

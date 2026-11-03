@@ -58,6 +58,7 @@
 		AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C967447338C5B333FB175C81 /* SidebarView.swift */; };
 		B0D78B6157A732CE2423D0A7 /* Vazirmatn-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9EBEF0790D3DCEADCD0119CC /* Vazirmatn-OFL.txt */; };
 		B93A6F51F94C53FEB382EB60 /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 2AA4703CB93D2CFCF88F5A6A /* KeyboardShortcuts */; };
+		CAFDE9AC24B8A4816A8A0158 /* TelegramFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0308B6EDB0F7BCDBF3F20D0 /* TelegramFeedView.swift */; };
 		CD977E315CB1B5F947AABA78 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F989252B878CF21AD826EC7B /* main.swift */; };
 		CE25B1850315D2DE56712091 /* TranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */; };
 		D7D6EDA39F75F6705497D272 /* DictationHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */; };
@@ -159,6 +160,7 @@
 		B36734DD043C86C3E182F2F3 /* ShortcutRecorderOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRecorderOverlay.swift; sourceTree = "<group>"; };
 		B9D6B31E72806E805F5ADDA9 /* bobnevis-mcp */ = {isa = PBXFileReference; includeInIndex = 0; path = "bobnevis-mcp"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BC70943F3CC9AFADE4D6BB5C /* DictationHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHUD.swift; sourceTree = "<group>"; };
+		C0308B6EDB0F7BCDBF3F20D0 /* TelegramFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelegramFeedView.swift; sourceTree = "<group>"; };
 		C035171B91B3A8B4B792D335 /* DictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationController.swift; sourceTree = "<group>"; };
 		C56FECE7FC689F32182CA7E7 /* DebugTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugTools.swift; sourceTree = "<group>"; };
 		C967447338C5B333FB175C81 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
@@ -240,6 +242,14 @@
 				7C0E3603BD3130FAC9E4E089 /* Bobnevis.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		0E8E487CB1EFAF1BB8358E14 /* Telegram */ = {
+			isa = PBXGroup;
+			children = (
+				C0308B6EDB0F7BCDBF3F20D0 /* TelegramFeedView.swift */,
+			);
+			path = Telegram;
 			sourceTree = "<group>";
 		};
 		212102F7BC8622F3CDBBC263 /* Config */ = {
@@ -422,6 +432,7 @@
 				69A3C695A2B65E66C3C9C8C6 /* Onboarding */,
 				835AC4D58ED8AB2098520C71 /* Settings */,
 				5B53ED95359C336A8FD51806 /* Sidebar */,
+				0E8E487CB1EFAF1BB8358E14 /* Telegram */,
 				C48B63D82F9EC7F50CF341F1 /* Timeline */,
 			);
 			path = UI;
@@ -638,6 +649,7 @@
 				76B0AAC90F91F4EA55EFE463 /* SpeakerService.swift in Sources */,
 				75D33D8B73C11DE297F8D5A6 /* SubtitleExport.swift in Sources */,
 				048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */,
+				CAFDE9AC24B8A4816A8A0158 /* TelegramFeedView.swift in Sources */,
 				1185A8B20FE4A22316F2FBA1 /* TelegramSetupView.swift in Sources */,
 				6B2496EF8DDE6DB606DDF6E1 /* Theme.swift in Sources */,
 				523139CCB3F904160E53D505 /* TranscriptExport.swift in Sources */,

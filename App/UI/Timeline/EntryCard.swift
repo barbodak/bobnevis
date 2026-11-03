@@ -96,8 +96,24 @@ struct DocumentSection: View {
                 if app.queue.canRetranscribe(entry) {
                     Button("Transcribe again with the current model") { app.queue.retranscribe(entry) }
                 }
+                if let url = PlaybackController.audioURL(for: entry) {
+                    Divider()
+                    Button(entry.audioFileName != nil ? LocalizedStringKey("Show recording in Finder") : LocalizedStringKey("Show original file in Finder")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                    if entry.audioFileName != nil {
+                        Button("Delete recording (keep text)") {
+                            if app.playback.isActive(entry) { app.playback.stop() }
+                            AudioLibrary.delete(entry.audioFileName)
+                            entry.audioFileName = nil
+                            try? app.context.save()
+                        }
+                    }
+                }
                 Divider()
                 Button("Delete section", role: .destructive) {
+                    if app.playback.isActive(entry) { app.playback.stop() }
+                    AudioLibrary.delete(entry.audioFileName)
                     app.context.delete(entry)
                     try? app.context.save()
                 }

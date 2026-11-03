@@ -40,6 +40,42 @@ enum AudioLibrary {
         return name
     }
 
+    static func exists(_ name: String?) -> Bool {
+        guard let name else { return false }
+        return FileManager.default.fileExists(atPath: url(for: name).path)
+    }
+
+    /// Total size and count of kept recordings.
+    static func usage() -> (count: Int, bytes: Int64) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        let bytes = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        return (files.count, bytes)
+    }
+
+    /// Recordings deleted outside the app (Finder, Terminal…) are simply forgotten:
+    /// the text stays, the play button goes away, no errors.
+    @MainActor
+    static func forgetMissing(context: ModelContext) {
+        let entries = (try? context.fetch(FetchDescriptor<Entry>())) ?? []
+        var changed = false
+        for entry in entries where entry.audioFileName != nil && !exists(entry.audioFileName) {
+            entry.audioFileName = nil
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+
+    /// Deletes every kept recording; transcripts stay.
+    @MainActor
+    static func deleteAll(context: ModelContext) {
+        for entry in (try? context.fetch(FetchDescriptor<Entry>())) ?? [] where entry.audioFileName != nil {
+            entry.audioFileName = nil
+        }
+        try? context.save()
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for file in files { try? FileManager.default.removeItem(at: url(for: file)) }
+    }
+
     static func delete(_ name: String?) {
         guard let name else { return }
         try? FileManager.default.removeItem(at: url(for: name))

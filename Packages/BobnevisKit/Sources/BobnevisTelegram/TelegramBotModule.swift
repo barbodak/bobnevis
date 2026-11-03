@@ -197,7 +197,9 @@ public final class TelegramBotModule: IntegrationModule {
             if transcript.text.isEmpty {
                 _ = try await api.sendMessage(chatId: chatId, thread: thread, text: Strings.noSpeech, replyTo: message.messageId)
             } else {
-                for chunk in Self.split(transcript.text, limit: 4000) {
+                // Say whose voice it is (the original speaker for forwarded notes).
+                let speaker = message.speakerName ?? user.displayName
+                for chunk in Self.split("🎙 \(speaker):\n\(transcript.text)", limit: 4000) {
                     _ = try await api.sendMessage(chatId: chatId, thread: thread, text: chunk, replyTo: message.messageId)
                 }
                 if media.isVideo, !transcript.segments.isEmpty {
@@ -207,8 +209,12 @@ public final class TelegramBotModule: IntegrationModule {
                                                caption: Strings.subtitlesCaption, replyTo: message.messageId)
                 }
             }
-            let chatName = message.chat.title ?? user.displayName
-            try? await service.save(transcript, sourceName: "\(media.label) · \(chatName)", toProjectNamed: "Telegram")
+            let source = IntegrationSource(
+                botName: store.botUsername.map { "@\($0)" }, chatKey: String(chatId),
+                chatTitle: isPrivateChat ? nil : (message.chat.title ?? String(chatId)),
+                senderName: message.speakerName ?? user.displayName,
+                forwardedBy: message.isForwarded ? user.displayName : nil, mediaLabel: media.label)
+            try? await service.save(transcript, from: source)
             report("Sent transcript to \(user.displayName)")
         } catch {
             _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.failed(error.localizedDescription), replyTo: message.messageId)

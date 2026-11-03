@@ -47,7 +47,8 @@ final class AppModel {
     init() {
         Prefs.register()
         do {
-            container = try BobnevisSchema.makeContainer()
+            // Debug: BOBNEVIS_SCRATCH=1 uses a throwaway library (for demos/snapshots).
+            container = try BobnevisSchema.makeContainer(inMemory: ProcessInfo.processInfo.environment["BOBNEVIS_SCRATCH"] == "1")
         } catch {
             // A broken store shouldn't brick the app; fall back to memory and say so in the log.
             NSLog("Bobnevis: couldn't open the library (\(error)); using a temporary one.")
@@ -125,6 +126,28 @@ final class AppModel {
         if let existing = try? context.fetch(descriptor).first { return existing }
         let project = Project(title: String(localized: "Dictations"), kind: .dictations)
         context.insert(project)
+        try? context.save()
+        return project
+    }
+
+    /// The built-in Telegram feed (one per app; titled with the bot's @name).
+    /// Older versions saved into a regular project named "Telegram": that one is adopted.
+    func telegramProject(botName: String? = nil) -> Project {
+        let raw = Project.Kind.telegram.rawValue
+        let descriptor = FetchDescriptor<Project>(predicate: #Predicate { $0.kindRaw == raw })
+        let project: Project
+        if let existing = try? context.fetch(descriptor).first {
+            project = existing
+        } else if let old = ((try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.title == "Telegram" }))) ?? [])
+            .first(where: { p in (p.entries ?? []).allSatisfy { $0.kind == .telegram } }) {
+            old.kindRaw = raw
+            project = old
+        } else {
+            project = Project(title: "Telegram", kind: .telegram)
+            context.insert(project)
+        }
+        if let botName, project.title != botName { project.title = botName }
+        project.titleIsAuto = false
         try? context.save()
         return project
     }

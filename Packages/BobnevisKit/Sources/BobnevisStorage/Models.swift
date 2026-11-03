@@ -9,6 +9,8 @@ public final class Project {
         case regular
         /// Built-in project that collects global-hotkey dictations.
         case dictations
+        /// Built-in feed of Telegram bot transcripts (grouped by chat, no audio kept).
+        case telegram
     }
 
     public var id: UUID = UUID()
@@ -94,6 +96,11 @@ public final class Entry {
     public var speakersData: Data?
     /// User-given speaker names (JSON [Int: String]).
     public var speakerNamesData: Data?
+    /// Telegram: who sent it, and from which chat (group title; nil chatTitle = private chat with the bot).
+    public var senderName: String?
+    public var forwardedBy: String?
+    public var chatKey: String?
+    public var chatTitle: String?
     public var project: Project?
 
     public init(kind: Kind, sourceName: String? = nil, status: Status = .done) {

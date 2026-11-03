@@ -19,9 +19,20 @@ final class PlaybackController {
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var tempFile: URL?
 
+    /// Only when the audio is really there (files deleted in Finder just hide the button).
     func canPlay(_ entry: Entry) -> Bool {
         guard !entry.segments.isEmpty else { return false }
-        return entry.audioFileName != nil || ((entry.kind == .file || entry.kind == .video) && entry.sourceBookmark != nil)
+        return Self.audioURL(for: entry) != nil
+    }
+
+    /// The kept recording, or the original dropped file, if it still exists.
+    static func audioURL(for entry: Entry) -> URL? {
+        if let name = entry.audioFileName, AudioLibrary.exists(name) { return AudioLibrary.url(for: name) }
+        guard entry.kind == .file || entry.kind == .video, let bookmark = entry.sourceBookmark else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
     }
 
     func isActive(_ entry: Entry) -> Bool { entryID == entry.id }
@@ -36,24 +47,13 @@ final class PlaybackController {
 
     func play(_ entry: Entry, from time: TimeInterval) async {
         stop()
-        let url: URL
-        if let name = entry.audioFileName, FileManager.default.fileExists(atPath: AudioLibrary.url(for: name).path) {
-            url = AudioLibrary.url(for: name)
-        } else {
-            var stale = false
-            guard let bookmark = entry.sourceBookmark,
-                  let resolved = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
-                errorMessage = String(localized: "The original file can't be found any more.")
-                return
-            }
-            url = resolved
-        }
+        // Gone (deleted outside the app)? Just don't play; no error.
+        guard let url = Self.audioURL(for: entry) else { return }
         var playable = url
         // AVPlayer can't play Ogg/Opus or mkv: decode to a temporary WAV just for playback.
         if !((try? await AVURLAsset(url: url).load(.isPlayable)) ?? false) {
             guard let samples = try? await AudioDecoder.decode(url: url), let wav = try? Self.writeTempWAV(samples) else {
-                errorMessage = String(localized: "This file can't be played.")
-                return
+                return // unreadable: quietly skip
             }
             tempFile = wav
             playable = wav

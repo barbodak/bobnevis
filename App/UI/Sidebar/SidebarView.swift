@@ -26,10 +26,10 @@ struct SidebarView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if let dictations = filtered.first(where: { $0.kind == .dictations }) {
-                        row(dictations)
-                            .padding(.bottom, Theme.Spacing.s)
-                    }
+                    // Built-in feeds pinned on top: Dictations, then the Telegram bot.
+                    let pinned = filtered.filter { $0.kind == .dictations } + filtered.filter { $0.kind == .telegram }
+                    ForEach(pinned) { project in row(project) }
+                    if !pinned.isEmpty { Color.clear.frame(height: Theme.Spacing.s) }
                     ForEach(groups, id: \.title) { group in
                         SidebarSectionHeader(title: group.title)
                         ForEach(group.projects) { project in
@@ -195,8 +195,8 @@ struct ProjectRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if project.kind == .dictations {
-                    Image(systemName: "keyboard")
+                if project.kind != .regular {
+                    Image(systemName: project.kind == .telegram ? "paperplane.fill" : "keyboard")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 22, height: 22)

@@ -34,6 +34,9 @@ struct SettingsView: View {
             AIToolsSettings()
                 .tabItem { Label("AI tools", systemImage: "sparkles") }
                 .tag("ai")
+            StorageSettings()
+                .tabItem { Label("Storage", systemImage: "internaldrive") }
+                .tag("storage")
             AboutSettings()
                 .tabItem { Label("About", systemImage: "info.circle") }
                 .tag("about")
@@ -276,6 +279,91 @@ private struct ComingIntegrations: View {
                 .frame(maxWidth: 420)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Where Bobnevis keeps things on disk, how big they are, and one-click cleanup.
+private struct StorageSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var recordings = (count: 0, bytes: Int64(0))
+    @State private var modelsBytes: Int64 = 0
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Form {
+            Section {
+                folderRow(title: "Recordings", icon: "waveform",
+                          detail: String(localized: "\(recordings.count) files · \(size(recordings.bytes))"),
+                          url: AudioLibrary.folder)
+                Text("Audio kept from recordings inside projects, so you can play them back. You can delete any of these files in Finder: the text stays.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Delete all recordings…", role: .destructive) { confirmDelete = true }
+                        .disabled(recordings.count == 0)
+                }
+            }
+            Section {
+                folderRow(title: "Speech models", icon: "cpu", detail: size(modelsBytes), url: ModelStore.defaultBaseURL)
+                Text("Remove a model from the Models tab, or delete its folder in Finder.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Never saved") {
+                Label("Dictation audio", systemImage: "keyboard")
+                Label("Telegram voice notes (only their text is kept)", systemImage: "paperplane")
+                Label("Files you drop in: Bobnevis only remembers where they are", systemImage: "doc")
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: refresh)
+        .confirmationDialog("Delete all recordings?", isPresented: $confirmDelete) {
+            Button("Delete recordings", role: .destructive) {
+                app.playback.stop()
+                AudioLibrary.deleteAll(context: app.context)
+                refresh()
+            }
+        } message: {
+            Text("Transcripts stay. Only the audio files are removed.")
+        }
+    }
+
+    private func folderRow(title: LocalizedStringKey, icon: String, detail: String, url: URL) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(Theme.accent).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            Spacer()
+            Text(detail).foregroundStyle(.secondary).monospacedDigit()
+            Button("Show in Finder") {
+                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
+    private func refresh() {
+        AudioLibrary.forgetMissing(context: app.context)
+        recordings = AudioLibrary.usage()
+        modelsBytes = Self.folderSize(ModelStore.defaultBaseURL)
+    }
+
+    private func size(_ bytes: Int64) -> String {
+        let s = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        return Prefs.isFarsiUI ? s.persianDigits : s
+    }
+
+    static func folderSize(_ url: URL) -> Int64 {
+        guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in e {
+            total += Int64((try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
+        }
+        return total
     }
 }
 

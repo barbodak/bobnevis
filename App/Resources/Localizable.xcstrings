@@ -3191,6 +3191,296 @@
         }
       }
     },
+    "Online": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آنلاین"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آفلاین"
+          }
+        }
+      }
+    },
+    "%@ · %lld messages · %lld groups": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld پیام · %lld گروه"
+          }
+        }
+      }
+    },
+    "Voice notes aren't saved, only their text.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صداها ذخیره نمی‌شوند؛ فقط متنشان."
+          }
+        }
+      }
+    },
+    "No messages yet": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هنوز پیامی نیست"
+          }
+        }
+      }
+    },
+    "Send or forward a voice note to the bot, or add it to a group. Transcripts show up here, grouped by chat.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک پیام صوتی برای ربات بفرست یا فوروارد کن، یا ربات را به یک گروه اضافه کن. متن‌ها اینجا، به تفکیک گفتگو، نشان داده می‌شوند."
+          }
+        }
+      }
+    },
+    "Bot (private chats)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ربات (گفتگوهای خصوصی)"
+          }
+        }
+      }
+    },
+    "Someone": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ناشناس"
+          }
+        }
+      }
+    },
+    "Voice note": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام صوتی"
+          }
+        }
+      }
+    },
+    "Video note": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ویدیو پیام"
+          }
+        }
+      }
+    },
+    "Video": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ویدیو"
+          }
+        }
+      }
+    },
+    "forwarded by %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فوروارد از طرف %@"
+          }
+        }
+      }
+    },
+    "Show recording in Finder": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش فایل صدا در Finder"
+          }
+        }
+      }
+    },
+    "Show original file in Finder": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش فایل اصلی در Finder"
+          }
+        }
+      }
+    },
+    "Delete recording (keep text)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف صدا (متن می‌ماند)"
+          }
+        }
+      }
+    },
+    "Storage": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فضای ذخیره‌سازی"
+          }
+        }
+      }
+    },
+    "Recordings": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صداهای ضبط‌شده"
+          }
+        }
+      }
+    },
+    "%lld files · %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld فایل · %@"
+          }
+        }
+      }
+    },
+    "Audio kept from recordings inside projects, so you can play them back. You can delete any of these files in Finder: the text stays.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدای ضبط‌های داخل پروژه‌ها برای پخش دوباره نگه داشته می‌شود. هر کدام را خواستی در Finder پاک کن؛ متن می‌ماند."
+          }
+        }
+      }
+    },
+    "Delete all recordings…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف همهٔ صداها…"
+          }
+        }
+      }
+    },
+    "Speech models": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مدل‌های گفتار"
+          }
+        }
+      }
+    },
+    "Remove a model from the Models tab, or delete its folder in Finder.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مدل را از بخش مدل‌ها حذف کن، یا پوشه‌اش را در Finder پاک کن."
+          }
+        }
+      }
+    },
+    "Never saved": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هرگز ذخیره نمی‌شود"
+          }
+        }
+      }
+    },
+    "Dictation audio": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدای دیکته"
+          }
+        }
+      }
+    },
+    "Telegram voice notes (only their text is kept)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام‌های صوتی تلگرام (فقط متنشان می‌ماند)"
+          }
+        }
+      }
+    },
+    "Files you drop in: Bobnevis only remembers where they are": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل‌هایی که می‌اندازی: باب‌نویس فقط جایشان را به خاطر می‌سپارد"
+          }
+        }
+      }
+    },
+    "Delete all recordings?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همهٔ صداها حذف شوند؟"
+          }
+        }
+      }
+    },
+    "Delete recordings": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف صداها"
+          }
+        }
+      }
+    },
+    "Transcripts stay. Only the audio files are removed.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متن‌ها می‌مانند. فقط فایل‌های صدا پاک می‌شوند."
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

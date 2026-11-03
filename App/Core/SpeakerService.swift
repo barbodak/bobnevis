@@ -19,7 +19,7 @@ final class SpeakerService {
     init(app: AppModel) { self.app = app }
 
     func canDetect(_ entry: Entry) -> Bool {
-        !entry.segments.isEmpty && (entry.audioFileName != nil || entry.sourceBookmark != nil)
+        !entry.segments.isEmpty && entry.kind != .telegram && (entry.audioFileName != nil || entry.sourceBookmark != nil)
     }
 
     /// Detects speakers in every section of the project that doesn't have them yet.
@@ -86,11 +86,7 @@ final class SpeakerService {
         }
     }
 
-    private func audioURL(for entry: Entry) -> URL? {
-        if let name = entry.audioFileName { return AudioLibrary.url(for: name) }
-        var stale = false
-        return entry.sourceBookmark.flatMap { try? URL(resolvingBookmarkData: $0, bookmarkDataIsStale: &stale) }
-    }
+    private func audioURL(for entry: Entry) -> URL? { PlaybackController.audioURL(for: entry) }
 
     static func defaultName(_ speaker: Int) -> String {
         let n = String(speaker + 1)

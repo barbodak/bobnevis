@@ -10,8 +10,34 @@ public protocol TranscriptionService: AnyObject, Sendable {
     /// Transcribes an audio file (any supported format, including Telegram's .ogg voice notes).
     func transcribe(fileAt url: URL, language: SpokenLanguage) async throws -> IntegrationTranscript
 
-    /// Saves a transcript into a Bobnevis project (created if needed), so it shows up in the app.
-    func save(_ transcript: IntegrationTranscript, sourceName: String, toProjectNamed project: String) async throws
+    /// Saves a transcript into the app's feed for this integration (shown under its chat).
+    /// The audio itself is never stored.
+    func save(_ transcript: IntegrationTranscript, from source: IntegrationSource) async throws
+}
+
+/// Where an integration transcript came from (e.g. a Telegram chat and sender).
+public struct IntegrationSource: Sendable, Hashable {
+    /// The bot/integration name shown as the feed title, e.g. "@bobnevis_bot".
+    public var botName: String?
+    /// Stable id of the chat (group or private chat).
+    public var chatKey: String
+    /// Group title; nil for a private chat with the bot.
+    public var chatTitle: String?
+    /// Whose voice it is (for a forwarded note: its original author).
+    public var senderName: String
+    /// Set when someone else forwarded the note.
+    public var forwardedBy: String?
+    /// "voice", "video", a file name…
+    public var mediaLabel: String
+
+    public init(botName: String?, chatKey: String, chatTitle: String?, senderName: String, forwardedBy: String? = nil, mediaLabel: String) {
+        self.botName = botName
+        self.chatKey = chatKey
+        self.chatTitle = chatTitle
+        self.senderName = senderName
+        self.forwardedBy = forwardedBy
+        self.mediaLabel = mediaLabel
+    }
 }
 
 public struct IntegrationTranscript: Sendable, Codable, Hashable {
