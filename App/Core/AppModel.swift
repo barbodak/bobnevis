@@ -38,6 +38,7 @@ final class AppModel {
     @ObservationIgnored lazy var recorder = LiveRecorder(app: self)
     @ObservationIgnored lazy var dictation = DictationController(app: self)
     @ObservationIgnored lazy var telegram = TelegramController(app: self)
+    @ObservationIgnored let titler = AutoTitler()
 
     private var loadTask: Task<Void, Never>?
 
@@ -130,6 +131,7 @@ final class AppModel {
     func touch(_ project: Project) {
         project.updatedAt = Date()
         try? context.save()
+        titler.update(project)
     }
 
     private func defaultProjectTitle() -> String {

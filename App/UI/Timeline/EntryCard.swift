@@ -141,7 +141,7 @@ struct DocumentSection: View {
         } else {
             EditableTranscript(text: $draft) { newText in
                 entry.userEdited(to: newText)
-                try? app.context.save()
+                if let project = entry.project { app.touch(project) } else { try? app.context.save() }
             }
         }
     }

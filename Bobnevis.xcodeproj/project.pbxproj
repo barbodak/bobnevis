@@ -10,6 +10,7 @@
 		0334024622A060F2B2589C4B /* AIToolsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */; };
 		048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */; };
 		08049A3CA611FE6E95674380 /* IBMPlexSansArabic-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */; };
+		09C56D203161A38ABF8D7267 /* AutoTitler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F95B624A586F2D7EA4E21F81 /* AutoTitler.swift */; };
 		116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058357E1CB2775212D6A6AE0 /* RootView.swift */; };
 		1185A8B20FE4A22316F2FBA1 /* TelegramSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF618C8A3CF0C7AA7939DC2 /* TelegramSetupView.swift */; };
 		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
@@ -160,6 +161,7 @@
 		E2B61FF91A194ECD02C20ACF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E53D444CBEE5969CFBA488BA /* Stream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stream.swift; sourceTree = "<group>"; };
 		EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Regular.ttf"; sourceTree = "<group>"; };
+		F95B624A586F2D7EA4E21F81 /* AutoTitler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTitler.swift; sourceTree = "<group>"; };
 		F989252B878CF21AD826EC7B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -253,6 +255,7 @@
 			isa = PBXGroup;
 			children = (
 				4E15B84B11D9D5D6514A1116 /* AppModel.swift */,
+				F95B624A586F2D7EA4E21F81 /* AutoTitler.swift */,
 				C56FECE7FC689F32182CA7E7 /* DebugTools.swift */,
 				C035171B91B3A8B4B792D335 /* DictationController.swift */,
 				2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */,
@@ -586,6 +589,7 @@
 			files = (
 				0334024622A060F2B2589C4B /* AIToolsSettings.swift in Sources */,
 				12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */,
+				09C56D203161A38ABF8D7267 /* AutoTitler.swift in Sources */,
 				95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */,
 				E416DD6DE07781B00652A48B /* Components.swift in Sources */,
 				1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */,

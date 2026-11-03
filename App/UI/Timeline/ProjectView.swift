@@ -118,7 +118,9 @@ struct ProjectHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField("Project name", text: $project.title)
+            TextField("Project name", text: Binding(
+                get: { project.title },
+                set: { project.title = $0; project.titleIsAuto = false }))
                 .textFieldStyle(.plain)
                 .font(Theme.Fonts.display(28))
                 .foregroundStyle(Theme.ink)

@@ -16,6 +16,11 @@ public final class Project {
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
     public var kindRaw: String = Kind.regular.rawValue
+    /// True while the title is machine-made (auto-titling may replace it). Set to false
+    /// when the user renames the project.
+    public var titleIsAuto: Bool = true
+    /// Word count of the document when the title was last generated.
+    public var titledAtWordCount: Int = 0
     @Relationship(deleteRule: .cascade, inverse: \Entry.project)
     public var entries: [Entry]? = []
 
@@ -31,6 +36,15 @@ public final class Project {
 
     public var sortedEntries: [Entry] {
         (entries ?? []).sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Whole document text, in order.
+    public var documentText: String {
+        sortedEntries.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    public var wordCount: Int {
+        sortedEntries.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
     }
 
     /// Short preview for the sidebar.

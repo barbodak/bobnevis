@@ -55,6 +55,7 @@ struct SidebarView: View {
             TextField("Name", text: $renameText)
             Button("Rename") {
                 renaming?.title = renameText
+                renaming?.titleIsAuto = false
                 try? app.context.save()
                 renaming = nil
             }

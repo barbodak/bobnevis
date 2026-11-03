@@ -85,6 +85,9 @@ final class LiveRecorder {
                     u.confirmed = normalizer.normalize(u.confirmed)
                     u.tentative = normalizer.normalize(u.tentative)
                     self?.update = u
+                    if let self, let app = self.app, case .recording(let id) = self.state, let project = app.project(with: id) {
+                        app.titler.update(project, liveText: u.confirmed)
+                    }
                 }
             }
             session.onAutoStop = { [weak self] _ in Task { @MainActor in await self?.stop() } }
