@@ -28,6 +28,8 @@ struct RootView: View {
 struct MainView: View {
     @Environment(AppModel.self) private var app
     @State private var columnVisibility = NavigationSplitViewVisibility.all
+    /// The Telegram bot's sidebar row flies up into the chat list's header.
+    @Namespace private var heroNS
 
     var body: some View {
         @Bindable var app = app
@@ -35,14 +37,14 @@ struct MainView: View {
             Group {
                 // Opening the Telegram bot turns the sidebar into its chat list.
                 if let feed = app.project(with: app.selectedProjectID), feed.kind == .telegram {
-                    TelegramChatSidebar(project: feed)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    TelegramChatSidebar(project: feed, heroNS: heroNS)
+                        .transition(.identity)
                 } else {
-                    SidebarView(selection: $app.selectedProjectID)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    SidebarView(selection: $app.selectedProjectID, heroNS: heroNS)
+                        .transition(.identity)
                 }
             }
-            .animation(Motion.boing, value: app.project(with: app.selectedProjectID)?.kind == .telegram)
+            .animation(.spring(response: 0.5, dampingFraction: 0.78), value: app.project(with: app.selectedProjectID)?.kind == .telegram)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             if let project = app.project(with: app.selectedProjectID) {

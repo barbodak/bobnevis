@@ -56,7 +56,7 @@ enum DebugTools {
             }
             try? app.context.save()
             app.selectedProjectID = feed.id
-            app.selectedTelegramChat = "Barsa 📊"
+            if env["BOBNEVIS_TG_CHAT"] == "1" { app.selectedTelegramChat = "Barsa 📊" }
         }
         // BOBNEVIS_SELECT=title → open that project.
         if let title = env["BOBNEVIS_SELECT"],

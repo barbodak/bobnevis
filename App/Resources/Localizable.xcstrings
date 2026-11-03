@@ -3531,6 +3531,36 @@
         }
       }
     },
+    "Pick a chat": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک گفتگو را انتخاب کن"
+          }
+        }
+      }
+    },
+    "Choose a group or a person to read the history of their transcribed voice notes.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک گروه یا یک نفر را انتخاب کن تا تاریخچهٔ پیام‌های صوتی‌ای که به متن تبدیل شده را بخوانی."
+          }
+        }
+      }
+    },
+    "%lld chats": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld گفتگو"
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

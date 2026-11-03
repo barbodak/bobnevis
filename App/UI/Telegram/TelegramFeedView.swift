@@ -89,16 +89,16 @@ struct TelegramAvatar: View {
 struct TelegramChatSidebar: View {
     @Environment(AppModel.self) private var app
     @Bindable var project: Project
+    var heroNS: Namespace.ID
     @State private var search = ""
+    @State private var appeared = false
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Button {
-                    withAnimation(Motion.boing) {
-                        app.selectedTelegramChat = nil
-                        app.selectedProjectID = app.project(with: app.projectBeforeTelegram) != nil ? app.projectBeforeTelegram : nil
-                    }
+                    app.selectedTelegramChat = nil
+                    app.selectedProjectID = app.project(with: app.projectBeforeTelegram) != nil ? app.projectBeforeTelegram : nil
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: Prefs.isFarsiUI ? "chevron.right" : "chevron.left")
@@ -112,20 +112,19 @@ struct TelegramChatSidebar: View {
                 }
                 .buttonStyle(JellyPressStyle())
                 .keyboardShortcut(.escape, modifiers: [])
+                .scaleEffect(appeared ? 1 : 0.6, anchor: .leading)
+                .opacity(appeared ? 1 : 0)
 
                 HStack(spacing: 10) {
-                    ZStack {
-                        Circle().fill(Theme.info)
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.Palette.navy)
-                    }
-                    .frame(width: 32, height: 32)
+                    TelegramBotBadge(size: 36)
+                        .matchedGeometryEffect(id: "tg.icon", in: heroNS)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(app.telegram.botUsername.map { "@\($0)" } ?? project.title)
-                            .font(Theme.Fonts.ui(14, weight: .bold))
+                            .font(Theme.Fonts.ui(16, weight: .bold))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
+                            .fixedSize()
+                            .matchedGeometryEffect(id: "tg.title", in: heroNS)
                         HStack(spacing: 5) {
                             Circle().fill(statusColor).frame(width: 6, height: 6)
                             Text(statusText)
@@ -138,6 +137,8 @@ struct TelegramChatSidebar: View {
                 .padding(.top, 4)
 
                 SearchField(text: $search)
+                    .offset(y: appeared ? 0 : 14)
+                    .opacity(appeared ? 1 : 0)
             }
             .padding(.horizontal, Theme.Spacing.m)
             .padding(.top, Theme.Spacing.s)
@@ -145,10 +146,15 @@ struct TelegramChatSidebar: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(chats) { chat in
-                        TelegramChatRow(chat: chat, isSelected: chat.id == selectedID) {
+                    ForEach(Array(chats.enumerated()), id: \.element.id) { index, chat in
+                        TelegramChatRow(chat: chat, isSelected: chat.id == app.selectedTelegramChat) {
                             withAnimation(Motion.boing) { app.selectedTelegramChat = chat.id }
                         }
+                        // Toy-like entrance: rows bounce up one after another.
+                        .offset(y: appeared ? 0 : 26)
+                        .scaleEffect(appeared ? 1 : 0.92)
+                        .opacity(appeared ? 1 : 0)
+                        .animation(.spring(response: 0.45, dampingFraction: 0.62).delay(0.12 + Double(min(index, 12)) * 0.035), value: appeared)
                     }
                     if chats.isEmpty {
                         Text(search.isEmpty ? "No chats yet" : "No matches")
@@ -164,6 +170,7 @@ struct TelegramChatSidebar: View {
             ModelStatusFooter()
         }
         .background(Theme.sidebar)
+        .onAppear { withAnimation(.spring(response: 0.42, dampingFraction: 0.7).delay(0.08)) { appeared = true } }
     }
 
     private var allChats: [TelegramChat] { TelegramChat.list(in: project) }
@@ -177,7 +184,6 @@ struct TelegramChatSidebar: View {
         }
     }
 
-    private var selectedID: String? { app.selectedTelegramChat ?? allChats.first?.id }
 
     private var statusColor: Color {
         switch app.telegram.status {
@@ -277,7 +283,10 @@ struct TelegramFeedView: View {
 
     var body: some View {
         let chats = TelegramChat.list(in: project)
-        let chat = chats.first { $0.id == app.selectedTelegramChat } ?? chats.first
+        let chat = chats.first { $0.id == app.selectedTelegramChat }
+        if chat == nil {
+            TelegramPickChatView(hasChats: !chats.isEmpty)
+        } else {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
@@ -311,6 +320,7 @@ struct TelegramFeedView: View {
         }
         .background(Theme.background)
         .navigationTitle(chat?.title ?? project.title)
+        }
     }
 
     private func header(_ chat: TelegramChat) -> some View {
@@ -438,5 +448,96 @@ struct TelegramMessageRow: View {
         case "video", "video note": return "video.fill"
         default: return "doc"
         }
+    }
+}
+
+/// The bot's icon: a little clay paper plane on ice blue.
+struct TelegramBotBadge: View {
+    var size: CGFloat = 26
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.info)
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(Theme.Palette.navy)
+                .offset(x: -size * 0.03, y: size * 0.02)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: Theme.Palette.navy.opacity(0.12), radius: 0, y: 1.5)
+    }
+}
+
+/// The bot's row in the normal sidebar. Its icon and name fly up into the chat list header.
+struct TelegramBotRow: View {
+    @Environment(AppModel.self) private var app
+    let project: Project
+    var heroNS: Namespace.ID
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                TelegramBotBadge(size: 30)
+                    .matchedGeometryEffect(id: "tg.icon", in: heroNS)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.telegram.botUsername.map { "@\($0)" } ?? project.title)
+                        .font(Theme.Fonts.ui(13, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .matchedGeometryEffect(id: "tg.title", in: heroNS)
+                    Text(chatsText)
+                        .font(Theme.Fonts.ui(11))
+                        .foregroundStyle(Theme.inkTertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: Prefs.isFarsiUI ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.inkTertiary)
+                    .offset(x: hovering ? (Prefs.isFarsiUI ? -2 : 2) : 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
+                    .fill(hovering ? Theme.highlight : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.jelly) { hovering = h } }
+    }
+
+    private var chatsText: String {
+        let n = TelegramChat.list(in: project).count
+        let s = String(localized: "\(n) chats")
+        return s
+    }
+}
+
+/// Shown while no chat is picked: the snowy scene with Nevi.
+struct TelegramPickChatView: View {
+    var hasChats: Bool
+    var body: some View {
+        VStack(spacing: Theme.Spacing.l) {
+            LivelyMascot(mood: .idle)
+                .frame(width: 130, height: 130)
+            VStack(spacing: 6) {
+                Text(hasChats ? "Pick a chat" : "No messages yet")
+                    .font(Theme.Fonts.display(22))
+                    .foregroundStyle(Theme.ink)
+                Text(hasChats ? "Choose a group or a person to read the history of their transcribed voice notes."
+                              : "Send or forward a voice note to the bot, or add it to a group. Transcripts show up here, grouped by chat.")
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
+        }
+        .padding(Theme.Spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { ZStack { Theme.background; SnowFall() } }
     }
 }

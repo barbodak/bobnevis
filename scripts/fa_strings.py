@@ -286,6 +286,9 @@ FA = {
  'Group': 'گروه',
  '%lld voice notes': '%lld پیام صوتی',
  '%lld people': '%lld نفر',
+ 'Pick a chat': 'یک گفتگو را انتخاب کن',
+ 'Choose a group or a person to read the history of their transcribed voice notes.': 'یک گروه یا یک نفر را انتخاب کن تا تاریخچهٔ پیام\u200cهای صوتی\u200cای که به متن تبدیل شده را بخوانی.',
+ '%lld chats': '%lld گفتگو',
 }
 strings = {}
 for k, v in FA.items():
