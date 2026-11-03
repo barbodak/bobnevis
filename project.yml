@@ -33,6 +33,17 @@ targets:
       - package: BobnevisKit
         product: BobnevisIntegrations
       - package: KeyboardShortcuts
+      # Command-line tools shipped inside the app (Contents/MacOS):
+      - target: bobnevis-mcp
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: bobnevis
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.bobnevis.Bobnevis
@@ -48,6 +59,36 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+  # MCP server: local speech-to-text for AI agents.
+  bobnevis-mcp:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Packages/BobnevisKit/Sources/bobnevis-mcp
+    dependencies:
+      - package: BobnevisKit
+        product: BobnevisCore
+    settings:
+      base:
+        PRODUCT_NAME: bobnevis-mcp
+        SWIFT_VERSION: "5.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+  # Developer / power-user CLI.
+  bobnevis:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Packages/BobnevisKit/Sources/bobnevis-cli
+    dependencies:
+      - package: BobnevisKit
+        product: BobnevisCore
+    settings:
+      base:
+        PRODUCT_NAME: bobnevis
+        SWIFT_VERSION: "5.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
 schemes:
   Bobnevis:
     build:

@@ -9,6 +9,8 @@ let package = Package(
         .library(name: "BobnevisStorage", targets: ["BobnevisStorage"]),
         .library(name: "BobnevisDictation", targets: ["BobnevisDictation"]),
         .library(name: "BobnevisIntegrations", targets: ["BobnevisIntegrations"]),
+        .executable(name: "bobnevis-mcp", targets: ["bobnevis-mcp"]),
+        .executable(name: "bobnevis", targets: ["bobnevis-cli"]),
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/WhisperKit", exact: "1.1.1"),
@@ -32,6 +34,8 @@ let package = Package(
         .target(name: "BobnevisIntegrations", dependencies: ["BobnevisCore", "BobnevisStorage"], exclude: ["README.md"]),
         // Developer CLI for downloading models, transcribing and benchmarking.
         .executableTarget(name: "bobnevis-cli", dependencies: ["BobnevisCore"]),
+        // MCP server: local speech-to-text as a tool for AI agents.
+        .executableTarget(name: "bobnevis-mcp", dependencies: ["BobnevisCore"]),
         .testTarget(
             name: "BobnevisKitTests",
             dependencies: ["BobnevisCore", "BobnevisDictation", "BobnevisStorage"],

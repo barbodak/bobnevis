@@ -11,6 +11,9 @@ import sys
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # use local models only, never download
 
+import threading  # noqa: E402
+import time  # noqa: E402
+
 import numpy as np  # noqa: E402
 
 try:
@@ -20,6 +23,40 @@ except Exception as exc:  # pragma: no cover
     sys.exit(1)
 
 model_path = None
+
+# --- Memory hygiene -----------------------------------------------------------
+# MLX keeps freed GPU buffers in a cache that otherwise only grows (many GB on long
+# files). Cap it and empty it after every request.
+try:
+    import mlx.core as mx
+    _set_limit = getattr(mx, "set_cache_limit", None) or getattr(getattr(mx, "metal", None), "set_cache_limit", None)
+    _clear = getattr(mx, "clear_cache", None) or getattr(getattr(mx, "metal", None), "clear_cache", None)
+    if _set_limit:
+        _set_limit(512 * 1024 * 1024)
+except Exception:  # pragma: no cover
+    _clear = None
+
+
+def release_memory():
+    if _clear:
+        try:
+            _clear()
+        except Exception:
+            pass
+
+
+# Exit if the app/CLI that started us dies (never leave an orphan holding the model).
+_parent = os.getppid()
+
+
+def _watch_parent():
+    while True:
+        time.sleep(2)
+        if os.getppid() != _parent:
+            os._exit(0)
+
+
+threading.Thread(target=_watch_parent, daemon=True).start()
 
 
 def reply(obj):
@@ -70,9 +107,13 @@ for line in sys.stdin:
             # Warm up: load weights and compile with a short silent clip.
             mlx_whisper.transcribe(np.zeros(16000, dtype=np.float32), path_or_hf_repo=model_path,
                                    language="fa", verbose=None)
+            release_memory()
             reply({"ok": True})
         elif req["cmd"] == "transcribe":
-            reply(transcribe(req))
+            try:
+                reply(transcribe(req))
+            finally:
+                release_memory()
         elif req["cmd"] == "ping":
             reply({"ok": True})
         else:
