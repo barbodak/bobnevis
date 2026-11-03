@@ -20,21 +20,56 @@ struct LivelyMascot: View {
     var mood: Mascot.Mood = .idle
     /// Audio level 0…1 while listening (drives bounce and beak).
     var level: Float = 0
+    /// Shows the belly pocket (with a Telegram phone inside).
+    var pocket = false
+    /// Takes the phone out and scrolls it; set back to false to put it away.
+    var usingPhone = false
     @State private var hopStart: Date?
+    @State private var phoneChange: (date: Date, out: Bool)?
+
+    /// Take-out / put-away length.
+    static let phoneDuration = 1.25
 
     var body: some View {
         TimelineView(.animation) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let pose = Self.pose(t: t, mood: mood, level: Double(level), hopStart: hopStart)
-            Mascot(mood: mood, blink: pose.blink, beakOpen: pose.beak, wingFlap: pose.wing)
+            let ph = phonePose(now: context.date, t: t)
+            Mascot(mood: mood, blink: pose.blink, beakOpen: pose.beak, wingFlap: pose.wing,
+                   showsPocket: pocket, phone: ph.phone, reach: ph.reach, phoneScroll: ph.scroll, lookDown: ph.look)
                 .scaleEffect(x: pose.scaleX, y: pose.scaleY, anchor: .bottom)
-                .rotationEffect(.degrees(pose.tilt), anchor: .bottom)
+                .rotationEffect(.degrees(pose.tilt * (1 - Double(ph.phone) * 0.6) + Double(ph.phone) * 2.5), anchor: .bottom)
                 .offset(y: pose.lift)
         }
         .onChange(of: mood) { _, new in
             if new == .happy { hopStart = Date() }
         }
-        .onAppear { if mood == .happy { hopStart = Date() } }
+        .onChange(of: usingPhone) { _, new in phoneChange = (Date(), new) }
+        .onAppear {
+            if mood == .happy { hopStart = Date() }
+            // Arriving with the phone wanted: take it out right away.
+            if usingPhone { phoneChange = (Date(), true) }
+        }
+    }
+
+    /// Reach for the pocket, pull the phone up, then idle-scroll (and the reverse).
+    private func phonePose(now: Date, t: Double) -> (phone: CGFloat, reach: CGFloat, scroll: CGFloat, look: CGFloat) {
+        guard pocket else { return (0, 0, 0, 0) }
+        var k: Double // 0 = in pocket, 1 = out and idle
+        if let change = phoneChange {
+            let dt = min(1, now.timeIntervalSince(change.date) / Self.phoneDuration)
+            k = change.out ? dt : 1 - dt
+        } else {
+            k = usingPhone ? 1 : 0
+        }
+        func ease(_ x: Double) -> Double { x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2 }
+        // 0…0.35: flipper reaches down to the pocket; 0.35…1: phone comes up with it.
+        let reach = ease(min(1, k / 0.35))
+        let phone = ease(max(0, (k - 0.35) / 0.65))
+        // Idle: thumb-scrolls in little flicks with pauses.
+        let flick = t * 0.45
+        let scroll = floor(flick) + ease(min(1, (flick - floor(flick)) / 0.35))
+        return (CGFloat(phone), CGFloat(reach), CGFloat(scroll * phone), CGFloat(phone))
     }
 
     struct Pose {
@@ -229,5 +264,13 @@ struct TranscribingPlaceholder: View {
         .frame(height: 9)
         .frame(maxWidth: .infinity)
         .scaleEffect(x: width, anchor: rightToLeft ? .trailing : .leading)
+    }
+}
+
+extension AnyTransition {
+    /// Pops in from slightly small and low (toy-like), shrinks away when leaving.
+    static var toyPop: AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.85, anchor: .top).combined(with: .offset(y: 10)).combined(with: .opacity),
+                    removal: .scale(scale: 0.9, anchor: .top).combined(with: .opacity))
     }
 }

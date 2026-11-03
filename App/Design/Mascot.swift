@@ -13,6 +13,16 @@ struct Mascot: View {
     var blink = false
     var beakOpen: CGFloat = 0      // 0…1
     var wingFlap: Double = 0       // extra degrees
+    /// A little belly pocket (holds the Telegram phone).
+    var showsPocket = false
+    /// 0 = phone in the pocket, 1 = held up in front of the chest.
+    var phone: CGFloat = 0
+    /// How far the right flipper reaches for the phone (0…1).
+    var reach: CGFloat = 0
+    /// Scroll position of the phone's screen content (any number; wraps).
+    var phoneScroll: CGFloat = 0
+    /// Eyes looking down at the phone (0…1).
+    var lookDown: CGFloat = 0
 
     private enum C {
         static let body = Color(red: 0.11, green: 0.14, blue: 0.25)
@@ -24,6 +34,9 @@ struct Mascot: View {
         static let scarf = Color(red: 0.66, green: 0.84, blue: 0.92)
         static let scarfShade = Color(red: 0.49, green: 0.71, blue: 0.82)
         static let cheek = Color(red: 0.97, green: 0.66, blue: 0.62)
+        static let pocket = Color(red: 0.86, green: 0.83, blue: 0.79)
+        static let tgBlue = Color(red: 0.16, green: 0.67, blue: 0.93)
+        static let phoneBody = Color(red: 0.16, green: 0.18, blue: 0.24)
     }
 
     var body: some View {
@@ -41,7 +54,18 @@ struct Mascot: View {
 
                 // Wings (little clay nubs).
                 wing(s).rotationEffect(.degrees(18 + wingFlap), anchor: .top).offset(x: -31 * s, y: 8 * s)
-                wing(s).scaleEffect(x: -1).rotationEffect(.degrees(-18 - wingFlap), anchor: .top).offset(x: 31 * s, y: 8 * s)
+                if showsPocket && (reach > 0.01 || phone > 0.01) {
+                    let pose = BackPocket.wing(reach: reach, phone: phone)
+                    wing(s).scaleEffect(x: -1)
+                        .rotationEffect(.degrees(pose.angle), anchor: .top)
+                        .offset(x: pose.x * s, y: pose.y * s)
+                        .zIndex(pose.front ? 6 : 0)
+                } else {
+                    wing(s).scaleEffect(x: -1).rotationEffect(.degrees(-18 - wingFlap), anchor: .top).offset(x: 31 * s, y: 8 * s)
+                }
+
+                // Phone behind the back (coming out of the back pocket).
+                if showsPocket && phone > 0.001 && phone < 0.5 { phoneView(s).modifier(PhonePath(p: phone, s: s)) }
 
                 // Body: an egg of navy clay.
                 Ellipse()
@@ -64,6 +88,9 @@ struct Mascot: View {
                 face(s).offset(y: -18 * s)
 
                 if showsScarf { scarf(s).offset(y: 3 * s) }
+
+                // Around the front: held over the belly.
+                if showsPocket && phone >= 0.5 { phoneView(s).modifier(PhonePath(p: phone, s: s)).zIndex(5) }
 
                 if mood == .sleeping {
                     Text("z")
@@ -114,7 +141,7 @@ struct Mascot: View {
                 Ellipse().fill(C.belly).frame(width: 9 * s, height: 10 * s)
                 Circle().fill(C.body)
                     .frame(width: 5 * s)
-                    .offset(y: mood == .listening ? -1.5 * s : (mood == .thinking ? -2 * s : 0.5 * s))
+                    .offset(y: mood == .listening ? -1.5 * s : (mood == .thinking ? -2 * s : (0.5 + 2.2 * lookDown) * s))
                     .offset(x: mood == .thinking ? 1.5 * s : 0)
                 Circle().fill(.white).frame(width: 1.8 * s).offset(x: -1 * s, y: -1.5 * s)
             }
@@ -137,6 +164,43 @@ struct Mascot: View {
                 .frame(width: 13 * s, height: 5.5 * s)
         }
         .shadow(color: .black.opacity(0.15), radius: 0.8 * s, y: 0.8 * s)
+    }
+
+    // MARK: Pocket and phone
+
+    private func phoneView(_ s: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3 * s, style: .continuous)
+                .fill(C.phoneBody)
+                .frame(width: 14 * s, height: 24 * s)
+            // Screen: the Telegram logo and a little chat list that scrolls.
+            ZStack(alignment: .top) {
+                RoundedRectangle(cornerRadius: 2 * s, style: .continuous).fill(Color.white)
+                VStack(spacing: 1.6 * s) {
+                    ForEach(0 ..< 7, id: \.self) { i in
+                        HStack(spacing: 1 * s) {
+                            Circle().fill([C.tgBlue, C.orange, C.scarfShade][i % 3]).frame(width: 2.4 * s)
+                            Capsule().fill(Color.black.opacity(0.18)).frame(width: (5 + CGFloat(i % 3)) * s, height: 1.1 * s)
+                        }
+                    }
+                }
+                .offset(y: (4.5 - (phoneScroll.truncatingRemainder(dividingBy: 1)) * 4.2) * s)
+                // Telegram header with its logo.
+                ZStack {
+                    Rectangle().fill(C.tgBlue).frame(height: 5 * s)
+                    ZStack {
+                        Circle().fill(Color.white).frame(width: 3.6 * s)
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 2.1 * s, weight: .black))
+                            .foregroundStyle(C.tgBlue)
+                            .offset(x: -0.15 * s)
+                    }
+                }
+            }
+            .frame(width: 12 * s, height: 21 * s)
+            .clipShape(RoundedRectangle(cornerRadius: 2 * s, style: .continuous))
+        }
+        .shadow(color: .black.opacity(0.2), radius: 1 * s, y: 1 * s)
     }
 
     private func wing(_ s: CGFloat) -> some View {
@@ -164,6 +228,45 @@ struct Mascot: View {
                 .offset(x: 16 * s, y: 9 * s)
         }
         .shadow(color: .black.opacity(0.12), radius: 1 * s, y: 1 * s)
+    }
+}
+
+/// The phone's trip out of the back pocket: hidden behind the body (p = 0), peeking out
+/// past the right side (p = 0.5), then around to the front, held over the belly (p = 1).
+private struct PhonePath: ViewModifier {
+    let p: CGFloat
+    let s: CGFloat
+    func body(content: Content) -> some View {
+        let x: CGFloat, y: CGFloat, scale: CGFloat, angle: Double
+        if p < 0.5 {
+            let k = p / 0.5
+            x = 14 + 26 * k; y = 22 - 16 * k; scale = 0.8; angle = Double(30 - 45 * k)
+        } else {
+            let k = (p - 0.5) / 0.5
+            x = 40 - 36 * k; y = 6 + 14 * k - 10 * sin(k * .pi); scale = 0.8 + 0.45 * k; angle = Double(-15 + 9 * k)
+        }
+        return content
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(angle))
+            .offset(x: x * s, y: y * s)
+    }
+}
+
+/// Right-flipper poses for the back-pocket move.
+enum BackPocket {
+    /// reach: 0…1 (tucks behind the back), phone: 0…1 (out, around, held in front).
+    static func wing(reach: CGFloat, phone: CGFloat) -> (angle: Double, x: CGFloat, y: CGFloat, front: Bool) {
+        if phone < 0.5 {
+            let k = Double(phone / 0.5)
+            // Behind the back (tip inward), then swinging out with the phone.
+            let behind = 30.0 * Double(reach)
+            let angle = -18 + behind - (behind + 50) * k
+            return (angle, 31 - 8 * reach + 8 * CGFloat(k), 8, false)
+        } else {
+            let k = Double((phone - 0.5) / 0.5)
+            // In front, curling in to hold the phone.
+            return (-68 + 120 * k, 31 - 4 * CGFloat(k), 8 + 2 * CGFloat(k), true)
+        }
     }
 }
 

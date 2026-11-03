@@ -8,7 +8,6 @@ import SwiftUI
 struct SidebarView: View {
     @Environment(AppModel.self) private var app
     @Binding var selection: UUID?
-    var heroNS: Namespace.ID
     @Query(sort: \Project.updatedAt, order: .reverse) private var projects: [Project]
     @State private var search = ""
     @State private var renaming: Project?
@@ -67,7 +66,7 @@ struct SidebarView: View {
     @ViewBuilder
     private func row(_ project: Project) -> some View {
         if project.kind == .telegram {
-            TelegramBotRow(project: project, heroNS: heroNS) {
+            TelegramBotRow(project: project) {
                 app.selectedTelegramChat = nil
                 selection = project.id
             }

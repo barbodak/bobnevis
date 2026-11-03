@@ -89,7 +89,6 @@ struct TelegramAvatar: View {
 struct TelegramChatSidebar: View {
     @Environment(AppModel.self) private var app
     @Bindable var project: Project
-    var heroNS: Namespace.ID
     @State private var search = ""
     @State private var appeared = false
 
@@ -116,22 +115,11 @@ struct TelegramChatSidebar: View {
                 .opacity(appeared ? 1 : 0)
 
                 HStack(spacing: 10) {
-                    TelegramBotBadge(size: 36)
-                        .matchedGeometryEffect(id: "tg.icon", in: heroNS)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(app.telegram.botUsername.map { "@\($0)" } ?? project.title)
-                            .font(Theme.Fonts.ui(16, weight: .bold))
-                            .foregroundStyle(Theme.ink)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .matchedGeometryEffect(id: "tg.title", in: heroNS)
-                        HStack(spacing: 5) {
-                            Circle().fill(statusColor).frame(width: 6, height: 6)
-                            Text(statusText)
-                                .font(Theme.Fonts.ui(11))
-                                .foregroundStyle(Theme.inkTertiary)
-                        }
-                    }
+                    // The visible badge is drawn by the sliding overlay (BotHeroOverlay).
+                    BotHeroContent(expanded: true, title: app.telegram.botUsername.map { "@\($0)" } ?? project.title,
+                                   subtitle: statusText, dot: statusColor)
+                        .opacity(0)
+                        .background(GeometryReader { g in Color.clear.preference(key: BotHeroKey.self, value: ["header": g.frame(in: .named(BotHeroKey.space))]) })
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 4)
@@ -471,27 +459,17 @@ struct TelegramBotBadge: View {
 struct TelegramBotRow: View {
     @Environment(AppModel.self) private var app
     let project: Project
-    var heroNS: Namespace.ID
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                TelegramBotBadge(size: 30)
-                    .matchedGeometryEffect(id: "tg.icon", in: heroNS)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(app.telegram.botUsername.map { "@\($0)" } ?? project.title)
-                        .font(Theme.Fonts.ui(13, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .matchedGeometryEffect(id: "tg.title", in: heroNS)
-                    Text(chatsText)
-                        .font(Theme.Fonts.ui(11))
-                        .foregroundStyle(Theme.inkTertiary)
-                        .lineLimit(1)
-                }
+                // The visible badge is drawn by the sliding overlay (BotHeroOverlay).
+                BotHeroContent(expanded: false, title: app.telegram.botUsername.map { "@\($0)" } ?? project.title,
+                               subtitle: Self.chatsText(project), dot: nil)
+                    .opacity(0)
+                    .background(GeometryReader { g in Color.clear.preference(key: BotHeroKey.self, value: ["row": g.frame(in: .named(BotHeroKey.space))]) })
                 Spacer(minLength: 0)
                 Image(systemName: Prefs.isFarsiUI ? "chevron.left" : "chevron.right")
                     .font(.system(size: 10, weight: .bold))
@@ -510,10 +488,119 @@ struct TelegramBotRow: View {
         .onHover { h in withAnimation(Motion.jelly) { hovering = h } }
     }
 
-    private var chatsText: String {
-        let n = TelegramChat.list(in: project).count
-        let s = String(localized: "\(n) chats")
-        return s
+    static func chatsText(_ project: Project) -> String {
+        String(localized: "\(TelegramChat.list(in: project).count) chats")
+    }
+}
+
+/// Flies its content to `target` with a spring when `open` flips; otherwise follows it
+/// exactly (e.g. while the list scrolls).
+private struct HeroMover<Content: View>: View {
+    let target: CGRect?
+    let open: Bool
+    @ViewBuilder var content: () -> Content
+    @State private var rect: CGRect?
+    @State private var flyingUntil = Date.distantPast
+    @State private var lastOpen: Bool?
+
+    var body: some View {
+        let r = rect ?? target ?? .zero
+        ZStack(alignment: .leading) { content() }
+            .frame(width: r.width, height: r.height, alignment: .leading)
+            .position(x: r.midX, y: r.midY)
+            .opacity(rect == nil ? 0 : 1)
+            .onAppear { rect = target; lastOpen = open }
+            .onChange(of: open) { _, _ in flyingUntil = Date().addingTimeInterval(0.9) }
+            .onChange(of: target) { _, new in
+                guard let new else { return } // keep the last spot while the slot is missing
+                if lastOpen != open { lastOpen = open; flyingUntil = Date().addingTimeInterval(0.9) }
+                if rect == nil {
+                    rect = new
+                } else if Date() < flyingUntil {
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.72)) { rect = new }
+                } else {
+                    rect = new
+                }
+            }
+    }
+}
+
+/// Where the bot badge sits in each sidebar ("row" in the project list, "header" in the chat list).
+struct BotHeroKey: PreferenceKey {
+    static let space = "sidebarHeroSpace"
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// Badge + bot name + a subtitle line ("2 chats" / "Online").
+struct BotHeroContent: View {
+    var expanded: Bool
+    var title: String
+    var subtitle: String
+    var dot: Color?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            TelegramBotBadge(size: expanded ? 36 : 30)
+            VStack(alignment: .leading, spacing: expanded ? 1 : 2) {
+                Text(title)
+                    .font(Theme.Fonts.ui(expanded ? 16 : 13, weight: expanded ? .bold : .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .fixedSize()
+                HStack(spacing: 5) {
+                    if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
+                    Text(subtitle)
+                        .font(Theme.Fonts.ui(11))
+                        .foregroundStyle(Theme.inkTertiary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+    }
+}
+
+/// The one visible bot badge, drawn above both sidebars at `rect` (owned and animated by
+/// MainView, which outlives the sidebar swap), with its subtitle changing on the way.
+struct BotHeroOverlay: View {
+    @Environment(AppModel.self) private var app
+    let rect: CGRect?
+    let open: Bool
+
+    var body: some View {
+        if let rect, let project = app.existingTelegramProject() {
+            ZStack(alignment: .leading) {
+                BotHeroContent(expanded: open, title: app.telegram.botUsername.map { "@\($0)" } ?? project.title,
+                               subtitle: open ? statusText : TelegramBotRow.chatsText(project),
+                               dot: open ? statusColor : nil)
+                    .id(open)
+                    .transition(.toyPop)
+            }
+            .frame(width: rect.width, height: rect.height, alignment: .leading)
+            .position(x: rect.midX, y: rect.midY)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var statusColor: Color {
+        switch app.telegram.status {
+        case .running: return .green
+        case .connecting: return .orange
+        case .error: return Theme.recording
+        case .stopped: return Theme.inkTertiary
+        }
+    }
+
+    private var statusText: String {
+        switch app.telegram.status {
+        case .running: return String(localized: "Online")
+        case .connecting: return String(localized: "Connecting…")
+        case .error: return String(localized: "Offline")
+        case .stopped: return String(localized: "Off")
+        }
     }
 }
 

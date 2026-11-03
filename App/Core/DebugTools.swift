@@ -55,8 +55,16 @@ enum DebugTools {
                 app.context.insert(e)
             }
             try? app.context.save()
-            app.selectedProjectID = feed.id
+            if env["BOBNEVIS_TG_TOGGLE"] != "1" { app.selectedProjectID = feed.id }
             if env["BOBNEVIS_TG_CHAT"] == "1" { app.selectedTelegramChat = "Barsa 📊" }
+        }
+        // BOBNEVIS_TG_TOGGLE=1 → open the bot at 3 s, close it at 7 s (to watch transitions).
+        if env["BOBNEVIS_TG_TOGGLE"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                app.selectedTelegramChat = nil
+                app.selectedProjectID = app.existingTelegramProject()?.id
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { app.selectedProjectID = nil }
         }
         // BOBNEVIS_SELECT=title → open that project.
         if let title = env["BOBNEVIS_SELECT"],
@@ -105,7 +113,14 @@ enum DebugTools {
                                            tentative: "هفتهٔ بعد صحبت کنم")
             }
         }
-        if let path = env["BOBNEVIS_SNAPSHOT"] {
+        // BOBNEVIS_SNAPSHOT_TIMES="3.1,3.2" with BOBNEVIS_SNAPSHOT=/dir/prefix → prefix-<time>.png each.
+        if let path = env["BOBNEVIS_SNAPSHOT"], let times = env["BOBNEVIS_SNAPSHOT_TIMES"] {
+            let list = times.split(separator: ",").compactMap { Double($0) }
+            for t in list {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { snapshot(to: URL(fileURLWithPath: "\(path)-\(t).png")) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (list.max() ?? 0) + 0.5) { NSApp.terminate(nil) }
+        } else if let path = env["BOBNEVIS_SNAPSHOT"] {
             let delay = Double(env["BOBNEVIS_SNAPSHOT_DELAY"] ?? "") ?? 2.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 snapshot(to: URL(fileURLWithPath: path))

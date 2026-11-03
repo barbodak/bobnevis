@@ -140,6 +140,12 @@ final class AppModel {
         return project
     }
 
+    /// The Telegram feed if it exists (never creates it).
+    func existingTelegramProject() -> Project? {
+        let raw = Project.Kind.telegram.rawValue
+        return try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.kindRaw == raw })).first
+    }
+
     /// The built-in Telegram feed (one per app; titled with the bot's @name).
     /// Older versions saved into a regular project named "Telegram": that one is adopted.
     func telegramProject(botName: String? = nil) -> Project {
