@@ -57,6 +57,12 @@ struct DocumentSection: View {
                 Chip(text: String(localized: "Edited"), systemImage: "pencil", tint: Theme.accent, fill: Theme.accentSoft)
             }
             Spacer(minLength: 0)
+            if app.playback.canPlay(entry) {
+                IconButton(systemName: app.playback.isActive(entry) && app.playback.isPlaying ? "pause.fill" : "play.fill",
+                           help: String(localized: "Play and follow along"), tint: Theme.accent, size: 26) {
+                    app.playback.toggle(entry)
+                }
+            }
             actions
                 .opacity(hovering || copied ? 1 : 0)
                 .animation(.easeOut(duration: 0.15), value: hovering)
@@ -141,10 +147,29 @@ struct DocumentSection: View {
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
         } else {
-            EditableTranscript(text: $draft) { newText in
+            EditableTranscript(text: $draft, highlight: playbackHighlight, onClick: playbackClick) { newText in
                 entry.userEdited(to: newText)
                 if let project = entry.project { app.touch(project) } else { try? app.context.save() }
             }
+        }
+    }
+
+    // MARK: Playback
+
+    private var segmentMap: [SegmentTextMap.Item] {
+        SegmentTextMap.items(text: draft, segments: entry.segments)
+    }
+
+    private var playbackHighlight: NSRange? {
+        guard app.playback.isActive(entry) else { return nil }
+        return SegmentTextMap.range(at: app.playback.currentTime, in: segmentMap)
+    }
+
+    /// While this section is playing, clicking in the text jumps the audio there.
+    private var playbackClick: ((Int) -> Void)? {
+        guard app.playback.isActive(entry) else { return nil }
+        return { location in
+            if let t = SegmentTextMap.time(atCharacter: location, in: segmentMap) { app.playback.seek(to: t) }
         }
     }
 
@@ -194,6 +219,8 @@ struct DocumentSection: View {
 /// The editable text body of a section, in the user's transcript font.
 struct EditableTranscript: View {
     @Binding var text: String
+    var highlight: NSRange? = nil
+    var onClick: ((Int) -> Void)? = nil
     var onCommit: (String) -> Void
     @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
     @AppStorage(Prefs.Key.transcriptWeight) private var weight = "light"
@@ -201,7 +228,9 @@ struct EditableTranscript: View {
 
     var body: some View {
         DocumentTextView(text: $text, font: Theme.transcriptNSFont(typeface: typeface, weight: weight, size: size),
-                         textColor: NSColor(Theme.ink), lineSpacing: size * 0.45, onCommit: onCommit)
+                         textColor: NSColor(Theme.ink), lineSpacing: size * 0.45,
+                         highlight: highlight, highlightColor: NSColor(Theme.accent).withAlphaComponent(0.22),
+                         onClick: onClick, onCommit: onCommit)
     }
 }
 

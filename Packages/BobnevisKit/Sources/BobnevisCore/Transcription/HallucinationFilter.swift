@@ -22,14 +22,19 @@ public enum HallucinationFilter {
         return false
     }
 
-    /// Removes hallucinated segments, plus exact repeats of the previous segment
-    /// (a common loop pattern).
+    /// Removes hallucinated segments, and collapses decoding loops: the same text 3+
+    /// times in a row becomes one. (Two identical segments are kept: people do repeat a
+    /// sentence, and dropping real speech is worse than a duplicate.)
     public static func clean(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
+        let kept = segments.filter { !isHallucination($0.text) }
         var out: [TranscriptSegment] = []
-        for seg in segments {
-            if isHallucination(seg.text) { continue }
-            if let last = out.last, last.text == seg.text, seg.text.count > 3 { continue }
-            out.append(seg)
+        var i = 0
+        while i < kept.count {
+            var j = i + 1
+            while j < kept.count, kept[j].text == kept[i].text { j += 1 }
+            let run = j - i
+            out.append(contentsOf: run >= 3 ? [kept[i]] : Array(kept[i ..< j]))
+            i = j
         }
         return out
     }

@@ -1691,6 +1691,26 @@
         }
       }
     },
+    "Play and follow along": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پخش و دنبال کردن متن"
+          }
+        }
+      }
+    },
+    "This file can't be played.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این فایل قابل پخش نیست."
+          }
+        }
+      }
+    },
     "Auto-title instructions": {
       "localizations": {
         "fa": {

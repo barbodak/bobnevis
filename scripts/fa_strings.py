@@ -122,6 +122,7 @@ FA = {
  "Automatically save subtitles next to dropped videos": "ذخیرهٔ خودکار زیرنویس کنار ویدیوها",
  "Microphone ": "میکروفون", "System audio": "صدای سیستم", "Mic + system": "میکروفون + صدای سیستم",
  "Record from": "ضبط از",
+ "Play and follow along": "پخش و دنبال کردن متن", "This file can't be played.": "این فایل قابل پخش نیست.",
  "Auto-title instructions": "دستور ساخت عنوان خودکار",
  "Apple Intelligence: on": "Apple Intelligence: فعال", "Apple Intelligence: unavailable": "Apple Intelligence: در دسترس نیست",
  "Projects get a new title every 50 words from Apple's on-device model, until you rename them yourself. These are the instructions it receives.": "هر ۵۰ کلمه، مدل روی‌دستگاه اپل یک عنوان تازه برای پروژه می‌نویسد، تا وقتی که خودتان نامش را عوض کنید. این دستوری است که مدل دریافت می‌کند.",

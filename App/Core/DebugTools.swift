@@ -49,6 +49,15 @@ enum DebugTools {
                 }
             }
         }
+        // BOBNEVIS_AUTOPLAY_AFTER=seconds → play the first playable section of the selected project.
+        if let delay = Double(env["BOBNEVIS_AUTOPLAY_AFTER"] ?? "") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if let project = app.project(with: app.selectedProjectID),
+                   let entry = project.sortedEntries.first(where: { app.playback.canPlay($0) }) {
+                    Task { await app.playback.play(entry, from: 8) }
+                }
+            }
+        }
         if env["BOBNEVIS_HUD_DEMO"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 app.dictation.debugShowHUD(phase: .listening,

@@ -11,6 +11,11 @@ struct DocumentTextView: NSViewRepresentable {
     var textColor: NSColor
     var lineSpacing: CGFloat
     var isEditable = true
+    /// Range to highlight (the part being spoken during playback).
+    var highlight: NSRange? = nil
+    var highlightColor: NSColor = .systemOrange.withAlphaComponent(0.22)
+    /// Called with the character index when the user clicks in the text.
+    var onClick: ((Int) -> Void)? = nil
     var onCommit: (String) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -37,6 +42,15 @@ struct DocumentTextView: NSViewRepresentable {
     func updateNSView(_ view: GrowingTextView, context: Context) {
         context.coordinator.parent = self
         apply(to: view, force: false)
+        view.onClick = onClick
+        // Playback highlight as a temporary attribute (doesn't touch the text or undo).
+        if let manager = view.layoutManager {
+            let full = NSRange(location: 0, length: (view.string as NSString).length)
+            manager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
+            if let highlight, NSMaxRange(highlight) <= full.length {
+                manager.addTemporaryAttribute(.backgroundColor, value: highlightColor, forCharacterRange: highlight)
+            }
+        }
     }
 
     private func apply(to view: GrowingTextView, force: Bool) {
@@ -90,6 +104,14 @@ struct DocumentTextView: NSViewRepresentable {
 
 /// NSTextView that reports its full text height as intrinsic size, so SwiftUI grows it.
 final class GrowingTextView: NSTextView {
+    var onClick: ((Int) -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        guard let onClick, selectedRange().length == 0 else { return }
+        onClick(selectedRange().location)
+    }
+
     override var intrinsicContentSize: NSSize {
         guard let container = textContainer, let manager = layoutManager else { return super.intrinsicContentSize }
         manager.ensureLayout(for: container)

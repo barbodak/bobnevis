@@ -94,10 +94,13 @@ final class HallucinationFilterTests: XCTestCase {
         XCTAssertFalse(HallucinationFilter.isHallucination("hahaha no"))
     }
 
-    func testDropsRepeatedSegments() {
+    func testKeepsGenuineRepeatButCollapsesLoops() {
         let seg = { (t: String) in TranscriptSegment(start: 0, end: 1, text: t) }
-        let out = HallucinationFilter.clean([seg("ممنونم از شما"), seg("ممنونم از شما"), seg("خداحافظ")])
-        XCTAssertEqual(out.map(\.text), ["ممنونم از شما", "خداحافظ"])
+        // Said twice on purpose: keep both.
+        XCTAssertEqual(HallucinationFilter.clean([seg("ممنونم"), seg("ممنونم"), seg("خداحافظ")]).count, 3)
+        // Decoding loop: collapse.
+        let loop = HallucinationFilter.clean([seg("ممنونم"), seg("ممنونم"), seg("ممنونم"), seg("ممنونم"), seg("خداحافظ")])
+        XCTAssertEqual(loop.map(\.text), ["ممنونم", "خداحافظ"])
     }
 }
 

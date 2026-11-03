@@ -39,6 +39,7 @@ final class AppModel {
     @ObservationIgnored lazy var dictation = DictationController(app: self)
     @ObservationIgnored lazy var telegram = TelegramController(app: self)
     @ObservationIgnored let titler = AutoTitler()
+    let playback = PlaybackController()
 
     private var loadTask: Task<Void, Never>?
 
