@@ -75,8 +75,8 @@ struct DictationHUDView: View {
     @ViewBuilder
     private func content(_ c: DictationController) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            LivelyMascot(mood: mood(c.phase), level: c.update.level)
-                .frame(width: 40, height: 40)
+            TypingNevi(mood: mood(c.phase), text: c.update.fullText)
+                .frame(width: 54, height: 54)
 
             VStack(alignment: .leading, spacing: 4) {
                 header(c)
@@ -144,6 +144,41 @@ struct DictationHUDView: View {
         case .done: return .happy
         case .failed: return .idle
         case .idle: return .sleeping
+        }
+    }
+}
+
+/// Nevi at a laptop. Whenever new words arrive in the HUD, it types: a burst of key
+/// taps roughly as long as the text that just appeared, then it rests and waits.
+struct TypingNevi: View {
+    var mood: Mascot.Mood
+    var text: String
+    @State private var typingUntil = Date.distantPast
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let now = context.date
+            let t = now.timeIntervalSinceReferenceDate
+            let base = LivelyMascot.pose(t: t, mood: mood == .happy ? .idle : .idle, level: 0, hopStart: nil)
+            let typing = now < typingUntil
+            // Alternate flippers, ~10 key presses a second.
+            let beat = t * 10
+            let press = CGFloat(abs(sin((beat - floor(beat)) * .pi)))
+            let left = typing && Int(beat) % 2 == 0 ? press : 0
+            let right = typing && Int(beat) % 2 == 1 ? press : 0
+            let bob = typing ? abs(sin(t * 10 * .pi)) * 0.6 : 0
+            Mascot(mood: mood == .listening ? .idle : mood, blink: base.blink, beakOpen: typing ? 0.15 : 0,
+                   lookDown: mood == .listening || typing ? 1 : 0.4,
+                   laptop: true, tapLeft: left, tapRight: right)
+                .scaleEffect(x: base.scaleX, y: base.scaleY, anchor: .bottom)
+                .offset(y: bob)
+        }
+        .onChange(of: text) { old, new in
+            let added = new.count - old.count
+            guard added > 0 else { return }
+            let now = Date()
+            // About 18 characters a second, never running more than 3 s behind.
+            typingUntil = min(max(typingUntil, now).addingTimeInterval(Double(added) / 18), now.addingTimeInterval(3))
         }
     }
 }

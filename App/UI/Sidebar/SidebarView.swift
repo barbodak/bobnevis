@@ -3,7 +3,7 @@ import BobnevisStorage
 import SwiftData
 import SwiftUI
 
-/// Claude-style sidebar: new-project button, search, pinned Dictations, then projects
+/// Claude-style sidebar: search, pinned Dictations and Telegram, new-project button, then projects
 /// grouped by recency. Custom-drawn (not List) so the look is fully ours.
 struct SidebarView: View {
     @Environment(AppModel.self) private var app
@@ -16,10 +16,7 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: Theme.Spacing.s) {
-                newProjectButton
-                SearchField(text: $search)
-            }
+            SearchField(text: $search)
             .padding(.horizontal, Theme.Spacing.m)
             .padding(.top, Theme.Spacing.s)
             .padding(.bottom, Theme.Spacing.m)
@@ -29,7 +26,11 @@ struct SidebarView: View {
                     // Built-in feeds pinned on top: Dictations, then the Telegram bot.
                     let pinned = filtered.filter { $0.kind == .dictations } + filtered.filter { $0.kind == .telegram }
                     ForEach(pinned) { project in row(project) }
-                    if !pinned.isEmpty { Color.clear.frame(height: Theme.Spacing.s) }
+                    // New project sits right under the pinned feeds, above your projects.
+                    newProjectButton
+                        .padding(.horizontal, Theme.Spacing.xs)
+                        .padding(.top, pinned.isEmpty ? 0 : Theme.Spacing.s)
+                        .padding(.bottom, Theme.Spacing.s)
                     ForEach(groups, id: \.title) { group in
                         SidebarSectionHeader(title: group.title)
                         ForEach(group.projects) { project in

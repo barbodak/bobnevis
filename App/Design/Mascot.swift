@@ -23,6 +23,11 @@ struct Mascot: View {
     var phoneScroll: CGFloat = 0
     /// Eyes looking down at the phone (0…1).
     var lookDown: CGFloat = 0
+    /// Sitting behind a laptop (we see the lid's back), flippers on the keyboard.
+    var laptop = false
+    /// How far each flipper is pressing a key, 0…1.
+    var tapLeft: CGFloat = 0
+    var tapRight: CGFloat = 0
 
     private enum C {
         static let body = Color(red: 0.11, green: 0.14, blue: 0.25)
@@ -53,6 +58,9 @@ struct Mascot: View {
                 foot(s).offset(x: 11 * s, y: 40 * s)
 
                 // Wings (little clay nubs).
+                if laptop {
+                    // Drawn later, in front of the belly, reaching for the keyboard.
+                } else {
                 wing(s).rotationEffect(.degrees(18 + wingFlap), anchor: .top).offset(x: -31 * s, y: 8 * s)
                 if showsPocket && (reach > 0.01 || phone > 0.01) {
                     let pose = BackPocket.wing(reach: reach, phone: phone)
@@ -62,6 +70,7 @@ struct Mascot: View {
                         .zIndex(pose.front ? 6 : 0)
                 } else {
                     wing(s).scaleEffect(x: -1).rotationEffect(.degrees(-18 - wingFlap), anchor: .top).offset(x: 31 * s, y: 8 * s)
+                }
                 }
 
                 // Phone behind the back (coming out of the back pocket).
@@ -91,6 +100,21 @@ struct Mascot: View {
 
                 // Around the front: held over the belly.
                 if showsPocket && phone >= 0.5 { phoneView(s).modifier(PhonePath(p: phone, s: s)).zIndex(5) }
+
+                if laptop {
+                    // Screen light on the face.
+                    Ellipse().fill(C.scarf.opacity(0.22)).frame(width: 50 * s, height: 30 * s)
+                        .blur(radius: 5 * s).offset(y: -12 * s).blendMode(.screen)
+                    // Flippers come forward from the shoulders and dip behind the lid on each key press.
+                    typingWing(s).rotationEffect(.degrees(-14 - 8 * Double(tapLeft)), anchor: .top)
+                        .offset(x: -27 * s, y: (3 + 10 * tapLeft - 3 * tapRight) * s)
+                    typingWing(s).scaleEffect(x: -1).rotationEffect(.degrees(14 + 8 * Double(tapRight)), anchor: .top)
+                        .offset(x: 27 * s, y: (3 + 10 * tapRight - 3 * tapLeft) * s)
+                    // A little "tick" over the keys under the flipper that just pressed.
+                    keyTick(s).opacity(Double(max(0, tapLeft - 0.5) * 2)).offset(x: -18 * s, y: 19 * s)
+                    keyTick(s).opacity(Double(max(0, tapRight - 0.5) * 2)).offset(x: 18 * s, y: 19 * s)
+                    laptopView(s).offset(y: 37 * s)
+                }
 
                 if mood == .sleeping {
                     Text("z")
@@ -143,7 +167,7 @@ struct Mascot: View {
                 Ellipse().fill(C.belly).frame(width: 9 * s, height: 10 * s)
                 Circle().fill(C.body)
                     .frame(width: 5 * s)
-                    .offset(y: mood == .listening ? -1.5 * s : (mood == .thinking ? -2 * s : (0.5 + 2.2 * lookDown) * s))
+                    .offset(y: laptop ? (0.5 + 2.2 * lookDown) * s : mood == .listening ? -1.5 * s : (mood == .thinking ? -2 * s : (0.5 + 2.2 * lookDown) * s))
                     .offset(x: mood == .thinking ? 1.5 * s : 0)
                 Circle().fill(.white).frame(width: 1.8 * s).offset(x: -1 * s, y: -1.5 * s)
             }
@@ -166,6 +190,48 @@ struct Mascot: View {
                 .frame(width: 13 * s, height: 5.5 * s)
         }
         .shadow(color: .black.opacity(0.15), radius: 0.8 * s, y: 0.8 * s)
+    }
+
+    // MARK: Laptop
+
+    /// A flipper with a light rim, so it reads against the body while typing.
+    private func typingWing(_ s: CGFloat) -> some View {
+        Capsule()
+            .fill(LinearGradient(colors: [C.bodyLight, C.body], startPoint: .top, endPoint: .bottom))
+            .overlay(Capsule().strokeBorder(C.bodyLight.opacity(0.9), lineWidth: 1.2 * s))
+            .frame(width: 12 * s, height: 30 * s)
+            .shadow(color: .black.opacity(0.25), radius: 1 * s, y: 1 * s)
+    }
+
+    /// Three short rays, like a key click.
+    private func keyTick(_ s: CGFloat) -> some View {
+        ZStack {
+            ForEach([-40.0, 0, 40], id: \.self) { angle in
+                Capsule().fill(C.scarf).frame(width: 2 * s, height: 5.5 * s)
+                    .offset(y: -5.5 * s).rotationEffect(.degrees(angle))
+            }
+        }
+    }
+
+    /// The back of an open laptop lid, with a little snowflake where a logo would be.
+    private func laptopView(_ s: CGFloat) -> some View {
+        ZStack {
+            // Base peeking out under the lid.
+            RoundedRectangle(cornerRadius: 2 * s, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.78), Color(white: 0.6)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 74 * s, height: 4.5 * s)
+                .offset(y: 13.5 * s)
+            // Lid.
+            RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.9), Color(white: 0.74)], startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.7), lineWidth: 0.6 * s))
+                .frame(width: 66 * s, height: 28 * s)
+                .shadow(color: .black.opacity(0.25), radius: 2 * s, y: 1.5 * s)
+            Image(systemName: "snowflake")
+                .font(.system(size: 8 * s, weight: .bold))
+                .foregroundStyle(C.scarfShade)
+        }
     }
 
     // MARK: Pocket and phone

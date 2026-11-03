@@ -107,10 +107,14 @@ enum DebugTools {
             }
         }
         if env["BOBNEVIS_HUD_DEMO"] == "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                app.dictation.debugShowHUD(phase: .listening,
-                                           confirmed: "سلام، امروز می‌خواهم دربارهٔ برنامهٔ",
-                                           tentative: "هفتهٔ بعد صحبت کنم")
+            // Words arrive a few at a time, like real dictation.
+            let words = "سلام، امروز می‌خواهم دربارهٔ برنامهٔ هفتهٔ بعد صحبت کنم".split(separator: " ")
+            for i in 0 ... words.count {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(i) * 1.2) {
+                    app.dictation.debugShowHUD(phase: .listening,
+                                               confirmed: words.prefix(max(0, i - 1)).joined(separator: " "),
+                                               tentative: i > 0 ? String(words[i - 1]) : "")
+                }
             }
         }
         // BOBNEVIS_SNAPSHOT_TIMES="3.1,3.2" with BOBNEVIS_SNAPSHOT=/dir/prefix → prefix-<time>.png each.
@@ -119,12 +123,12 @@ enum DebugTools {
             for t in list {
                 DispatchQueue.main.asyncAfter(deadline: .now() + t) { snapshot(to: URL(fileURLWithPath: "\(path)-\(t).png")) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (list.max() ?? 0) + 0.5) { NSApp.terminate(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (list.max() ?? 0) + 0.5) { AppDelegate.allowQuit = true; NSApp.terminate(nil) }
         } else if let path = env["BOBNEVIS_SNAPSHOT"] {
             let delay = Double(env["BOBNEVIS_SNAPSHOT_DELAY"] ?? "") ?? 2.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 snapshot(to: URL(fileURLWithPath: path))
-                if env["BOBNEVIS_KEEP_OPEN"] != "1" { NSApp.terminate(nil) }
+                if env["BOBNEVIS_KEEP_OPEN"] != "1" { AppDelegate.allowQuit = true; NSApp.terminate(nil) }
             }
         }
     }
