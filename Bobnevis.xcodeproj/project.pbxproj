@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0334024622A060F2B2589C4B /* AIToolsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */; };
 		08049A3CA611FE6E95674380 /* IBMPlexSansArabic-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */; };
 		116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058357E1CB2775212D6A6AE0 /* RootView.swift */; };
 		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
@@ -115,6 +116,7 @@
 		3639933C47013359D6B2A1B7 /* MenuBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBar.swift; sourceTree = "<group>"; };
 		37168D3F5100DE5C54A9E318 /* BobnevisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobnevisApp.swift; sourceTree = "<group>"; };
 		3AC2C507D2C2D2E49B753B21 /* bobnevis */ = {isa = PBXFileReference; includeInIndex = 0; path = bobnevis; sourceTree = BUILT_PRODUCTS_DIR; };
+		3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIToolsSettings.swift; sourceTree = "<group>"; };
 		4B3115143030A2440BBB233C /* Estedad-Thin.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-Thin.otf"; sourceTree = "<group>"; };
 		4BC050065E7E8878644380DA /* Shabnam-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Shabnam-Light.ttf"; sourceTree = "<group>"; };
 		4CD90158B19F17904166FC04 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -329,6 +331,7 @@
 		835AC4D58ED8AB2098520C71 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				3C935F472210D6959A3D5BC1 /* AIToolsSettings.swift */,
 				4CD90158B19F17904166FC04 /* SettingsView.swift */,
 			);
 			path = Settings;
@@ -572,6 +575,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0334024622A060F2B2589C4B /* AIToolsSettings.swift in Sources */,
 				12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */,
 				95AC887C30C5DF4AD8C1F26E /* BobnevisApp.swift in Sources */,
 				E416DD6DE07781B00652A48B /* Components.swift in Sources */,

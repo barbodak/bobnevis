@@ -15,6 +15,8 @@ struct SettingsView: View {
                 .tabItem { Label("Dictation", systemImage: "keyboard") }
             IntegrationSettings()
                 .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
+            AIToolsSettings()
+                .tabItem { Label("AI tools", systemImage: "sparkles") }
             AboutSettings()
                 .tabItem { Label("About", systemImage: "info.circle") }
         }

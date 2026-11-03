@@ -1691,6 +1691,96 @@
         }
       }
     },
+    "AI tools": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابزار هوش مصنوعی"
+          }
+        }
+      }
+    },
+    "Local speech-to-text for AI assistants": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبدیل گفتار به متن محلی برای دستیارهای هوش مصنوعی"
+          }
+        }
+      }
+    },
+    "Let Claude, Cursor or any MCP-compatible assistant transcribe audio and video files on this Mac. The assistant only sends a file path and receives text, so it uses far fewer tokens and your audio never leaves the computer.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به Claude، Cursor یا هر دستیار سازگار با MCP اجازه بدهید فایل‌های صوتی و ویدیویی را روی همین مک به متن تبدیل کند. دستیار فقط مسیر فایل را می‌فرستد و متن را می‌گیرد؛ پس توکن خیلی کمتری مصرف می‌شود و صدایتان از کامپیوتر خارج نمی‌شود."
+          }
+        }
+      }
+    },
+    "Terminal": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ترمینال"
+          }
+        }
+      }
+    },
+    "Install “bobnevis” command": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نصب فرمان «bobnevis»"
+          }
+        }
+      }
+    },
+    "Installed to ~/.local/bin/bobnevis": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در ‎~/.local/bin/bobnevis نصب شد"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کپی شد"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کپی"
+          }
+        }
+      }
+    },
+    "Tools: transcribe(path, language, format: text | srt | vtt | segments) and list_models. They use the model selected in Bobnevis.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابزارها: transcribe(path, language, format) و list_models. از مدلی استفاده می‌کنند که در باب‌نویس انتخاب کرده‌اید."
+          }
+        }
+      }
+    },
     "To record system audio, allow Bobnevis in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.": {
       "localizations": {
         "fa": {
