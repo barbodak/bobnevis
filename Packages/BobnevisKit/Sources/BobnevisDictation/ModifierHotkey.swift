@@ -23,6 +23,7 @@ public final class ModifierHotkey {
             case .rightCommand: return "Right ⌘ Command"
             }
         }
+        public var publicKeyCode: Int64 { keyCode }
         var keyCode: Int64 {
             switch self {
             case .rightOption: return 61

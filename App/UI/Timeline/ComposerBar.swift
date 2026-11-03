@@ -11,39 +11,30 @@ struct ComposerBar: View {
     @AppStorage(Prefs.Key.recordingSource) private var source = AudioSourceKind.microphone.rawValue
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: Prefs.isFarsiUI ? .trailing : .leading, spacing: 6) {
             if let error = app.recorder.errorMessage {
                 Text(error)
                     .font(Theme.Fonts.ui(11))
                     .foregroundStyle(Theme.recording)
+            } else if app.queue.isBusy {
+                Text("Transcribing \(app.queue.live.count) file(s)…")
+                    .font(Theme.Fonts.ui(11))
+                    .foregroundStyle(Theme.accent)
             }
-            HStack(spacing: Theme.Spacing.m) {
-                IconButton(systemName: "plus", help: String(localized: "Add voice files"), tint: Theme.ink, size: 32, action: onAddFiles)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(isRecording ? String(localized: "Recording. Audio isn't saved.") : String(localized: "Drop voice files or tap the mic"))
-                        .font(Theme.Fonts.ui(13))
-                        .foregroundStyle(isRecording ? Theme.ink : Theme.inkTertiary)
-                        .lineLimit(1)
-                    if app.queue.isBusy {
-                        Text("Transcribing \(app.queue.live.count) file(s)…")
-                            .font(Theme.Fonts.ui(11))
-                            .foregroundStyle(Theme.accent)
-                    }
-                }
-                .farsiAligned()
-
-                Spacer()
-
+            // A compact pill of buttons (not a text field): add · language · source · record.
+            HStack(spacing: Theme.Spacing.s) {
+                IconButton(systemName: "plus", help: String(localized: "Add voice files"), tint: Theme.ink, size: 30, action: onAddFiles)
                 languageMenu
                 sourceMenu
                 recordButton
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
+            .padding(.leading, 10)
+            .padding(.trailing, 5)
+            .padding(.vertical, 5)
             .clayCard(radius: 26, fill: Theme.cardRaised)
+            .fixedSize()
         }
+        .help(String(localized: "Drop voice files or tap the mic"))
     }
 
     private var isRecording: Bool { app.recorder.isRecording(in: project) }

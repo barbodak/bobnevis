@@ -64,7 +64,7 @@ struct DocumentSection: View {
                 }
             }
             actions
-                .opacity(hovering || copied ? 1 : 0)
+                .opacity(hovering || copied ? 1 : 0.55)
                 .animation(.easeOut(duration: 0.15), value: hovering)
         }
         .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
@@ -149,7 +149,7 @@ struct DocumentSection: View {
             Text(entry.errorMessage ?? String(localized: "No speech found."))
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
-        } else if entry.project?.showSpeakers == true, app.speakers.detecting.contains(entry.id) {
+        } else if entry.project?.showSpeakers == true, !entry.hasSpeakers, app.speakers.detecting.contains(entry.id) {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Detecting speakers…", systemImage: "person.2.wave.2")
                     .font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
@@ -158,7 +158,7 @@ struct DocumentSection: View {
         } else if entry.project?.showSpeakers == true, entry.hasSpeakers {
             SpeakerParagraphs(entry: entry)
         } else {
-            EditableTranscript(text: $draft, highlight: playbackHighlight, onClick: playbackClick) { newText in
+            EditableTranscript(text: $draft, highlight: playbackProgress?.range, spoken: playbackProgress?.spoken, onClick: playbackClick) { newText in
                 entry.userEdited(to: newText)
                 if let project = entry.project { app.touch(project) } else { try? app.context.save() }
             }
@@ -171,9 +171,9 @@ struct DocumentSection: View {
         SegmentTextMap.items(text: draft, segments: entry.segments)
     }
 
-    private var playbackHighlight: NSRange? {
+    private var playbackProgress: (range: NSRange, spoken: NSRange)? {
         guard app.playback.isActive(entry) else { return nil }
-        return SegmentTextMap.range(at: app.playback.currentTime, in: segmentMap)
+        return SegmentTextMap.progress(at: app.playback.currentTime, in: segmentMap)
     }
 
     /// While this section is playing, clicking in the text jumps the audio there.
@@ -231,6 +231,7 @@ struct DocumentSection: View {
 struct EditableTranscript: View {
     @Binding var text: String
     var highlight: NSRange? = nil
+    var spoken: NSRange? = nil
     var onClick: ((Int) -> Void)? = nil
     var onCommit: (String) -> Void
     @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
@@ -240,7 +241,8 @@ struct EditableTranscript: View {
     var body: some View {
         DocumentTextView(text: $text, font: Theme.transcriptNSFont(typeface: typeface, weight: weight, size: size),
                          textColor: NSColor(Theme.ink), lineSpacing: size * 0.45,
-                         highlight: highlight, highlightColor: NSColor(Theme.accent).withAlphaComponent(0.22),
+                         highlight: highlight, highlightColor: NSColor(Theme.accent).withAlphaComponent(0.16),
+                         spoken: spoken, spokenColor: NSColor(Theme.accent).withAlphaComponent(0.40),
                          onClick: onClick, onCommit: onCommit)
     }
 }

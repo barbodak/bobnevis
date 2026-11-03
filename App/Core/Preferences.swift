@@ -74,7 +74,7 @@ enum Prefs {
             Key.showInMenuBar: true,
             Key.saveDictations: true,
             Key.playSounds: true,
-            Key.modifierTrigger: "rightOption",
+            Key.modifierTrigger: "none",
             Key.transcriptTypeface: "vazirmatn",
             Key.transcriptWeight: "light",
             Key.transcriptSize: 17.0,

@@ -14,6 +14,11 @@ struct DocumentTextView: NSViewRepresentable {
     /// Range to highlight (the part being spoken during playback).
     var highlight: NSRange? = nil
     var highlightColor: NSColor = .systemOrange.withAlphaComponent(0.22)
+    /// The already-spoken part of the highlight, drawn stronger (a linear progress fill).
+    var spoken: NSRange? = nil
+    var spokenColor: NSColor = .systemOrange.withAlphaComponent(0.4)
+    /// Title mode: Return ends editing instead of adding a line.
+    var singleLine = false
     /// Called with the character index when the user clicks in the text.
     var onClick: ((Int) -> Void)? = nil
     var onCommit: (String) -> Void = { _ in }
@@ -49,6 +54,9 @@ struct DocumentTextView: NSViewRepresentable {
             manager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
             if let highlight, NSMaxRange(highlight) <= full.length {
                 manager.addTemporaryAttribute(.backgroundColor, value: highlightColor, forCharacterRange: highlight)
+            }
+            if let spoken, spoken.length > 0, NSMaxRange(spoken) <= full.length {
+                manager.addTemporaryAttribute(.backgroundColor, value: spokenColor, forCharacterRange: spoken)
             }
         }
     }
@@ -93,6 +101,12 @@ struct DocumentTextView: NSViewRepresentable {
             let work = DispatchWorkItem { [weak self] in self?.parent.onCommit(text) }
             commitWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard parent.singleLine, selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            textView.window?.makeFirstResponder(nil)
+            return true
         }
 
         func textDidEndEditing(_ notification: Notification) {

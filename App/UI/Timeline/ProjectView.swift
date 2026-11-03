@@ -59,8 +59,9 @@ struct ProjectView: View {
                 }
             }
 
+            // A compact pill in the bottom-left corner (trailing = left in the RTL Farsi layout).
             ComposerBar(project: project, onAddFiles: { showImporter = true })
-                .frame(maxWidth: Theme.contentWidth)
+                .frame(maxWidth: .infinity, alignment: Prefs.isFarsiUI ? .trailing : .leading)
                 .padding(.horizontal, Theme.Spacing.xl)
                 .padding(.bottom, Theme.Spacing.l)
                 .padding(.top, Theme.Spacing.s)
@@ -78,19 +79,6 @@ struct ProjectView: View {
         }
         .navigationTitle(project.title)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Toggle(isOn: Binding(
-                    get: { project.showSpeakers },
-                    set: { on in
-                        project.showSpeakers = on
-                        try? app.context.save()
-                        if on { app.speakers.detectMissing(in: project) }
-                    })) {
-                    Label("Speakers", systemImage: "person.2.wave.2")
-                }
-                .toggleStyle(.button)
-                .help(String(localized: "Show who is speaking"))
-            }
             ToolbarItem(placement: .primaryAction) { ExportMenu(project: project) }
         }
     }
@@ -129,28 +117,36 @@ struct SectionDivider: View {
 struct ProjectHeader: View {
     @Environment(AppModel.self) private var app
     @Bindable var project: Project
+    @State private var draft = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            TextField("Project name", text: Binding(
-                get: { project.title },
-                set: { project.title = $0; project.titleIsAuto = false }), axis: .vertical)
-                .lineLimit(1 ... 3)
-                .textFieldStyle(.plain)
-                .font(Theme.Fonts.display(28))
-                .foregroundStyle(Theme.ink)
-                .multilineTextAlignment(.leading)
-            Text(subtitle)
-                .font(Theme.Fonts.ui(12))
-                .foregroundStyle(Theme.inkTertiary)
-        }
-        .farsiAligned(project.title)
-        .disabled(project.kind != .regular)
-        .contextMenu {
-            if AutoTitler.isAvailable, project.kind == .regular {
-                Button("Generate new title") { app.titler.regenerate(project) }
+        HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            VStack(alignment: .leading, spacing: 6) {
+                DocumentTextView(text: $draft, font: Theme.Fonts.displayNS(28), textColor: NSColor(Theme.ink),
+                                 lineSpacing: 2, isEditable: project.kind == .regular, singleLine: true) { new in
+                    let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty, trimmed != project.title else { return }
+                    project.title = trimmed
+                    project.titleIsAuto = false
+                    try? app.context.save()
+                }
+                Text(subtitle)
+                    .font(Theme.Fonts.ui(12))
+                    .foregroundStyle(Theme.inkTertiary)
+                    .farsiAligned(project.title)
+            }
+            .contextMenu {
+                if AutoTitler.isAvailable, project.kind == .regular {
+                    Button("Generate new title") { app.titler.regenerate(project) }
+                }
+            }
+            if project.kind == .regular {
+                SpeakersPill(project: project)
+                    .padding(.top, 6)
             }
         }
+        .onAppear { draft = project.title }
+        .onChange(of: project.title) { _, new in if new != draft { draft = new } }
     }
 
     private var subtitle: String {
@@ -201,5 +197,53 @@ struct DropHighlight: View {
                 .padding(10)
         )
         .allowsHitTesting(false)
+    }
+}
+
+/// Speakers toggle at the top of the document. Shows how many speakers were found in
+/// the background even while it's off.
+struct SpeakersPill: View {
+    @Environment(AppModel.self) private var app
+    @Bindable var project: Project
+
+    var body: some View {
+        let entries = project.sortedEntries
+        let hasAudio = entries.contains { app.speakers.canDetect($0) }
+        let busy = entries.contains { app.speakers.detecting.contains($0.id) }
+        let count = project.detectedSpeakerCount
+        if hasAudio || count > 0 {
+            Button {
+                withAnimation(Motion.jelly) { project.showSpeakers.toggle() }
+                try? app.context.save()
+                if project.showSpeakers { app.speakers.detectMissing(in: project) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.2.wave.2.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Speakers")
+                        .font(Theme.Fonts.ui(12, weight: .medium))
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                    } else if count > 0 {
+                        Text(Prefs.isFarsiUI ? String(count).persianDigits : String(count))
+                            .font(Theme.Fonts.ui(11, weight: .semibold))
+                            .monospacedDigit()
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(project.showSpeakers ? Color.white.opacity(0.28) : Theme.selection))
+                            .contentTransition(.numericText())
+                    }
+                }
+                .foregroundStyle(project.showSpeakers ? Color.white : Theme.inkSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(project.showSpeakers ? Theme.accent : Theme.cardRaised))
+                .overlay(Capsule().strokeBorder(Theme.line, lineWidth: project.showSpeakers ? 0 : 0.5))
+                .fixedSize()
+            }
+            .buttonStyle(JellyPressStyle())
+            .help(String(localized: "Show who is speaking"))
+            .animation(Motion.jelly, value: count)
+        }
     }
 }

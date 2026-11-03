@@ -70,6 +70,13 @@ enum Theme {
             Prefs.isFarsiUI ? .custom(vazir(for: weight), size: size) : .system(size: size, weight: weight, design: .rounded)
         }
 
+        /// AppKit version of `display`, for the editable title.
+        static func displayNS(_ size: CGFloat) -> NSFont {
+            if Prefs.isFarsiUI, let f = NSFont(name: "Vazirmatn-Bold", size: size) { return f }
+            let base = NSFont.systemFont(ofSize: size, weight: .semibold)
+            return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+        }
+
         static func vazir(for weight: Font.Weight) -> String {
             switch weight {
             case .ultraLight, .thin: return "Vazirmatn-Thin"

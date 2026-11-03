@@ -61,7 +61,7 @@ final class PlaybackController {
         let player = AVPlayer(url: playable)
         self.player = player
         entryID = entry.id
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] t in
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.currentTime = t.seconds }
         }
         endObserver = NotificationCenter.default.addObserver(
@@ -111,7 +111,7 @@ final class PlaybackController {
 /// Maps transcript segments to character ranges in the section text (so the spoken
 /// part can be highlighted and a click can be turned into a time).
 enum SegmentTextMap {
-    struct Item { let range: NSRange; let start: TimeInterval; let end: TimeInterval }
+    struct Item { let range: NSRange; let start: TimeInterval; let end: TimeInterval; var words: [TranscriptWord] = [] }
 
     static func items(text: String, segments: [TranscriptSegment]) -> [Item] {
         let ns = text as NSString
@@ -122,7 +122,7 @@ enum SegmentTextMap {
             guard !needle.isEmpty, cursor < ns.length else { continue }
             let found = ns.range(of: needle, options: [], range: NSRange(location: cursor, length: ns.length - cursor))
             if found.location != NSNotFound {
-                items.append(Item(range: found, start: seg.start, end: seg.end))
+                items.append(Item(range: found, start: seg.start, end: seg.end, words: seg.words ?? []))
                 cursor = found.location + found.length
             }
         }
@@ -132,6 +132,31 @@ enum SegmentTextMap {
     static func range(at time: TimeInterval, in items: [Item]) -> NSRange? {
         items.first { time >= $0.start && time < $0.end }?.range
             ?? items.last { time >= $0.start }?.range
+    }
+
+    /// The segment being spoken and the part of it already spoken (a linear fill that
+    /// follows the audio; word timestamps make it follow the actual words).
+    static func progress(at time: TimeInterval, in items: [Item]) -> (range: NSRange, spoken: NSRange)? {
+        guard let item = items.first(where: { time >= $0.start && time < $0.end })
+            ?? items.last(where: { time >= $0.start }) else { return nil }
+        let length = item.range.length
+        var fraction = item.end > item.start ? (time - item.start) / (item.end - item.start) : 1
+        let words = item.words.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        if !words.isEmpty {
+            // Character share of each word; interpolate inside the word being spoken.
+            let total = Double(words.reduce(0) { $0 + $1.text.count })
+            var done = 0.0
+            for w in words {
+                let share = Double(w.text.count) / max(total, 1)
+                if time >= w.end { done += share; continue }
+                if time > w.start, w.end > w.start { done += share * (time - w.start) / (w.end - w.start) }
+                break
+            }
+            fraction = done
+        }
+        fraction = min(max(fraction, 0), 1)
+        let spoken = NSRange(location: item.range.location, length: Int((Double(length) * fraction).rounded()))
+        return (item.range, spoken)
     }
 
     static func time(atCharacter location: Int, in items: [Item]) -> TimeInterval? {

@@ -45,6 +45,11 @@ public final class Project {
         sortedEntries.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
+    /// Most distinct speakers found in any one section (sections aren't linked yet).
+    public var detectedSpeakerCount: Int {
+        sortedEntries.map { Set(($0.speakerTurns ?? []).map(\.speaker)).count }.max() ?? 0
+    }
+
     public var wordCount: Int {
         sortedEntries.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
     }

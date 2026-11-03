@@ -30,6 +30,11 @@ enum DebugTools {
             if env["BOBNEVIS_SPEAKERS"] == "1" { project.showSpeakers = true }
             app.queue.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, to: project)
         }
+        // BOBNEVIS_SELECT=title → open that project.
+        if let title = env["BOBNEVIS_SELECT"],
+           let project = ((try? app.context.fetch(FetchDescriptor<Project>())) ?? []).first(where: { $0.title == title }) {
+            app.selectedProjectID = project.id
+        }
         if env["BOBNEVIS_OPEN_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 NSApp.activate(ignoringOtherApps: true)

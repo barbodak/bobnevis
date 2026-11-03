@@ -124,7 +124,7 @@ final class LiveRecorder {
             entry.project = project
             app.context.insert(entry)
             app.touch(project)
-            if project.showSpeakers { app.speakers.enqueue(entry) }
+            app.speakers.enqueue(entry)
         }
         state = .idle
     }

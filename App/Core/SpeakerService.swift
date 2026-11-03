@@ -1,6 +1,7 @@
 import BobnevisCore
 import BobnevisStorage
 import Foundation
+import SwiftData
 import Observation
 
 /// Runs speaker detection for project sections that have audio (kept recordings or the
@@ -28,6 +29,23 @@ final class SpeakerService {
         }
     }
 
+    /// Background pass over the whole library: every section with audio that was never
+    /// checked gets detected, one at a time, only while nothing else is running.
+    func autoDetect() {
+        guard let app else { return }
+        let entries = (try? app.context.fetch(FetchDescriptor<Entry>())) ?? []
+        for entry in entries where entry.speakersData == nil && entry.status == .done && canDetect(entry) {
+            enqueue(entry)
+        }
+    }
+
+    /// True while transcription, a live recording or dictation is running: speaker
+    /// detection waits so only one heavy job uses memory at a time.
+    private var appIsBusy: Bool {
+        guard let app else { return false }
+        return app.queue.isBusy || app.recorder.isBusy || app.dictation.isActive
+    }
+
     func enqueue(_ entry: Entry) {
         guard !detecting.contains(entry.id), canDetect(entry) else { return }
         detecting.insert(entry.id)
@@ -35,16 +53,24 @@ final class SpeakerService {
         guard worker == nil else { return }
         worker = Task { [weak self] in
             while let self, !self.queue.isEmpty {
+                while self.appIsBusy { try? await Task.sleep(for: .seconds(2)) }
                 let id = self.queue.removeFirst()
                 await self.run(id)
                 self.detecting.remove(id)
             }
+            // Free the models' memory once the line is empty.
+            await self?.detector.unload()
             self?.worker = nil
         }
     }
 
     private func run(_ id: UUID) async {
-        guard let app, let entry = app.entry(with: id), let url = audioURL(for: entry) else { return }
+        guard let app, let entry = app.entry(with: id) else { return }
+        guard let url = audioURL(for: entry), FileManager.default.fileExists(atPath: url.path) else {
+            entry.speakerTurns = [] // no audio any more: mark as checked
+            try? app.context.save()
+            return
+        }
         do {
             let samples = try await AudioDecoder.decode(url: url)
             let turns = try await detector.detect(samples: samples)
@@ -53,6 +79,10 @@ final class SpeakerService {
             try? app.context.save()
         } catch {
             lastError = error.localizedDescription
+            if !(error is CancellationError), (error as? URLError) == nil {
+                entry.speakerTurns = [] // don't retry forever on audio that can't be read
+                try? app.context.save()
+            }
         }
     }
 

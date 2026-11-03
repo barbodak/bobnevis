@@ -8,7 +8,8 @@ import Observation
 
 extension KeyboardShortcuts.Name {
     /// Global dictation: tap to start/stop, or hold to talk.
-    static let toggleDictation = Self("toggleDictation", default: .init(.space, modifiers: [.option]))
+    static let toggleDictation = Self("toggleDictation", default: Self.defaultToggle)
+    static let defaultToggle = KeyboardShortcuts.Shortcut(.f5, modifiers: [.option])
     /// Esc while dictating cancels (only registered during a session).
     static let cancelDictation = Self("cancelDictation", default: .init(.escape))
     /// Pastes the last dictation again (safety net when typing went to the wrong place).
@@ -66,7 +67,21 @@ final class DictationController {
         }
         KeyboardShortcuts.disable(.cancelDictation)
         KeyboardShortcuts.onKeyDown(for: .pasteLastDictation) { [weak self] in self?.pasteLast() }
+        Self.migrateDefaultShortcut()
         configureModifierTrigger()
+    }
+
+    /// One time: move people still on the old defaults (⌥Space + right ⌥) to ⌥F5.
+    private static func migrateDefaultShortcut() {
+        let key = "migratedToOptionF5"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        if KeyboardShortcuts.getShortcut(for: .toggleDictation) == .init(.space, modifiers: [.option]) {
+            KeyboardShortcuts.setShortcut(KeyboardShortcuts.Name.defaultToggle, for: .toggleDictation)
+        }
+        if UserDefaults.standard.string(forKey: Prefs.Key.modifierTrigger) == "rightOption" {
+            UserDefaults.standard.set("none", forKey: Prefs.Key.modifierTrigger)
+        }
     }
 
     /// (Re)creates the single-modifier trigger from preferences. Needs Accessibility;
@@ -91,6 +106,18 @@ final class DictationController {
             self.cancel()
         }
         if hotkey.start() { modifierHotkey = hotkey }
+    }
+
+    /// While a new shortcut is being recorded, the current ones must not fire.
+    func suspendHotkeys() {
+        KeyboardShortcuts.disable(.toggleDictation, .pasteLastDictation)
+        modifierHotkey?.stop()
+        modifierHotkey = nil
+    }
+
+    func resumeHotkeys() {
+        KeyboardShortcuts.enable(.toggleDictation, .pasteLastDictation)
+        configureModifierTrigger()
     }
 
     // MARK: - Hotkey

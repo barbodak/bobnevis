@@ -120,7 +120,7 @@ final class TranscriptionQueue {
         live[entryID] = nil
         if let project = entry.project {
             app.touch(project)
-            if project.showSpeakers, entry.status == .done { app.speakers.enqueue(entry) }
+            if entry.status == .done { app.speakers.enqueue(entry) }
         }
         try? app.context.save()
     }

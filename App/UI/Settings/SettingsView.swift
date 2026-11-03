@@ -141,19 +141,17 @@ private struct DictationSettings: View {
     @AppStorage(Prefs.Key.silenceTimeout) private var silenceTimeout = 0.0
     @AppStorage(Prefs.Key.saveDictations) private var saveDictations = true
     @AppStorage(Prefs.Key.playSounds) private var playSounds = true
-    @AppStorage(Prefs.Key.modifierTrigger) private var modifierTrigger = "rightOption"
+    @AppStorage(Prefs.Key.modifierTrigger) private var modifierTrigger = "none"
     @Environment(AppModel.self) private var app
     @State private var axGranted = LiveTyper.isTrusted
 
     var body: some View {
         Form {
             Section {
-                KeyboardShortcuts.Recorder("Dictation shortcut:", name: .toggleDictation)
-                Picker("Also trigger with a single key:", selection: $modifierTrigger) {
-                    Text("Off").tag("none")
-                    ForEach(ModifierHotkey.Key.allCases) { Text(LocalizedStringKey($0.displayName)).tag($0.rawValue) }
-                }
-                .onChange(of: modifierTrigger) { _, _ in app.dictation.configureModifierTrigger() }
+                ShortcutRow(title: "Dictation shortcut:", name: .toggleDictation,
+                            defaultShortcut: KeyboardShortcuts.Name.defaultToggle, allowsSingleModifier: true)
+                Text("On MacBook keyboards the F keys control brightness, sound and so on: hold fn with them, or turn on “Use F1, F2, etc. keys as standard function keys” in System Settings → Keyboard.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if modifierTrigger == ModifierHotkey.Key.fn.rawValue {
                     Text("Tip: set System Settings → Keyboard → “Press 🌐 key to” → Do Nothing.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -176,7 +174,8 @@ private struct DictationSettings: View {
                 Toggle("Play start and stop sounds", isOn: $playSounds)
             }
             Section("Safety net") {
-                KeyboardShortcuts.Recorder("Paste last dictation:", name: .pasteLastDictation)
+                ShortcutRow(title: "Paste last dictation:", name: .pasteLastDictation,
+                            defaultShortcut: .init(.v, modifiers: [.control, .command]))
                 Text("Press Esc while dictating to cancel.")
                     .font(.caption).foregroundStyle(.secondary)
             }

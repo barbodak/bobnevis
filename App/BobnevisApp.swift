@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.loadSelectedModel()
         app.telegram.startIfEnabled()
         AudioLibrary.collectGarbage(context: app.context)
+        app.speakers.autoDetect()
         #if DEBUG
         DebugTools.applyLaunchOptions(app: app)
         #endif
