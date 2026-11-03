@@ -54,11 +54,21 @@ struct MainView: View {
                 let toggled = heroSeenOpen.map { $0 != telegramOpen } ?? false
                 heroSeenOpen = telegramOpen
                 heroFlight.retarget(to: target, fly: toggled)
+                if toggled {
+                    app.botHeroFlying = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + HeroFlight.duration) {
+                        if !heroFlight.isFlying(at: Date()) { app.botHeroFlying = false }
+                    }
+                }
             }
             .overlay {
+                // Only drawn during the flight; otherwise the row/header show their own badge.
                 TimelineView(.animation(paused: !heroFlight.isFlying(at: Date()))) { context in
-                    BotHeroOverlay(rect: heroFlight.rect(at: context.date), open: telegramOpen)
+                    if heroFlight.isFlying(at: context.date) {
+                        BotHeroOverlay(rect: heroFlight.rect(at: context.date), open: telegramOpen)
+                    }
                 }
+                .environment(\.layoutDirection, .leftToRight) // frames are measured left-to-right
             }
             .animation(.spring(response: 0.5, dampingFraction: 0.72), value: telegramOpen)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)

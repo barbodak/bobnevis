@@ -102,6 +102,8 @@ struct Mascot: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .aspectRatio(1, contentMode: .fit)
+        // A drawing, not a layout: never mirror it for right-to-left languages.
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     // MARK: Parts
@@ -168,37 +170,51 @@ struct Mascot: View {
 
     // MARK: Pocket and phone
 
+    /// The phone as we see it: an iPhone-style back (Nevi is looking at the screen) with
+    /// the square camera bump, and the Telegram logo where the Apple logo would be.
     private func phoneView(_ s: CGFloat) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3 * s, style: .continuous)
-                .fill(C.phoneBody)
-                .frame(width: 14 * s, height: 24 * s)
-            // Screen: the Telegram logo and a little chat list that scrolls.
-            ZStack(alignment: .top) {
-                RoundedRectangle(cornerRadius: 2 * s, style: .continuous).fill(Color.white)
-                VStack(spacing: 1.6 * s) {
-                    ForEach(0 ..< 7, id: \.self) { i in
-                        HStack(spacing: 1 * s) {
-                            Circle().fill([C.tgBlue, C.orange, C.scarfShade][i % 3]).frame(width: 2.4 * s)
-                            Capsule().fill(Color.black.opacity(0.18)).frame(width: (5 + CGFloat(i % 3)) * s, height: 1.1 * s)
-                        }
-                    }
-                }
-                .offset(y: (4.5 - (phoneScroll.truncatingRemainder(dividingBy: 1)) * 4.2) * s)
-                // Telegram header with its logo.
-                ZStack {
-                    Rectangle().fill(C.tgBlue).frame(height: 5 * s)
-                    ZStack {
-                        Circle().fill(Color.white).frame(width: 3.6 * s)
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 2.1 * s, weight: .black))
-                            .foregroundStyle(C.tgBlue)
-                            .offset(x: -0.15 * s)
-                    }
-                }
+        let lens = Color(red: 0.07, green: 0.08, blue: 0.11)
+        func lensView() -> some View {
+            Circle().fill(lens)
+                .frame(width: 2.3 * s)
+                .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.35 * s))
+                .overlay(Circle().fill(Color.white.opacity(0.35)).frame(width: 0.55 * s).offset(x: -0.4 * s, y: -0.4 * s))
+        }
+        return ZStack {
+            // Screen light leaking around the phone, toward Nevi.
+            RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
+                .fill(C.scarf.opacity(0.35 * Double(phone)))
+                .frame(width: 16 * s, height: 29 * s)
+                .blur(radius: 3 * s)
+            // Body: frosted back glass inside a thin metal band.
+            RoundedRectangle(cornerRadius: 2.8 * s, style: .continuous)
+                .fill(Color(red: 0.55, green: 0.57, blue: 0.62))
+                .frame(width: 12.6 * s, height: 25.4 * s)
+            RoundedRectangle(cornerRadius: 2.4 * s, style: .continuous)
+                .fill(LinearGradient(colors: [Color(red: 0.27, green: 0.30, blue: 0.38), Color(red: 0.17, green: 0.19, blue: 0.25)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 11.8 * s, height: 24.6 * s)
+            // Camera bump: three lenses in a triangle and a flash.
+            ZStack {
+                RoundedRectangle(cornerRadius: 1.5 * s, style: .continuous)
+                    .fill(Color(red: 0.32, green: 0.35, blue: 0.43))
+                    .overlay(RoundedRectangle(cornerRadius: 1.5 * s, style: .continuous).stroke(Color.black.opacity(0.25), lineWidth: 0.3 * s))
+                    .frame(width: 6.2 * s, height: 6.2 * s)
+                lensView().offset(x: -1.35 * s, y: -1.35 * s)
+                lensView().offset(x: -1.35 * s, y: 1.35 * s)
+                lensView().offset(x: 1.35 * s, y: 0)
+                Circle().fill(Color(red: 1, green: 0.95, blue: 0.82)).frame(width: 0.9 * s).offset(x: 1.5 * s, y: -1.9 * s)
             }
-            .frame(width: 12 * s, height: 21 * s)
-            .clipShape(RoundedRectangle(cornerRadius: 2 * s, style: .continuous))
+            .offset(x: -2.2 * s, y: -8.2 * s)
+            // Telegram logo, centered like the Apple logo.
+            ZStack {
+                Circle().fill(C.tgBlue).frame(width: 4.6 * s)
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 2.5 * s, weight: .black))
+                    .foregroundStyle(.white)
+                    .offset(x: -0.15 * s, y: 0.1 * s)
+            }
+            .offset(y: 0.5 * s)
         }
         .shadow(color: .black.opacity(0.2), radius: 1 * s, y: 1 * s)
     }

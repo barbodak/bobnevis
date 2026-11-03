@@ -118,7 +118,7 @@ struct TelegramChatSidebar: View {
                     // The visible badge is drawn by the sliding overlay (BotHeroOverlay).
                     BotHeroContent(expanded: true, title: app.telegram.botUsername.map { "@\($0)" } ?? project.title,
                                    subtitle: statusText, dot: statusColor)
-                        .opacity(0)
+                        .opacity(app.botHeroFlying ? 0 : 1)
                         .background(GeometryReader { g in Color.clear.preference(key: BotHeroKey.self, value: ["header": g.frame(in: .named(BotHeroKey.space))]) })
                     Spacer(minLength: 0)
                 }
@@ -468,7 +468,7 @@ struct TelegramBotRow: View {
                 // The visible badge is drawn by the sliding overlay (BotHeroOverlay).
                 BotHeroContent(expanded: false, title: app.telegram.botUsername.map { "@\($0)" } ?? project.title,
                                subtitle: Self.chatsText(project), dot: nil)
-                    .opacity(0)
+                    .opacity(app.botHeroFlying ? 0 : 1)
                     .background(GeometryReader { g in Color.clear.preference(key: BotHeroKey.self, value: ["row": g.frame(in: .named(BotHeroKey.space))]) })
                 Spacer(minLength: 0)
                 Image(systemName: Prefs.isFarsiUI ? "chevron.left" : "chevron.right")
@@ -546,8 +546,9 @@ struct BotHeroOverlay: View {
                                dot: open ? statusColor : nil)
                     .id(open)
                     .transition(.toyPop)
+                    .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
             }
-            .frame(width: rect.width, height: rect.height, alignment: .leading)
+            .frame(width: rect.width, height: rect.height, alignment: Prefs.isFarsiUI ? .trailing : .leading)
             .position(x: rect.midX, y: rect.midY)
             .allowsHitTesting(false)
         }

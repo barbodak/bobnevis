@@ -43,6 +43,9 @@ final class AppModel {
     /// The Telegram chat open in the feed (its chatKey); nil = the most recent one.
     var selectedTelegramChat: String?
     @ObservationIgnored var projectBeforeTelegram: UUID?
+    /// True while the bot badge flies between the sidebar row and the chat-list header
+    /// (the real badges hide meanwhile).
+    var botHeroFlying = false
 
     @ObservationIgnored lazy var queue = TranscriptionQueue(app: self)
     @ObservationIgnored lazy var recorder = LiveRecorder(app: self)
