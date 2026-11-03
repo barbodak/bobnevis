@@ -3181,12 +3181,12 @@
         }
       }
     },
-    "To use it in groups: in @BotFather send /mybots → your bot → Bot Settings → Group Privacy → Turn off. Then remove the bot from the group and add it again.": {
+    "Group voice notes can't reach the bot yet. Easiest fix: make the bot an admin of the group (no rights needed). Or in @BotFather: /mybots → your bot → Bot Settings → Group Privacy → Turn off, then remove the bot from the group and add it again.": {
       "localizations": {
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "برای استفاده در گروه‌ها: در @BotFather دستور /mybots را بفرست ← ربات خودت ← Bot Settings ← Group Privacy ← Turn off. بعد ربات را از گروه حذف کن و دوباره اضافه‌اش کن."
+            "value": "پیام‌های صوتی گروه هنوز به ربات نمی‌رسند. ساده‌ترین راه: ربات را ادمین گروه کن (هیچ دسترسی لازم نیست). یا در @BotFather: ‏/mybots ← ربات خودت ← Bot Settings ← Group Privacy ← Turn off، بعد ربات را از گروه حذف کن و دوباره اضافه‌اش کن."
           }
         }
       }

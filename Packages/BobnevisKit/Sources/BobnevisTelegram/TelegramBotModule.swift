@@ -178,6 +178,7 @@ public final class TelegramBotModule: IntegrationModule {
         guard let service else { return }
 
         report("Transcribing \(media.label) from \(user.displayName)…")
+        await api.react(chatId: chatId, messageId: message.messageId, emoji: "✍")
         await api.sendChatAction(chatId: chatId, thread: thread)
         var downloaded: URL?
         defer { if let downloaded { try? FileManager.default.removeItem(at: downloaded) } }

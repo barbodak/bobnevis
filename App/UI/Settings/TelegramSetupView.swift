@@ -139,7 +139,7 @@ struct TelegramSetupView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Running as @\(name)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 if tg.groupPrivacyOn {
-                    Label("To use it in groups: in @BotFather send /mybots → your bot → Bot Settings → Group Privacy → Turn off. Then remove the bot from the group and add it again.",
+                    Label("Group voice notes can't reach the bot yet. Easiest fix: make the bot an admin of the group (no rights needed). Or in @BotFather: /mybots → your bot → Bot Settings → Group Privacy → Turn off, then remove the bot from the group and add it again.",
                           systemImage: "person.3.fill")
                         .font(.caption).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)

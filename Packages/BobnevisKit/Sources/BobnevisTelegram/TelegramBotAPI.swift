@@ -133,6 +133,12 @@ public struct TelegramBotAPI: Sendable {
         return try await call("sendMessage", params)
     }
 
+    /// Puts an emoji reaction on a message (a visible "got it": bots can't mark messages as read).
+    public func react(chatId: Int64, messageId: Int, emoji: String) async {
+        _ = try? await call("setMessageReaction", ["chat_id": chatId, "message_id": messageId,
+                                                   "reaction": [["type": "emoji", "emoji": emoji]]]) as Bool
+    }
+
     public func sendChatAction(chatId: Int64, thread: Int? = nil, action: String = "typing") async {
         var params: [String: Any] = ["chat_id": chatId, "action": action]
         if let thread { params["message_thread_id"] = thread }
