@@ -44,6 +44,8 @@ struct DocumentSection: View {
             Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened))
                 .font(Theme.Fonts.ui(11))
                 .foregroundStyle(Theme.inkTertiary)
+                .lineLimit(1)
+                .fixedSize()
             if entry.duration > 0 {
                 Text("·").foregroundStyle(Theme.inkTertiary)
                 Text(entry.duration.clockString)

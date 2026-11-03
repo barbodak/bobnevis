@@ -45,11 +45,7 @@ final class AutoTitler {
         guard #available(macOS 26.0, *) else { return nil }
         // Beginning and end of the document keep the prompt small.
         let excerpt = text.count > 3000 ? String(text.prefix(2000)) + "\n…\n" + String(text.suffix(1000)) : text
-        let session = LanguageModelSession(instructions: """
-            You write very short titles for transcripts of speech. Reply with only the title: \
-            2 to 6 words, in the same language as the transcript (Persian if the text is Persian). \
-            No quotes, no emoji, no trailing punctuation.
-            """)
+        let session = LanguageModelSession(instructions: titlePrompt)
         do {
             let response = try await session.respond(to: "Transcript:\n\(excerpt)\n\nTitle:")
             return clean(response.content)
@@ -59,6 +55,18 @@ final class AutoTitler {
         #else
         return nil
         #endif
+    }
+
+    static let defaultTitlePrompt = """
+        You write very short titles for transcripts of speech. Reply with only the title: \
+        2 to 6 words, in the same language as the transcript (Persian if the text is Persian). \
+        No quotes, no emoji, no trailing punctuation.
+        """
+
+    /// The instructions given to the model (editable in Settings → AI tools).
+    static var titlePrompt: String {
+        let custom = UserDefaults.standard.string(forKey: Prefs.Key.titlePrompt)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (custom?.isEmpty == false) ? custom! : defaultTitlePrompt
     }
 
     static func clean(_ raw: String) -> String? {

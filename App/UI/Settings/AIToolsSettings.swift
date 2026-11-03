@@ -5,6 +5,7 @@ import SwiftUI
 /// (MCP) or the terminal, so audio never has to be sent to a cloud model.
 struct AIToolsSettings: View {
     @State private var installMessage: String?
+    @AppStorage(Prefs.Key.titlePrompt) private var titlePrompt = ""
 
     private var macOSDir: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS") }
     private var mcpPath: String { macOSDir.appendingPathComponent("bobnevis-mcp").path }
@@ -42,6 +43,29 @@ struct AIToolsSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .farsiAligned()
+
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Auto-title instructions").font(Theme.Fonts.ui(13, weight: .semibold))
+                        Spacer()
+                        Text(AutoTitler.isAvailable ? String(localized: "Apple Intelligence: on") : String(localized: "Apple Intelligence: unavailable"))
+                            .font(.caption).foregroundStyle(AutoTitler.isAvailable ? .green : .secondary)
+                    }
+                    Text("Projects get a new title every 50 words from Apple's on-device model, until you rename them yourself. These are the instructions it receives.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    TextEditor(text: Binding(
+                        get: { titlePrompt.isEmpty ? AutoTitler.defaultTitlePrompt : titlePrompt },
+                        set: { titlePrompt = $0 }))
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(height: 90)
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.selection.opacity(0.5)))
+                        .environment(\.layoutDirection, .leftToRight)
+                    Button("Reset to default") { titlePrompt = "" }
+                        .buttonStyle(.borderless)
+                }
             }
             .padding(Theme.Spacing.l)
         }

@@ -26,6 +26,7 @@ enum Prefs {
         static let appearance = "appearance"              // system / light / dark
         static let autoSaveSubtitles = "autoSaveSubtitles"
         static let recordingSource = "recordingSource"    // mic / system / both
+        static let titlePrompt = "titlePrompt"
     }
 
     /// Applies the UI language before any localized string is loaded (called first thing

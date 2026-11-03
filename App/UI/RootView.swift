@@ -9,6 +9,7 @@ struct RootView: View {
         Group {
             if onboardingDone {
                 MainView()
+                    .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
             } else {
                 OnboardingView { onboardingDone = true }
                     .modifier(HiddenToolbarBackground())

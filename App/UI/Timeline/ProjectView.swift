@@ -124,6 +124,7 @@ struct ProjectHeader: View {
                 .textFieldStyle(.plain)
                 .font(Theme.Fonts.display(28))
                 .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.leading)
             Text(subtitle)
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
