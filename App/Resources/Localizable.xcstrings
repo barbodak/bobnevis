@@ -3181,6 +3181,16 @@
         }
       }
     },
+    "To use it in groups: in @BotFather send /mybots → your bot → Bot Settings → Group Privacy → Turn off. Then remove the bot from the group and add it again.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای استفاده در گروه‌ها: در @BotFather دستور /mybots را بفرست ← ربات خودت ← Bot Settings ← Group Privacy ← Turn off. بعد ربات را از گروه حذف کن و دوباره اضافه‌اش کن."
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

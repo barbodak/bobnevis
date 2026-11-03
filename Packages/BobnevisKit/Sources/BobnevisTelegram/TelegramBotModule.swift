@@ -32,6 +32,8 @@ public final class TelegramBotModule: IntegrationModule {
     public var onPaired: ((TelegramBotAPI.User) -> Void)?
 
     public private(set) var status: Status = .stopped { didSet { onStatus?(status) } }
+    /// True when @BotFather's "Group Privacy" is on: the bot then can't see voice notes in groups.
+    public private(set) var groupPrivacyOn = false
     public var isRunning: Bool { pollTask != nil }
 
     /// One-time code shown in the app; `/start <code>` from Telegram pairs that account.
@@ -64,6 +66,7 @@ public final class TelegramBotModule: IntegrationModule {
         let api = TelegramBotAPI(token: token)
         let me = try await api.getMe()
         store.botUsername = me.username
+        groupPrivacyOn = me.canReadAllGroupMessages == false
         status = .running(botUsername: me.username ?? me.firstName)
         pollTask = Task { [weak self] in await self?.poll(api: api) }
     }
@@ -108,6 +111,8 @@ public final class TelegramBotModule: IntegrationModule {
     func handle(_ message: TelegramBotAPI.Message, api: TelegramBotAPI) async {
         guard let user = message.from, user.isBot != true else { return }
         let chatId = message.chat.id
+        let thread = message.messageThreadId // reply inside the same forum topic
+        let isPrivateChat = message.chat.type == "private"
 
         // Commands.
         if let text = message.text?.trimmingCharacters(in: .whitespaces), text.hasPrefix("/") {
@@ -119,25 +124,25 @@ public final class TelegramBotModule: IntegrationModule {
                     store.pair(user)
                     pairingCode = Self.makeCode() // one-time use
                     onPaired?(user)
-                    _ = try? await api.sendMessage(chatId: chatId, text: Strings.paired(name: user.firstName))
+                    _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.paired(name: user.firstName))
                     report("Paired with \(user.displayName)")
                 } else if store.isPaired(user.id) {
-                    _ = try? await api.sendMessage(chatId: chatId, text: Strings.help)
-                } else {
-                    _ = try? await api.sendMessage(chatId: chatId, text: Strings.privateBot)
+                    _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.help)
+                } else if isPrivateChat {
+                    _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.privateBot)
                 }
                 return
             case "/help":
-                if store.isPaired(user.id) { _ = try? await api.sendMessage(chatId: chatId, text: Strings.help) }
+                if store.isPaired(user.id) { _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.help) }
                 return
             case "/lang":
                 guard store.isPaired(user.id) else { return }
                 let lang = parts.count > 1 ? SpokenLanguage(rawValue: parts[1]) : nil
                 if let lang {
                     store.setLanguage(lang, for: chatId)
-                    _ = try? await api.sendMessage(chatId: chatId, text: Strings.languageSet(lang))
+                    _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.languageSet(lang))
                 } else {
-                    _ = try? await api.sendMessage(chatId: chatId, text: Strings.languageUsage)
+                    _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.languageUsage)
                 }
                 return
             default:
@@ -159,20 +164,21 @@ public final class TelegramBotModule: IntegrationModule {
         guard let media else { return }
 
         guard store.isPaired(user.id) else {
-            if !refusedUsers.contains(user.id) {
+            // In groups, quietly ignore people who haven't paired (no noise for everyone).
+            if isPrivateChat, !refusedUsers.contains(user.id) {
                 refusedUsers.insert(user.id)
-                _ = try? await api.sendMessage(chatId: chatId, text: Strings.privateBot)
+                _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.privateBot)
             }
             return
         }
         if let size = media.ref.fileSize, size > 20 * 1024 * 1024 {
-            _ = try? await api.sendMessage(chatId: chatId, text: Strings.tooLarge, replyTo: message.messageId)
+            _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.tooLarge, replyTo: message.messageId)
             return
         }
         guard let service else { return }
 
         report("Transcribing \(media.label) from \(user.displayName)…")
-        await api.sendChatAction(chatId: chatId)
+        await api.sendChatAction(chatId: chatId, thread: thread)
         var downloaded: URL?
         defer { if let downloaded { try? FileManager.default.removeItem(at: downloaded) } }
         do {
@@ -181,22 +187,22 @@ public final class TelegramBotModule: IntegrationModule {
             let typing = Task { // keep "typing…" visible during long transcriptions
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(4))
-                    await api.sendChatAction(chatId: chatId)
+                    await api.sendChatAction(chatId: chatId, thread: thread)
                 }
             }
             let transcript = try await service.transcribe(fileAt: file, language: store.language(for: chatId))
             typing.cancel()
 
             if transcript.text.isEmpty {
-                _ = try await api.sendMessage(chatId: chatId, text: Strings.noSpeech, replyTo: message.messageId)
+                _ = try await api.sendMessage(chatId: chatId, thread: thread, text: Strings.noSpeech, replyTo: message.messageId)
             } else {
                 for chunk in Self.split(transcript.text, limit: 4000) {
-                    _ = try await api.sendMessage(chatId: chatId, text: chunk, replyTo: message.messageId)
+                    _ = try await api.sendMessage(chatId: chatId, thread: thread, text: chunk, replyTo: message.messageId)
                 }
                 if media.isVideo, !transcript.segments.isEmpty {
                     let srt = SubtitleBuilder.srt(SubtitleBuilder.cues(from: transcript.segments))
                     let base = ((media.ref.fileName ?? "video") as NSString).deletingPathExtension
-                    try await api.sendDocument(chatId: chatId, fileName: "\(base).fa.srt", contents: Data(srt.utf8),
+                    try await api.sendDocument(chatId: chatId, thread: thread, fileName: "\(base).fa.srt", contents: Data(srt.utf8),
                                                caption: Strings.subtitlesCaption, replyTo: message.messageId)
                 }
             }
@@ -204,7 +210,7 @@ public final class TelegramBotModule: IntegrationModule {
             try? await service.save(transcript, sourceName: "\(media.label) · \(chatName)", toProjectNamed: "Telegram")
             report("Sent transcript to \(user.displayName)")
         } catch {
-            _ = try? await api.sendMessage(chatId: chatId, text: Strings.failed(error.localizedDescription), replyTo: message.messageId)
+            _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.failed(error.localizedDescription), replyTo: message.messageId)
             report("Failed: \(error.localizedDescription)")
         }
     }

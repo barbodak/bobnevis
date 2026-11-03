@@ -251,6 +251,7 @@ FA = {
  'Hold modifiers (⌃ ⌥ ⇧ ⌘) and press a key. Esc cancels.': 'کلیدهای ⌃ ⌥ ⇧ ⌘ را نگه دار و یک کلید بزن. Esc لغو می\u200cکند.',
  "Add a modifier like ⌥ or ⌘, so normal typing isn't caught.": 'یک کلید کمکی مثل ⌥ یا ⌘ هم بزن تا با تایپ معمولی قاطی نشود.',
  'On MacBook keyboards the F keys control brightness, sound and so on: hold fn with them, or turn on “Use F1, F2, etc. keys as standard function keys” in System Settings → Keyboard.': 'در کیبورد مک\u200cبوک، کلیدهای F نور و صدا و… را کنترل می\u200cکنند: همراهشان fn را نگه دار، یا در تنظیمات سیستم ← کیبورد گزینهٔ «استفاده از F1، F2 و… به\u200cعنوان کلیدهای استاندارد» را روشن کن.',
+ 'To use it in groups: in @BotFather send /mybots → your bot → Bot Settings → Group Privacy → Turn off. Then remove the bot from the group and add it again.': 'برای استفاده در گروه\u200cها: در @BotFather دستور /mybots را بفرست ← ربات خودت ← Bot Settings ← Group Privacy ← Turn off. بعد ربات را از گروه حذف کن و دوباره اضافه\u200cاش کن.',
 }
 strings = {}
 for k, v in FA.items():

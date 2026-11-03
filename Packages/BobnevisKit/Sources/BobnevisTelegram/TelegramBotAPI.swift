@@ -14,6 +14,8 @@ public struct TelegramBotAPI: Sendable {
         public let firstName: String
         public let lastName: String?
         public let username: String?
+        /// getMe only: false while "Group Privacy" is on in @BotFather.
+        public let canReadAllGroupMessages: Bool?
 
         public var displayName: String {
             [firstName, lastName].compactMap { $0 }.joined(separator: " ")
@@ -47,6 +49,8 @@ public struct TelegramBotAPI: Sendable {
         public let videoNote: FileRef?
         public let document: FileRef?
         public let caption: String?
+        /// The forum topic the message belongs to (groups with topics).
+        public let messageThreadId: Int?
     }
 
     public struct Update: Decodable, Sendable {
@@ -122,24 +126,28 @@ public struct TelegramBotAPI: Sendable {
     }
 
     @discardableResult
-    public func sendMessage(chatId: Int64, text: String, replyTo: Int? = nil) async throws -> Message {
+    public func sendMessage(chatId: Int64, thread: Int? = nil, text: String, replyTo: Int? = nil) async throws -> Message {
         var params: [String: Any] = ["chat_id": chatId, "text": text]
+        if let thread { params["message_thread_id"] = thread }
         if let replyTo { params["reply_parameters"] = ["message_id": replyTo, "allow_sending_without_reply": true] }
         return try await call("sendMessage", params)
     }
 
-    public func sendChatAction(chatId: Int64, action: String = "typing") async {
-        _ = try? await call("sendChatAction", ["chat_id": chatId, "action": action]) as Bool
+    public func sendChatAction(chatId: Int64, thread: Int? = nil, action: String = "typing") async {
+        var params: [String: Any] = ["chat_id": chatId, "action": action]
+        if let thread { params["message_thread_id"] = thread }
+        _ = try? await call("sendChatAction", params) as Bool
     }
 
     /// Sends a text file (e.g. subtitles) as a document.
-    public func sendDocument(chatId: Int64, fileName: String, contents: Data, caption: String?, replyTo: Int?) async throws {
+    public func sendDocument(chatId: Int64, thread: Int? = nil, fileName: String, contents: Data, caption: String?, replyTo: Int?) async throws {
         let boundary = "bobnevis-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
         }
         field("chat_id", String(chatId))
+        if let thread { field("message_thread_id", String(thread)) }
         if let caption { field("caption", caption) }
         if let replyTo, let json = try? JSONSerialization.data(withJSONObject: ["message_id": replyTo, "allow_sending_without_reply": true]) {
             field("reply_parameters", String(data: json, encoding: .utf8) ?? "")

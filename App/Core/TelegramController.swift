@@ -57,6 +57,8 @@ final class TelegramController {
     private(set) var pairedUsers: [TelegramSettingsStore.PairedUser] = []
     private(set) var botUsername: String?
     private(set) var hasToken = false
+    /// @BotFather "Group Privacy" is on: voice notes in groups never reach the bot.
+    private(set) var groupPrivacyOn = false
     var pairingCode: String { module.pairingCode }
 
     @ObservationIgnored private let store = TelegramSettingsStore()
@@ -72,7 +74,10 @@ final class TelegramController {
 
     private func makeModule() -> TelegramBotModule {
         let m = TelegramBotModule(store: store)
-        m.onStatus = { [weak self] s in self?.status = s }
+        m.onStatus = { [weak self, weak m] s in
+            self?.status = s
+            self?.groupPrivacyOn = m?.groupPrivacyOn ?? false
+        }
         m.onActivity = { [weak self] a in
             self?.activity.insert(a, at: 0)
             if (self?.activity.count ?? 0) > 20 { self?.activity.removeLast() }

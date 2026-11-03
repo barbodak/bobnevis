@@ -135,7 +135,16 @@ struct TelegramSetupView: View {
         switch tg.status {
         case .stopped: Label("Off", systemImage: "pause.circle").foregroundStyle(.secondary)
         case .connecting: Label("Connecting…", systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(.orange)
-        case .running(let name): Label("Running as @\(name)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .running(let name):
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Running as @\(name)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                if tg.groupPrivacyOn {
+                    Label("To use it in groups: in @BotFather send /mybots → your bot → Bot Settings → Group Privacy → Turn off. Then remove the bot from the group and add it again.",
+                          systemImage: "person.3.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         case .error(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
         }
     }
