@@ -13,6 +13,7 @@ struct RootView: View {
             } else {
                 OnboardingView { onboardingDone = true }
                     .modifier(HiddenToolbarBackground())
+                    .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
             }
         }
         .background(Theme.background)

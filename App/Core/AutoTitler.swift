@@ -21,6 +21,23 @@ final class AutoTitler {
         return false
     }
 
+    /// Generates a new title right now (right-click → "Generate new title"). Turns auto-titling
+    /// back on for this project.
+    func regenerate(_ project: Project) {
+        guard Self.isAvailable, !running.contains(project.id) else { return }
+        let text = project.documentText
+        guard !text.isEmpty else { return }
+        project.titleIsAuto = true
+        running.insert(project.id)
+        Task {
+            defer { running.remove(project.id) }
+            if let title = await Self.generateTitle(for: text) {
+                project.title = title
+                project.titledAtWordCount = project.wordCount
+            }
+        }
+    }
+
     /// Call whenever a project's text changed. `liveText` is text still being recorded.
     func update(_ project: Project, liveText: String = "") {
         guard project.kind == .regular, project.titleIsAuto, Self.isAvailable, !running.contains(project.id) else { return }
@@ -58,9 +75,13 @@ final class AutoTitler {
     }
 
     static let defaultTitlePrompt = """
-        You write very short titles for transcripts of speech. Reply with only the title: \
-        2 to 6 words, in the same language as the transcript (Persian if the text is Persian). \
-        No quotes, no emoji, no trailing punctuation.
+        You name transcripts so the user can find each one again in a long list. \
+        Write a short, distinctive tag of 2 to 6 words that captures what makes THIS transcript \
+        different from others: the specific topic, names, places, numbers or decisions it mentions. \
+        Avoid generic words like "meeting", "conversation", "voice note", "discussion" or "topics" \
+        unless they come with a specific detail. Prefer concrete nouns over vague summaries. \
+        Use the same language as the transcript (Persian if the text is Persian). \
+        Reply with only the tag: no quotes, no emoji, no trailing punctuation.
         """
 
     /// The instructions given to the model (editable in Settings → AI tools).

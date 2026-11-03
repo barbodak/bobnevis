@@ -7,7 +7,7 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(AppModel.self) private var app
     var onFinish: () -> Void
-    @State private var step = 0
+    @State private var step = Int(ProcessInfo.processInfo.environment["BOBNEVIS_ONBOARDING_STEP"] ?? "") ?? 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,6 +83,7 @@ private struct ModelStep: View {
                 Text("It downloads once and then works offline. You can switch any time in Settings.")
                     .font(Theme.Fonts.ui(13))
                     .foregroundStyle(Theme.inkSecondary)
+                YourMacLine()
             }
             ScrollView {
                 VStack(spacing: Theme.Spacing.s) {
@@ -201,6 +202,10 @@ struct ModelRow: View {
     let model: ModelDescriptor
     var selectable = true
 
+    private var isBestForMac: Bool {
+        MacProfile.current.best(of: app.models.allModels.filter { !$0.isCustom })?.id == model.id
+    }
+
     var body: some View {
         let store = app.models
         let installed = store.isInstalled(model)
@@ -212,9 +217,28 @@ struct ModelRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(model.displayName).font(Theme.Fonts.ui(14, weight: .semibold)).foregroundStyle(Theme.ink)
-                    if model.isRecommended { Chip(text: String(localized: "Recommended"), tint: Theme.accent, fill: Theme.accentSoft) }
+                    if isBestForMac {
+                        Chip(text: String(localized: "Best for your Mac"), systemImage: "star.fill", tint: .white, fill: Theme.accent)
+                    } else if model.isRecommended {
+                        Chip(text: String(localized: "Recommended"), tint: Theme.accent, fill: Theme.accentSoft)
+                    }
                 }
                 Text(LocalizedStringKey(model.subtitle)).font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 14) {
+                    Meter(label: String(localized: "Accuracy"), value: model.accuracy)
+                    Meter(label: String(localized: "Speed"), value: model.speed)
+                    Label(model.engine == .mlx ? "MLX · GPU" : "CoreML · Neural Engine",
+                          systemImage: model.engine == .mlx ? "cpu" : "brain")
+                        .font(Theme.Fonts.ui(10, weight: .medium))
+                        .foregroundStyle(Theme.inkTertiary)
+                    let fits = MacProfile.current.canRun(model)
+                    Label(String(localized: "Needs \(model.minMemoryGB) GB+"),
+                          systemImage: fits ? "checkmark.circle" : "exclamationmark.triangle")
+                        .font(Theme.Fonts.ui(10, weight: .medium))
+                        .foregroundStyle(fits ? Theme.inkTertiary : Theme.recording)
+                }
+                .padding(.top, 2)
                 if case .downloading(let p) = store.downloadStates[model.id] {
                     ClayProgressBar(value: p, height: 4).padding(.top, 4)
                 }
@@ -271,5 +295,31 @@ struct SectionLabel: View {
             .foregroundStyle(Theme.inkTertiary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 6)
+    }
+}
+
+/// Five little pips, e.g. accuracy 4/5.
+struct Meter: View {
+    let label: String
+    let value: Int
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label).font(Theme.Fonts.ui(10, weight: .medium)).foregroundStyle(Theme.inkTertiary)
+            HStack(spacing: 2) {
+                ForEach(1 ... 5, id: \.self) { i in
+                    Capsule().fill(i <= value ? Theme.accent : Theme.line).frame(width: 7, height: 4)
+                }
+            }
+        }
+    }
+}
+
+/// "Your Mac: Apple M4 Pro · 24 GB"
+struct YourMacLine: View {
+    var body: some View {
+        let mac = MacProfile.current
+        Label(String(localized: "Your Mac: \(mac.chip) · \(mac.memoryGB) GB memory"), systemImage: "laptopcomputer")
+            .font(Theme.Fonts.ui(11, weight: .medium))
+            .foregroundStyle(Theme.inkSecondary)
     }
 }

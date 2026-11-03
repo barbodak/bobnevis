@@ -128,6 +128,9 @@ struct SidebarView: View {
             renameText = project.title
             renaming = project
         }
+        if AutoTitler.isAvailable {
+            Button("Generate new title") { app.titler.regenerate(project) }
+        }
         Button("Delete", role: .destructive) { app.delete(project) }
     }
 }

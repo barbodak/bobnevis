@@ -93,6 +93,7 @@ private struct ModelSettings: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                YourMacLine()
                 Text("Click a downloaded model to use it. Models are stored in ~/Library/Application Support/Bobnevis/Models.")
                     .font(Theme.Fonts.ui(12))
                     .foregroundStyle(Theme.inkSecondary)

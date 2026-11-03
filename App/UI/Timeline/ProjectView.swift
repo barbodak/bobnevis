@@ -114,6 +114,7 @@ struct SectionDivider: View {
 }
 
 struct ProjectHeader: View {
+    @Environment(AppModel.self) private var app
     @Bindable var project: Project
 
     var body: some View {
@@ -131,6 +132,11 @@ struct ProjectHeader: View {
         }
         .farsiAligned(project.title)
         .disabled(project.kind != .regular)
+        .contextMenu {
+            if AutoTitler.isAvailable, project.kind == .regular {
+                Button("Generate new title") { app.titler.regenerate(project) }
+            }
+        }
     }
 
     private var subtitle: String {

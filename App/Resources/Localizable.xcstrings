@@ -1691,6 +1691,106 @@
         }
       }
     },
+    "Best for your Mac": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بهترین برای مک شما"
+          }
+        }
+      }
+    },
+    "Accuracy": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دقت"
+          }
+        }
+      }
+    },
+    "Speed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سرعت"
+          }
+        }
+      }
+    },
+    "Needs %lld GB+": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حداقل %lld گیگابایت حافظه"
+          }
+        }
+      }
+    },
+    "Your Mac: %@ · %lld GB memory": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مک شما: %@ · %lld گیگابایت حافظه"
+          }
+        }
+      }
+    },
+    "Large v3 Turbo on Apple's MLX (GPU). Same accuracy as Turbo, about 2.5× faster on Pro/Max chips. Needs Python with mlx-whisper.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large v3 Turbo روی MLX اپل (پردازندهٔ گرافیکی). همان دقت توربو، حدود ۲٫۵ برابر سریع‌تر روی تراشه‌های Pro/Max. به پایتون و mlx-whisper نیاز دارد."
+          }
+        }
+      }
+    },
+    "Full Large v3 on MLX (GPU). Very slightly more accurate than Turbo, about 2.5× slower. Needs Python with mlx-whisper.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large v3 کامل روی MLX. کمی دقیق‌تر از توربو، حدود ۲٫۵ برابر کندتر. به پایتون و mlx-whisper نیاز دارد."
+          }
+        }
+      }
+    },
+    "Medium on MLX (GPU). Smaller and fast, less accurate in Persian. Needs Python with mlx-whisper.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مدل Medium روی MLX. کوچک‌تر و سریع، در فارسی کم‌دقت‌تر. به پایتون و mlx-whisper نیاز دارد."
+          }
+        }
+      }
+    },
+    "Persian fine-tune of Large v3 Turbo, on MLX (GPU). By far the most accurate for Farsi: 9.8% word errors vs 22% for stock Whisper in our test. Needs Python with mlx-whisper.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نسخهٔ فارسیِ تنظیم‌شدهٔ Large v3 Turbo روی MLX. دقیق‌ترین مدل برای فارسی: در آزمون ما ۹٫۸٪ خطای کلمه در برابر ۲۲٪ ویسپر معمولی. به پایتون و mlx-whisper نیاز دارد."
+          }
+        }
+      }
+    },
+    "Generate new title": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ساخت عنوان تازه"
+          }
+        }
+      }
+    },
     "Play and follow along": {
       "localizations": {
         "fa": {
