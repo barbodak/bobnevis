@@ -168,3 +168,66 @@ struct SnowFall: View {
         .allowsHitTesting(false)
     }
 }
+
+/// Transcription progress as "text being written": placeholder lines fill in reading order
+/// (right-to-left for Persian) up to `fraction`, with a soft glowing head that sweeps along
+/// the line currently being worked on. The fill eases toward new progress values.
+struct TranscribingPlaceholder: View {
+    var fraction: Double
+    var lines = 5
+    var rightToLeft = true
+    @State private var shown: Double = 0
+
+    private static let widths: [CGFloat] = [1, 0.94, 0.98, 0.9, 0.62, 0.96, 0.85, 0.7]
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            VStack(alignment: rightToLeft ? .trailing : .leading, spacing: 12) {
+                ForEach(0 ..< lines, id: \.self) { i in
+                    line(i, t: t)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: rightToLeft ? .trailing : .leading)
+            // Geometry here is explicit (rightToLeft flag), so don't let the window's RTL flip it again.
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .onAppear { withAnimation(.easeOut(duration: 0.8)) { shown = fraction } }
+        .onChange(of: fraction) { _, new in withAnimation(.spring(response: 1.1, dampingFraction: 0.9)) { shown = new } }
+        .allowsHitTesting(false)
+    }
+
+    private func line(_ i: Int, t: Double) -> some View {
+        let width = Self.widths[i % Self.widths.count]
+        let position = shown * Double(lines)           // e.g. 2.4 → lines 0,1 full, line 2 at 40%
+        let fill = min(1, max(0, position - Double(i)))
+        let isCurrent = fill > 0 && fill < 1 || (i == Int(position) && fill == 0 && shown < 1)
+        return GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: rightToLeft ? .trailing : .leading) {
+                Capsule().fill(Theme.line.opacity(0.55))
+                Capsule()
+                    .fill(LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.18)],
+                                         startPoint: rightToLeft ? .trailing : .leading,
+                                         endPoint: rightToLeft ? .leading : .trailing))
+                    .frame(width: w * fill)
+                if isCurrent {
+                    // Eased back-and-forth glow around the writing head.
+                    let wobble = (sin(t * 2.2) + 1) / 2
+                    let eased = wobble * wobble * (3 - 2 * wobble)  // smoothstep
+                    let head = w * max(fill, 0.04)
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, Theme.accent.opacity(0.65), .clear],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 70)
+                        .offset(x: (rightToLeft ? -1 : 1) * (head - 35 - 18 + 36 * eased))
+                        .blendMode(.plusLighter)
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 9)
+        .frame(maxWidth: .infinity)
+        .scaleEffect(x: width, anchor: rightToLeft ? .trailing : .leading)
+    }
+}

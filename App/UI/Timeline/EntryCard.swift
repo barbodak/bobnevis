@@ -133,10 +133,13 @@ struct DocumentSection: View {
                             .foregroundStyle(Theme.inkTertiary)
                     }
                 }
-                ClayProgressBar(value: live.phase == .transcribing ? live.fraction : 0)
                 if !live.partialText.isEmpty {
                     TranscriptText(text: live.partialText, dimmed: true)
                 }
+                TranscribingPlaceholder(fraction: live.phase == .transcribing ? live.fraction : 0.02,
+                                        lines: live.partialText.isEmpty ? 5 : 2,
+                                        rightToLeft: Prefs.isFarsiUI || PersianNormalizer.containsPersian(live.partialText))
+                    .padding(.top, 4)
             }
         } else if entry.status == .failed {
             Label(entry.errorMessage ?? String(localized: "Something went wrong."), systemImage: "exclamationmark.triangle")
