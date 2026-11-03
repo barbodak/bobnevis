@@ -76,7 +76,11 @@ final class LiveRecorder {
             let engine = try await app.readyEngine()
             let session = LiveTranscriptionSession(
                 engine: engine,
-                configuration: .init(language: Prefs.language, silenceTimeout: nil, maxDuration: 3 * 60 * 60),
+                configuration: {
+                    var c = LiveTranscriptionSession.Configuration(language: Prefs.language, silenceTimeout: nil, maxDuration: 3 * 60 * 60)
+                    c.keepAudio = true // projects keep their recordings (dictation doesn't)
+                    return c
+                }(),
                 source: audioSource)
             let normalizer = Prefs.normalizer(isolateLatin: false)
             session.onUpdate = { [weak self] update in
@@ -114,6 +118,9 @@ final class LiveRecorder {
             var t = transcript
             t.segments = t.segments.map { TranscriptSegment(start: $0.start, end: $0.end, text: normalizer.normalize($0.text)) }
             entry.apply(t, text: normalizer.normalize(transcript.text), modelID: app.models.selectedModel.id)
+            if !session.recordedAudio.isEmpty {
+                entry.audioFileName = try? AudioLibrary.save(session.recordedAudio)
+            }
             entry.project = project
             app.context.insert(entry)
             app.touch(project)

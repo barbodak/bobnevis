@@ -20,7 +20,8 @@ final class PlaybackController {
     @ObservationIgnored private var tempFile: URL?
 
     func canPlay(_ entry: Entry) -> Bool {
-        (entry.kind == .file || entry.kind == .video) && entry.sourceBookmark != nil && !entry.segments.isEmpty
+        guard !entry.segments.isEmpty else { return false }
+        return entry.audioFileName != nil || ((entry.kind == .file || entry.kind == .video) && entry.sourceBookmark != nil)
     }
 
     func isActive(_ entry: Entry) -> Bool { entryID == entry.id }
@@ -35,11 +36,17 @@ final class PlaybackController {
 
     func play(_ entry: Entry, from time: TimeInterval) async {
         stop()
-        guard let bookmark = entry.sourceBookmark else { return }
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
-            errorMessage = String(localized: "The original file can't be found any more.")
-            return
+        let url: URL
+        if let name = entry.audioFileName, FileManager.default.fileExists(atPath: AudioLibrary.url(for: name).path) {
+            url = AudioLibrary.url(for: name)
+        } else {
+            var stale = false
+            guard let bookmark = entry.sourceBookmark,
+                  let resolved = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
+                errorMessage = String(localized: "The original file can't be found any more.")
+                return
+            }
+            url = resolved
         }
         var playable = url
         // AVPlayer can't play Ogg/Opus or mkv: decode to a temporary WAV just for playback.

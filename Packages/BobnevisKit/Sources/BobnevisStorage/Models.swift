@@ -81,6 +81,12 @@ public final class Entry {
     /// The machine transcript as it was before the user's first edit (nil = never edited).
     public var originalText: String?
     public var editedAt: Date?
+    /// Recording kept by Bobnevis (project recordings), in Application Support/Bobnevis/Audio.
+    public var audioFileName: String?
+    /// Speaker turns from speaker detection (JSON [SpeakerTurn]); nil = not detected.
+    public var speakersData: Data?
+    /// User-given speaker names (JSON [Int: String]).
+    public var speakerNamesData: Data?
     public var project: Project?
 
     public init(kind: Kind, sourceName: String? = nil, status: Status = .done) {

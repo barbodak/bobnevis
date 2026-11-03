@@ -45,6 +45,8 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         /// When stopping, re-transcribe the whole recording in accurate mode (if no longer
         /// than this many seconds) and use that as the final text. 0 disables.
         public var finalFullPassMaxSeconds: TimeInterval = 600
+        /// Keep the recorded audio after stopping (project recordings); dictation doesn't.
+        public var keepAudio = false
 
         public init(language: SpokenLanguage = .persian, silenceTimeout: TimeInterval? = nil,
                     maxDuration: TimeInterval = 600) {
@@ -75,6 +77,9 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
     private var lastProcessedCount = 0
     /// Segments from the previous pass (absolute times), for agreement-based confirmation.
     private var previousPass: [TranscriptSegment] = []
+
+    /// The recording (16 kHz mono), available after `stop()` when `keepAudio` is on.
+    public private(set) var recordedAudio: [Float] = []
 
     private var loopTask: Task<Void, Never>?
     private var autoStopSent = false
@@ -117,6 +122,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
             await process(final: true)
         }
         let text = confirmedSegments.map(\.text).joined(separator: " ")
+        if config.keepAudio { recordedAudio = all }
         lock.withLock {
             samples.removeAll()
             voiceSampleIndices.removeAll()

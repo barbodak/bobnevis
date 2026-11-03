@@ -54,6 +54,9 @@ public final class SimulatedAudioSource: AudioSource, @unchecked Sendable {
 public final class MicrophoneCapture: AudioSource, @unchecked Sendable {
     /// Called on an audio thread with each converted chunk and its RMS level (0…1).
     public var onSamples: (@Sendable ([Float], Float) -> Void)?
+    /// Apple's built-in voice processing: noise suppression + echo cancellation (the same
+    /// processing FaceTime uses). Only for the microphone; system audio is never processed.
+    public var voiceProcessing: Bool
 
     private let engine = AVAudioEngine()
     private var converter: AVAudioConverter?
@@ -64,7 +67,9 @@ public final class MicrophoneCapture: AudioSource, @unchecked Sendable {
     private var isRunning = false
     private var skipFrames = 0
 
-    public init() {}
+    public init(voiceProcessing: Bool = true) {
+        self.voiceProcessing = voiceProcessing
+    }
 
     deinit { stop() }
 
@@ -82,6 +87,16 @@ public final class MicrophoneCapture: AudioSource, @unchecked Sendable {
 
     public func start() throws {
         guard !isRunning else { return }
+        if voiceProcessing {
+            do {
+                try engine.inputNode.setVoiceProcessingEnabled(true)
+                // Don't turn down other apps' audio (music, the other side of a call).
+                engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
+                    AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+            } catch {
+                voiceProcessing = false // unsupported device: continue without it
+            }
+        }
         try installTap()
         engine.prepare()
         try engine.start()
