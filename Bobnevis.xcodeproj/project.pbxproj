@@ -11,6 +11,7 @@
 		048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */; };
 		08049A3CA611FE6E95674380 /* IBMPlexSansArabic-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9E373FBACF7D4E8CFA72DDA3 /* IBMPlexSansArabic-ExtraLight.ttf */; };
 		09C56D203161A38ABF8D7267 /* AutoTitler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F95B624A586F2D7EA4E21F81 /* AutoTitler.swift */; };
+		0A2EFFDE74F7CBB40871D5CE /* ModelRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B042031C4F6D213E67909486 /* ModelRow.swift */; };
 		116BE64CA379111F4D1C60A8 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058357E1CB2775212D6A6AE0 /* RootView.swift */; };
 		1185A8B20FE4A22316F2FBA1 /* TelegramSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF618C8A3CF0C7AA7939DC2 /* TelegramSetupView.swift */; };
 		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
@@ -153,6 +154,7 @@
 		A553A368C6A7EC28D5DB0338 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		A5839B2EF80DDC680F1F75F6 /* Estedad-Light.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-Light.otf"; sourceTree = "<group>"; };
 		AC1B0A128C86FFED456D677A /* Bench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bench.swift; sourceTree = "<group>"; };
+		B042031C4F6D213E67909486 /* ModelRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelRow.swift; sourceTree = "<group>"; };
 		B047710098DB53B9625C90B5 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		B36734DD043C86C3E182F2F3 /* ShortcutRecorderOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRecorderOverlay.swift; sourceTree = "<group>"; };
 		B9D6B31E72806E805F5ADDA9 /* bobnevis-mcp */ = {isa = PBXFileReference; includeInIndex = 0; path = "bobnevis-mcp"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -360,6 +362,14 @@
 			path = Settings;
 			sourceTree = "<group>";
 		};
+		B8D8B18385DAE517756481F5 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				B042031C4F6D213E67909486 /* ModelRow.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
 		C48B63D82F9EC7F50CF341F1 /* Timeline */ = {
 			isa = PBXGroup;
 			children = (
@@ -408,6 +418,7 @@
 				058357E1CB2775212D6A6AE0 /* RootView.swift */,
 				C59D50CAE209DC5BF1E80822 /* Document */,
 				07ABCA51C47548F5B74B39C3 /* HUD */,
+				B8D8B18385DAE517756481F5 /* Models */,
 				69A3C695A2B65E66C3C9C8C6 /* Onboarding */,
 				835AC4D58ED8AB2098520C71 /* Settings */,
 				5B53ED95359C336A8FD51806 /* Sidebar */,
@@ -614,6 +625,7 @@
 				7A28934B5F8CFB41251A96F1 /* LiveRecorder.swift in Sources */,
 				30146ECD1FE2A5B2FB740921 /* Mascot.swift in Sources */,
 				4FCD07BCDFB210FAA3B17AFF /* MenuBar.swift in Sources */,
+				0A2EFFDE74F7CBB40871D5CE /* ModelRow.swift in Sources */,
 				DAF52B1C44A34796F7DAF9B4 /* Motion.swift in Sources */,
 				BCE802C655780532FC86B8F5 /* OnboardingView.swift in Sources */,
 				E3E110DB97AF6125CA1D75EA /* PlaybackController.swift in Sources */,
