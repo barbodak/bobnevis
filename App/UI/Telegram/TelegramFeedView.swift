@@ -493,38 +493,6 @@ struct TelegramBotRow: View {
     }
 }
 
-/// Flies its content to `target` with a spring when `open` flips; otherwise follows it
-/// exactly (e.g. while the list scrolls).
-private struct HeroMover<Content: View>: View {
-    let target: CGRect?
-    let open: Bool
-    @ViewBuilder var content: () -> Content
-    @State private var rect: CGRect?
-    @State private var flyingUntil = Date.distantPast
-    @State private var lastOpen: Bool?
-
-    var body: some View {
-        let r = rect ?? target ?? .zero
-        ZStack(alignment: .leading) { content() }
-            .frame(width: r.width, height: r.height, alignment: .leading)
-            .position(x: r.midX, y: r.midY)
-            .opacity(rect == nil ? 0 : 1)
-            .onAppear { rect = target; lastOpen = open }
-            .onChange(of: open) { _, _ in flyingUntil = Date().addingTimeInterval(0.9) }
-            .onChange(of: target) { _, new in
-                guard let new else { return } // keep the last spot while the slot is missing
-                if lastOpen != open { lastOpen = open; flyingUntil = Date().addingTimeInterval(0.9) }
-                if rect == nil {
-                    rect = new
-                } else if Date() < flyingUntil {
-                    withAnimation(.spring(response: 0.55, dampingFraction: 0.72)) { rect = new }
-                } else {
-                    rect = new
-                }
-            }
-    }
-}
-
 /// Where the bot badge sits in each sidebar ("row" in the project list, "header" in the chat list).
 struct BotHeroKey: PreferenceKey {
     static let space = "sidebarHeroSpace"
