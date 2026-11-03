@@ -55,6 +55,7 @@ func run() async throws {
     case "transcribe":
         let variant = option("--model") ?? store.selectedModel.variant
         let language = SpokenLanguage(rawValue: option("--lang") ?? "fa") ?? .persian
+        let format = option("--format") ?? "text"
         let raw = args.contains("--raw")
         args.removeAll { $0 == "--raw" }
         guard let path = args.first else { print("missing file"); return }
@@ -72,11 +73,20 @@ func run() async throws {
         let decodeTime = Date().timeIntervalSince(t0)
 
         t0 = Date()
-        let transcript = try await engine.transcribe(samples: samples, language: language, progress: nil)
+        let transcript = try await engine.transcribeChunked(samples: samples, language: language, progress: nil)
         let transcribeTime = Date().timeIntervalSince(t0)
 
-        let text = raw ? transcript.text : PersianNormalizer().normalize(transcript.text)
-        print(text)
+        let normalizer = PersianNormalizer(options: .init(persianDigits: false))
+        switch format {
+        case "srt", "vtt":
+            let segments = transcript.segments.map {
+                TranscriptSegment(start: $0.start, end: $0.end, text: raw ? $0.text : normalizer.normalize($0.text), words: $0.words)
+            }
+            let cues = SubtitleBuilder.cues(from: segments)
+            print(format == "srt" ? SubtitleBuilder.srt(cues) : SubtitleBuilder.vtt(cues))
+        default:
+            print(raw ? transcript.text : normalizer.normalize(transcript.text))
+        }
         let duration = AudioDecoder.duration(ofSamples: samples.count)
         FileHandle.standardError.write(Data(String(format:
             "\n[model %@] audio %.1fs · load %.1fs · decode %.2fs · transcribe %.1fs · speed %.1fx realtime\n",

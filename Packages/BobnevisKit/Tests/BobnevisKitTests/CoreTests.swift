@@ -150,3 +150,21 @@ final class SubtitleBuilderTests: XCTestCase {
         XCTAssertEqual(cues[1].start, 5)
     }
 }
+
+final class VideoDecodingTests: XCTestCase {
+    func fixture(_ name: String) throws -> URL {
+        try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+    }
+
+    func testMP4ViaAVFoundation() async throws {
+        let samples = try await AudioDecoder.decode(url: fixture("hello.mp4"))
+        XCTAssertGreaterThan(AudioDecoder.duration(ofSamples: samples.count), 1.5)
+    }
+
+    func testMKVViaFFmpeg() async throws {
+        try XCTSkipIf(FFmpeg.path == nil, "ffmpeg not installed")
+        let samples = try await AudioDecoder.decode(url: fixture("hello.mkv"))
+        XCTAssertGreaterThan(AudioDecoder.duration(ofSamples: samples.count), 1.5)
+        XCTAssertGreaterThan(samples.map(abs).max() ?? 0, 0.05)
+    }
+}

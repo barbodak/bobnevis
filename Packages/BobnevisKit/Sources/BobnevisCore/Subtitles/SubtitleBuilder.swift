@@ -56,6 +56,7 @@ public enum SubtitleBuilder {
                 cues[i].end = min(cues[i].start + options.minDuration, nextStart - 0.05)
             }
             cues[i].end = max(cues[i].end, cues[i].start + 0.3)
+            if i + 1 < cues.count { cues[i].end = min(cues[i].end, cues[i + 1].start) }  // never overlap
         }
         return cues
     }

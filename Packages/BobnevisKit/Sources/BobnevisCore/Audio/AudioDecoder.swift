@@ -41,7 +41,16 @@ public enum AudioDecoder {
                 return try resample(samples, from: rate)
             }.value
         }
-        return try await decodeWithAVFoundation(url: url)
+        do {
+            return try await decodeWithAVFoundation(url: url)
+        } catch {
+            // mkv, webm, avi, … : fall back to ffmpeg if the user has it.
+            guard FFmpeg.path != nil else {
+                throw AudioDecoderError.unsupportedFormat(
+                    "\(url.pathExtension). Install ffmpeg (brew install ffmpeg) to open this kind of file.")
+            }
+            return try await Task.detached(priority: .userInitiated) { try FFmpeg.decode(url: url) }.value
+        }
     }
 
     public static func duration(ofSamples count: Int) -> TimeInterval {
@@ -129,5 +138,36 @@ public enum AudioDecoder {
         }
         if status == .error { throw AudioDecoderError.readFailed(error?.localizedDescription ?? "resample failed") }
         return Array(UnsafeBufferPointer(start: outBuffer.floatChannelData![0], count: Int(outBuffer.frameLength)))
+    }
+}
+
+/// Optional ffmpeg integration for containers AVFoundation can't read.
+public enum FFmpeg {
+    public static let path: String? = {
+        let candidates = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
+            + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { "\($0)/ffmpeg" }
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }()
+
+    /// Extracts the first audio track as 16 kHz mono float samples (via a temp file, deleted after).
+    static func decode(url: URL) throws -> [Float] {
+        guard let path else { throw AudioDecoderError.unsupportedFormat(url.pathExtension) }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("bobnevis-\(UUID().uuidString).f32")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = ["-nostdin", "-loglevel", "error", "-y", "-i", url.path, "-vn", "-ac", "1", "-ar", "16000",
+                       "-f", "f32le", tmp.path]
+        let err = Pipe()
+        p.standardError = err
+        p.standardOutput = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else {
+            let message = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            throw AudioDecoderError.readFailed(message.isEmpty ? "ffmpeg failed" : message)
+        }
+        let data = try Data(contentsOf: tmp)
+        return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
     }
 }
