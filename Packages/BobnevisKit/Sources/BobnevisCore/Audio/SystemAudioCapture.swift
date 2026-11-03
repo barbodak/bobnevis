@@ -19,10 +19,10 @@ public enum AudioSourceKind: String, CaseIterable, Codable, Sendable, Identifiab
     @MainActor
     public func makeSource() -> AudioSource {
         switch self {
-        case .microphone: return MicrophoneCapture(voiceProcessing: true)
+        case .microphone: return MicrophoneCapture(voiceProcessing: false)
         case .system: return SystemAudioCapture()
         // Voice processing also cancels the system audio's echo from the mic.
-        case .both: return MixedAudioSource(sources: [MicrophoneCapture(voiceProcessing: true), SystemAudioCapture()])
+        case .both: return MixedAudioSource(sources: [MicrophoneCapture(voiceProcessing: false), SystemAudioCapture()])
         }
     }
 }

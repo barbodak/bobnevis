@@ -67,7 +67,7 @@ public final class MicrophoneCapture: AudioSource, @unchecked Sendable {
     private var isRunning = false
     private var skipFrames = 0
 
-    public init(voiceProcessing: Bool = true) {
+    public init(voiceProcessing: Bool = false) {
         self.voiceProcessing = voiceProcessing
     }
 
