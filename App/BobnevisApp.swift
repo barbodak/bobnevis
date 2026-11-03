@@ -71,10 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.telegram.startIfEnabled()
         AudioLibrary.collectGarbage(context: app.context)
         AudioLibrary.forgetMissing(context: app.context)
-        // Older versions saved Telegram transcripts into a regular "Telegram" project.
-        if ((try? app.context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.title == "Telegram" }))) ?? []).contains(where: { $0.kind == .regular }) {
-            _ = app.telegramProject(botName: app.telegram.botUsername.map { "@\($0)" })
-        }
+        // Older versions scattered Telegram transcripts across regular projects.
+        app.migrateLegacyTelegramEntries(pairedNames: Set(app.telegram.pairedUsers.map(\.name)),
+                                         botName: app.telegram.botUsername.map { "@\($0)" })
         app.speakers.autoDetect()
         #if DEBUG
         DebugTools.applyLaunchOptions(app: app)

@@ -152,6 +152,46 @@ final class AppModel {
         return project
     }
 
+    /// One time: moves Telegram transcripts saved by older versions (scattered across
+    /// regular projects, often auto-renamed) into the Telegram feed. Old sourceName was
+    /// "voice · <chat>", where <chat> is the group title or, for private chats, the sender.
+    func migrateLegacyTelegramEntries(pairedNames: Set<String>, botName: String?) {
+        let raw = Entry.Kind.telegram.rawValue
+        let entries = ((try? context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.kindRaw == raw }))) ?? [])
+            .filter { $0.chatKey == nil || $0.project?.kind != .telegram }
+        guard !entries.isEmpty else { return }
+        let feed = telegramProject(botName: botName)
+        var touched: Set<PersistentIdentifier> = []
+        for entry in entries {
+            if let old = entry.project, old.kind != .telegram { touched.insert(old.persistentModelID) }
+            if entry.chatKey == nil {
+                let parts = (entry.sourceName ?? "").components(separatedBy: " · ")
+                let label = parts.first ?? "voice"
+                let chat = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : ""
+                entry.sourceName = label
+                if chat.isEmpty || pairedNames.contains(chat) {
+                    entry.chatKey = "private"
+                    entry.chatTitle = nil
+                    entry.senderName = chat.isEmpty ? nil : chat
+                } else {
+                    entry.chatKey = "group:\(chat)"
+                    entry.chatTitle = chat
+                }
+                if entry.speakersData == nil { entry.speakerTurns = [] }
+            }
+            entry.project = feed
+        }
+        // Remove the old projects that are now empty.
+        let allEntries = (try? context.fetch(FetchDescriptor<Entry>())) ?? []
+        let stillUsed = Set(allEntries.compactMap { $0.project?.persistentModelID })
+        for project in (try? context.fetch(FetchDescriptor<Project>())) ?? []
+            where touched.contains(project.persistentModelID) && !stillUsed.contains(project.persistentModelID) {
+            if selectedProjectID == project.id { selectedProjectID = feed.id }
+            context.delete(project)
+        }
+        try? context.save()
+    }
+
     func delete(_ project: Project) {
         if selectedProjectID == project.id { selectedProjectID = nil }
         context.delete(project)
