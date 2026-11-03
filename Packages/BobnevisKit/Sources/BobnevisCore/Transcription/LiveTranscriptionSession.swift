@@ -105,7 +105,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         let duration = AudioDecoder.duration(ofSamples: all.count)
         var finalSegments: [TranscriptSegment]?
         if voiced, config.finalFullPassMaxSeconds > 0, duration <= config.finalFullPassMaxSeconds,
-           let full = try? await engine.transcribe(samples: all, language: config.language, mode: .accurate, progress: nil),
+           let full = try? await engine.transcribeChunked(samples: all, language: config.language, progress: nil),
            !full.text.isEmpty {
             finalSegments = full.segments
         }

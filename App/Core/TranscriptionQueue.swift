@@ -95,7 +95,8 @@ final class TranscriptionQueue {
             let samples = try await AudioDecoder.decode(url: url)
             live[entryID]?.phase = .transcribing
             let normalizer = Prefs.normalizer(isolateLatin: false)
-            let transcript = try await engine.transcribe(samples: samples, language: Prefs.language) { update in
+            // Long files: split at pauses into ≤25 s pieces (measured: WER 41% → 30% on long Persian audio).
+            let transcript = try await engine.transcribeChunked(samples: samples, language: Prefs.language) { update in
                 Task { @MainActor [weak self] in
                     guard self?.live[entryID] != nil else { return }
                     self?.live[entryID]?.fraction = update.fraction

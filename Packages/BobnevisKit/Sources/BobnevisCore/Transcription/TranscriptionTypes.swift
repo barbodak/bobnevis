@@ -98,7 +98,8 @@ public enum DecodingPrompt {
     public static let persian = "سلام. این یک متن فارسی با نگارش درست، نیم‌فاصله و علائم نگارشی است."
 
     public static func text(for language: SpokenLanguage) -> String? {
-        language == .persian ? persian : nil
+        if ProcessInfo.processInfo.environment["BOBNEVIS_NO_PROMPT"] == "1" { return nil }
+        return language == .persian ? persian : nil
     }
 }
 

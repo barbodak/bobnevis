@@ -100,3 +100,27 @@ final class HallucinationFilterTests: XCTestCase {
         XCTAssertEqual(out.map(\.text), ["ممنونم از شما", "خداحافظ"])
     }
 }
+
+final class SpeechChunkerTests: XCTestCase {
+    func testCutsAtPausesUnder30Seconds() {
+        // 70 s of "speech" (noise) with 0.8 s pauses every 7 s.
+        let sr = 16_000
+        var samples: [Float] = []
+        for i in 0 ..< 10 {
+            samples += (0 ..< 7 * sr).map { _ in Float.random(in: -0.3 ... 0.3) }
+            if i < 9 { samples += [Float](repeating: 0, count: Int(0.8 * Double(sr))) }
+        }
+        let chunks = SpeechChunker.chunks(for: samples)
+        XCTAssertGreaterThan(chunks.count, 2)
+        XCTAssertEqual(chunks.first?.start, 0)
+        XCTAssertEqual(chunks.last?.end, samples.count)
+        for (a, b) in zip(chunks, chunks.dropFirst()) { XCTAssertEqual(a.end, b.start) }
+        for c in chunks { XCTAssertLessThanOrEqual(Double(c.end - c.start) / Double(sr), 29.1) }
+        // Cuts land in silence.
+        for c in chunks.dropLast() { XCTAssertEqual(samples[c.end], 0) }
+    }
+
+    func testShortAudioIsOneChunk() {
+        XCTAssertEqual(SpeechChunker.chunks(for: [Float](repeating: 0.1, count: 16_000 * 10)).count, 1)
+    }
+}

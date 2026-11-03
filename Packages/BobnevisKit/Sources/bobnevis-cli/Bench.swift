@@ -56,7 +56,9 @@ enum Bench {
         for (i, sample) in samples.enumerated() {
             let audio = try await AudioDecoder.decode(url: sample.file)
             let t0 = Date()
-            let transcript = try await engine.transcribe(samples: audio, language: .persian, progress: nil)
+            let transcript = ProcessInfo.processInfo.environment["BOBNEVIS_CHUNKED"] == "1"
+                ? try await engine.transcribeChunked(samples: audio, language: .persian, progress: nil)
+                : try await engine.transcribe(samples: audio, language: .persian, progress: nil)
             computeSeconds += Date().timeIntervalSince(t0)
             audioSeconds += AudioDecoder.duration(ofSamples: audio.count)
 

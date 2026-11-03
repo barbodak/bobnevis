@@ -60,6 +60,9 @@ public actor WhisperKitEngine: TranscriptionEngine {
         }
         // Long files: split on silences and decode chunks in parallel.
         options.chunkingStrategy = duration > 30 ? .vad : ChunkingStrategy.none
+        let env = ProcessInfo.processInfo.environment
+        if env["BOBNEVIS_WK_CHUNK"] == "none" { options.chunkingStrategy = ChunkingStrategy.none }
+        if env["BOBNEVIS_WK_NOSPEECH"] == "off" { options.noSpeechThreshold = nil; options.logProbThreshold = nil }
 
         let collector = SegmentCollector()
         let results = try await pipe.transcribe(
