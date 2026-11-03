@@ -1,3 +1,4 @@
+import AppKit
 import BobnevisCore
 import BobnevisIntegrations
 import BobnevisStorage
@@ -41,6 +42,12 @@ final class AppTranscriptionService: TranscriptionService, @unchecked Sendable {
         entry.forwardedBy = source.forwardedBy
         entry.chatKey = source.chatKey
         entry.chatTitle = source.chatTitle
+        // Older messages from this chat were saved without its id: link them up.
+        let legacyKeys = [source.chatTitle.map { "group:\($0)" }, source.chatTitle == nil ? "private" : nil].compactMap { $0 }
+        for old in project.sortedEntries where old.chatKey.map(legacyKeys.contains) == true
+            && (source.chatTitle != nil || old.senderName == source.senderName) {
+            old.chatKey = source.chatKey
+        }
         entry.speakerTurns = [] // no audio is kept, so no speaker detection
         entry.project = project
         app.context.insert(entry)
@@ -60,6 +67,28 @@ final class TelegramController {
     /// @BotFather "Group Privacy" is on: voice notes in groups never reach the bot.
     private(set) var groupPrivacyOn = false
     var pairingCode: String { module.pairingCode }
+    /// Bumped when a chat picture changes, so views reload it.
+    private(set) var avatarVersion = 0
+    @ObservationIgnored private var avatarCache: [String: NSImage] = [:]
+
+    /// Chat pictures (groups and people), as "<chatId>.jpg". Delete freely.
+    static var avatarFolder: URL {
+        let url = ModelStore.defaultBaseURL.deletingLastPathComponent()
+            .appendingPathComponent("Telegram/Avatars", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// The chat's picture, if we have one.
+    func avatar(for chatKey: String?) -> NSImage? {
+        _ = avatarVersion
+        guard let chatKey, Int64(chatKey) != nil else { return nil }
+        if let cached = avatarCache[chatKey] { return cached }
+        let url = Self.avatarFolder.appendingPathComponent("\(chatKey).jpg")
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        avatarCache[chatKey] = image
+        return image
+    }
 
     @ObservationIgnored private let store = TelegramSettingsStore()
     @ObservationIgnored private lazy var module = makeModule()
@@ -83,6 +112,11 @@ final class TelegramController {
             if (self?.activity.count ?? 0) > 20 { self?.activity.removeLast() }
         }
         m.onPaired = { [weak self] _ in self?.refresh() }
+        m.avatarFolder = Self.avatarFolder
+        m.onAvatar = { [weak self] key in
+            self?.avatarCache[key] = nil
+            self?.avatarVersion += 1
+        }
         return m
     }
 
@@ -116,7 +150,14 @@ final class TelegramController {
 
     func startIfEnabled() {
         guard isEnabled, hasToken, let app else { return }
-        Task { try? await module.start(service: AppTranscriptionService(app: app)) }
+        Task {
+            try? await module.start(service: AppTranscriptionService(app: app))
+            // Pictures for chats we already have messages from.
+            let raw = Entry.Kind.telegram.rawValue
+            let keys = ((try? app.context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.kindRaw == raw }))) ?? [])
+                .compactMap { $0.chatKey.flatMap(Int64.init) }
+            await module.refreshAvatars(chatIds: Array(Set(keys)))
+        }
     }
 
     func setEnabled(_ on: Bool) {

@@ -95,6 +95,39 @@ public struct TelegramBotAPI: Sendable {
 
     struct File: Decodable { let filePath: String? }
 
+    public struct ChatPhoto: Decodable, Sendable {
+        public let smallFileId: String
+        public let smallFileUniqueId: String
+    }
+
+    /// getChat result (only the fields we use).
+    public struct ChatInfo: Decodable, Sendable {
+        public let id: Int64
+        public let type: String
+        public let title: String?
+        public let firstName: String?
+        public let lastName: String?
+        public let photo: ChatPhoto?
+
+        public var displayName: String {
+            title ?? [firstName, lastName].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
+    public func getChat(_ chatId: Int64) async throws -> ChatInfo { try await call("getChat", ["chat_id": chatId]) }
+
+    /// Downloads a Telegram file to `destination` (replacing it).
+    public func downloadFile(fileId: String, to destination: URL) async throws {
+        let file: File = try await call("getFile", ["file_id": fileId])
+        guard let path = file.filePath else { throw APIError(code: 0, description: "file has no path") }
+        let (tmp, response) = try await session.download(from: URL(string: "https://api.telegram.org/file/bot\(token)/\(path)")!)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw APIError(code: (response as? HTTPURLResponse)?.statusCode ?? 0, description: "download failed")
+        }
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: tmp, to: destination)
+    }
+
     public let token: String
     let session: URLSession
 

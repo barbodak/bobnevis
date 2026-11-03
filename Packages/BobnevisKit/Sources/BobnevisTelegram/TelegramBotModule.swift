@@ -30,6 +30,10 @@ public final class TelegramBotModule: IntegrationModule {
     public var onStatus: ((Status) -> Void)?
     public var onActivity: ((Activity) -> Void)?
     public var onPaired: ((TelegramBotAPI.User) -> Void)?
+    /// Called (main actor) when a chat's picture was saved to `avatarFolder`.
+    public var onAvatar: ((String) -> Void)?
+    /// Where chat pictures go, as "<chatId>.jpg" (groups and private chats).
+    public var avatarFolder: URL?
 
     public private(set) var status: Status = .stopped { didSet { onStatus?(status) } }
     /// True when @BotFather's "Group Privacy" is on: the bot then can't see voice notes in groups.
@@ -41,6 +45,8 @@ public final class TelegramBotModule: IntegrationModule {
 
     private let store: TelegramSettingsStore
     private var pollTask: Task<Void, Never>?
+    private var api: TelegramBotAPI?
+    private var avatarChecked: [Int64: Date] = [:]
     private var service: TranscriptionService?
     private var refusedUsers: Set<Int64> = []
 
@@ -64,6 +70,7 @@ public final class TelegramBotModule: IntegrationModule {
         self.service = service
         status = .connecting
         let api = TelegramBotAPI(token: token)
+        self.api = api
         let me = try await api.getMe()
         store.botUsername = me.username
         groupPrivacyOn = me.canReadAllGroupMessages == false
@@ -179,6 +186,7 @@ public final class TelegramBotModule: IntegrationModule {
 
         report("Transcribing \(media.label) from \(user.displayName)…")
         await api.react(chatId: chatId, messageId: message.messageId, emoji: "✍")
+        Task { await self.refreshAvatar(chatId: chatId) }
         await api.sendChatAction(chatId: chatId, thread: thread)
         var downloaded: URL?
         defer { if let downloaded { try? FileManager.default.removeItem(at: downloaded) } }
@@ -220,6 +228,35 @@ public final class TelegramBotModule: IntegrationModule {
             _ = try? await api.sendMessage(chatId: chatId, thread: thread, text: Strings.failed(error.localizedDescription), replyTo: message.messageId)
             report("Failed: \(error.localizedDescription)")
         }
+    }
+
+    // MARK: Chat pictures
+
+    /// Fetches the chat's picture (group photo or the person's profile photo) at most
+    /// every 12 hours per chat. Failures are ignored: there's simply no picture.
+    public func refreshAvatar(chatId: Int64) async {
+        guard let api, let folder = avatarFolder else { return }
+        if let last = avatarChecked[chatId], Date().timeIntervalSince(last) < 12 * 3600 { return }
+        avatarChecked[chatId] = Date()
+        guard let info = try? await api.getChat(chatId) else { return }
+        let dest = folder.appendingPathComponent("\(chatId).jpg")
+        let marker = folder.appendingPathComponent("\(chatId).id")
+        guard let photo = info.photo else {
+            try? FileManager.default.removeItem(at: dest)
+            return
+        }
+        if (try? String(contentsOf: marker, encoding: .utf8)) == photo.smallFileUniqueId,
+           FileManager.default.fileExists(atPath: dest.path) { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            try await api.downloadFile(fileId: photo.smallFileId, to: dest)
+            try? photo.smallFileUniqueId.write(to: marker, atomically: true, encoding: .utf8)
+            onAvatar?(String(chatId))
+        } catch {}
+    }
+
+    public func refreshAvatars(chatIds: [Int64]) async {
+        for id in chatIds { await refreshAvatar(chatId: id) }
     }
 
     private func report(_ text: String) {

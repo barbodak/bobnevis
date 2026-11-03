@@ -3481,6 +3481,56 @@
         }
       }
     },
+    "Private chat": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گفتگوی خصوصی"
+          }
+        }
+      }
+    },
+    "No chats yet": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هنوز گفتگویی نیست"
+          }
+        }
+      }
+    },
+    "Group": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گروه"
+          }
+        }
+      }
+    },
+    "%lld voice notes": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld پیام صوتی"
+          }
+        }
+      }
+    },
+    "%lld people": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld نفر"
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

@@ -281,6 +281,11 @@ FA = {
  'Delete all recordings?': 'همهٔ صداها حذف شوند؟',
  'Delete recordings': 'حذف صداها',
  'Transcripts stay. Only the audio files are removed.': 'متن\u200cها می\u200cمانند. فقط فایل\u200cهای صدا پاک می\u200cشوند.',
+ 'Private chat': 'گفتگوی خصوصی',
+ 'No chats yet': 'هنوز گفتگویی نیست',
+ 'Group': 'گروه',
+ '%lld voice notes': '%lld پیام صوتی',
+ '%lld people': '%lld نفر',
 }
 strings = {}
 for k, v in FA.items():

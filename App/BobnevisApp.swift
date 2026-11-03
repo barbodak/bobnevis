@@ -73,7 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AudioLibrary.forgetMissing(context: app.context)
         // Older versions scattered Telegram transcripts across regular projects.
         app.migrateLegacyTelegramEntries(pairedNames: Set(app.telegram.pairedUsers.map(\.name)),
-                                         botName: app.telegram.botUsername.map { "@\($0)" })
+                                         botName: app.telegram.botUsername.map { "@\($0)" },
+                                         pairedIDs: Dictionary(app.telegram.pairedUsers.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }))
         app.speakers.autoDetect()
         #if DEBUG
         DebugTools.applyLaunchOptions(app: app)

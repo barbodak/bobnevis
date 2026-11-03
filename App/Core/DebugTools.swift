@@ -49,13 +49,14 @@ enum DebugTools {
                 e.senderName = s.1
                 e.forwardedBy = s.2
                 e.chatTitle = s.0
-                e.chatKey = s.0 ?? "private"
+                e.chatKey = s.0 ?? (s.1 == "باربد" ? "-1001" : "-1002")
                 e.createdAt = Date().addingTimeInterval(Double(i - samples.count) * 600)
                 e.project = feed
                 app.context.insert(e)
             }
             try? app.context.save()
             app.selectedProjectID = feed.id
+            app.selectedTelegramChat = "Barsa 📊"
         }
         // BOBNEVIS_SELECT=title → open that project.
         if let title = env["BOBNEVIS_SELECT"],

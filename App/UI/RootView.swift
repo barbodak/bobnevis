@@ -32,7 +32,17 @@ struct MainView: View {
     var body: some View {
         @Bindable var app = app
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(selection: $app.selectedProjectID)
+            Group {
+                // Opening the Telegram bot turns the sidebar into its chat list.
+                if let feed = app.project(with: app.selectedProjectID), feed.kind == .telegram {
+                    TelegramChatSidebar(project: feed)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    SidebarView(selection: $app.selectedProjectID)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+            }
+            .animation(Motion.boing, value: app.project(with: app.selectedProjectID)?.kind == .telegram)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             if let project = app.project(with: app.selectedProjectID) {

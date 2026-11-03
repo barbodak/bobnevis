@@ -32,7 +32,17 @@ final class AppModel {
     let container: ModelContainer
 
     private(set) var engineState: EngineState = .noModel
-    var selectedProjectID: UUID?
+    var selectedProjectID: UUID? {
+        didSet {
+            // Remember where to go back to when leaving the Telegram chat list.
+            if let old = oldValue, old != selectedProjectID, project(with: old)?.kind != .telegram {
+                projectBeforeTelegram = old
+            }
+        }
+    }
+    /// The Telegram chat open in the feed (its chatKey); nil = the most recent one.
+    var selectedTelegramChat: String?
+    @ObservationIgnored var projectBeforeTelegram: UUID?
 
     @ObservationIgnored lazy var queue = TranscriptionQueue(app: self)
     @ObservationIgnored lazy var recorder = LiveRecorder(app: self)
@@ -155,7 +165,16 @@ final class AppModel {
     /// One time: moves Telegram transcripts saved by older versions (scattered across
     /// regular projects, often auto-renamed) into the Telegram feed. Old sourceName was
     /// "voice · <chat>", where <chat> is the group title or, for private chats, the sender.
-    func migrateLegacyTelegramEntries(pairedNames: Set<String>, botName: String?) {
+    func migrateLegacyTelegramEntries(pairedNames: Set<String>, botName: String?, pairedIDs: [String: Int64] = [:]) {
+        defer {
+            // A private chat's id is the person's id: give old "private" entries their own chat.
+            let raw = Entry.Kind.telegram.rawValue
+            for e in (try? context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.kindRaw == raw }))) ?? []
+                where e.chatKey == "private" {
+                if let name = e.senderName, let id = pairedIDs[name] { e.chatKey = String(id) }
+            }
+            try? context.save()
+        }
         let raw = Entry.Kind.telegram.rawValue
         let entries = ((try? context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.kindRaw == raw }))) ?? [])
             .filter { $0.chatKey == nil || $0.project?.kind != .telegram }
