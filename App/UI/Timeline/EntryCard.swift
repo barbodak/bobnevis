@@ -3,82 +3,101 @@ import BobnevisCore
 import BobnevisStorage
 import SwiftUI
 
-/// One transcript in the timeline: header (source · time · duration) and the text.
-struct EntryCard: View {
+/// One section of a project document: a slim header line (source · date · duration,
+/// actions on hover) followed by its editable text.
+struct DocumentSection: View {
     @Environment(AppModel.self) private var app
     @Bindable var entry: Entry
     @State private var hovering = false
     @State private var copied = false
     @State private var wiggle = 0
+    @State private var draft = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+        VStack(alignment: .leading, spacing: 10) {
             header
             content
         }
-        .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .clayCard()
         .modifier(Wiggle(trigger: wiggle))
-        .offset(y: hovering ? -2 : 0)
-        .animation(Motion.boing, value: hovering)
         .onHover { hovering = $0 }
+        .onAppear { draft = entry.text }
+        .onChange(of: entry.text) { _, new in if new != draft { draft = new } }
     }
 
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.accent)
-                .frame(width: 26, height: 26)
+                .frame(width: 20, height: 20)
                 .background(Circle().fill(Theme.accentSoft))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(Theme.Fonts.ui(13, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened))
+            Text(title)
+                .font(Theme.Fonts.ui(12, weight: .semibold))
+                .foregroundStyle(Theme.inkSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            Text("·").foregroundStyle(Theme.inkTertiary)
+            Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened))
+                .font(Theme.Fonts.ui(11))
+                .foregroundStyle(Theme.inkTertiary)
+            if entry.duration > 0 {
+                Text("·").foregroundStyle(Theme.inkTertiary)
+                Text(entry.duration.clockString)
                     .font(Theme.Fonts.ui(11))
+                    .monospacedDigit()
                     .foregroundStyle(Theme.inkTertiary)
             }
-            if entry.duration > 0 {
-                Chip(text: entry.duration.clockString, systemImage: "clock")
+            if entry.isEdited {
+                Chip(text: String(localized: "Edited"), systemImage: "pencil", tint: Theme.accent, fill: Theme.accentSoft)
             }
             Spacer(minLength: 0)
             actions
                 .opacity(hovering || copied ? 1 : 0)
                 .animation(.easeOut(duration: 0.15), value: hovering)
         }
+        .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
     }
 
     private var actions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             if !entry.text.isEmpty {
-                IconButton(systemName: copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy text")) {
+                IconButton(systemName: copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy text"), size: 26) {
                     copy(entry.text)
                 }
             }
-            if app.queue.canRetranscribe(entry) {
-                IconButton(systemName: "arrow.clockwise", help: String(localized: "Transcribe again with the current model")) {
-                    app.queue.retranscribe(entry)
+            if !entry.segments.isEmpty, entry.kind == .video || entry.kind == .file {
+                IconButton(systemName: "captions.bubble", help: String(localized: "Save subtitles…"), size: 26) {
+                    SubtitleExport.save(entry)
                 }
             }
             Menu {
+                if entry.isEdited {
+                    Button("Restore original transcript") { entry.restoreOriginal(); draft = entry.text }
+                }
                 if !entry.segments.isEmpty {
                     Button("Copy with timestamps") { copy(TranscriptExport.timestamped(entry)) }
+                    Button("Save subtitles…") { SubtitleExport.save(entry) }
+                    if entry.kind == .video, entry.sourceBookmark != nil {
+                        Button("Save subtitles next to the video") { SubtitleExport.saveNextToSource(entry) }
+                    }
                 }
-                Button("Delete", role: .destructive) {
+                if app.queue.canRetranscribe(entry) {
+                    Button("Transcribe again with the current model") { app.queue.retranscribe(entry) }
+                }
+                Divider()
+                Button("Delete section", role: .destructive) {
                     app.context.delete(entry)
                     try? app.context.save()
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.inkSecondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 26, height: 26)
                     .contentShape(Circle())
             }
             .menuStyle(.borderlessButton)
@@ -115,12 +134,15 @@ struct EntryCard: View {
             Label(entry.errorMessage ?? String(localized: "Something went wrong."), systemImage: "exclamationmark.triangle")
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.recording)
-        } else if entry.text.isEmpty {
+        } else if entry.text.isEmpty && entry.originalText == nil {
             Text(entry.errorMessage ?? String(localized: "No speech found."))
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
         } else {
-            TranscriptText(text: entry.text)
+            EditableTranscript(text: $draft) { newText in
+                entry.userEdited(to: newText)
+                try? app.context.save()
+            }
         }
     }
 
@@ -129,18 +151,21 @@ struct EntryCard: View {
     private var icon: String {
         switch entry.kind {
         case .file: return "waveform"
+        case .video: return "film"
         case .live: return "mic.fill"
         case .dictation: return "keyboard"
+        case .telegram: return "paperplane.fill"
         }
     }
 
     private var title: String {
         switch entry.kind {
-        case .file: return entry.sourceName ?? String(localized: "Audio file")
+        case .file, .video: return entry.sourceName ?? String(localized: "Audio file")
         case .live: return String(localized: "Live recording")
         case .dictation:
             if let app = entry.sourceName { return String(localized: "Dictation in \(app)") }
             return String(localized: "Dictation")
+        case .telegram: return entry.sourceName ?? "Telegram"
         }
     }
 
@@ -164,7 +189,21 @@ struct EntryCard: View {
     }
 }
 
-/// Transcript body text: thin Persian type, right-to-left when the text is Persian, selectable.
+/// The editable text body of a section, in the user's transcript font.
+struct EditableTranscript: View {
+    @Binding var text: String
+    var onCommit: (String) -> Void
+    @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
+    @AppStorage(Prefs.Key.transcriptWeight) private var weight = "light"
+    @AppStorage(Prefs.Key.transcriptSize) private var size = 17.0
+
+    var body: some View {
+        DocumentTextView(text: $text, font: Theme.transcriptNSFont(typeface: typeface, weight: weight, size: size),
+                         textColor: NSColor(Theme.ink), lineSpacing: size * 0.45, onCommit: onCommit)
+    }
+}
+
+/// Read-only transcript text (progress previews, settings preview, live tail).
 struct TranscriptText: View {
     let text: String
     var dimmed = false
@@ -186,40 +225,42 @@ struct TranscriptText: View {
     }
 }
 
-/// The streaming card shown while recording from the microphone inside a project.
-struct LiveRecordingCard: View {
+/// The section that streams while recording from the microphone or system audio.
+struct LiveSection: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let u = app.recorder.update
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            HStack(spacing: Theme.Spacing.s) {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(Theme.recording))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Circle().fill(Theme.recording).frame(width: 8, height: 8)
+                    .modifier(Blink())
                 Text("Listening…")
-                    .font(Theme.Fonts.ui(13, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .font(Theme.Fonts.ui(12, weight: .semibold))
+                    .foregroundStyle(Theme.inkSecondary)
                 LevelBars(level: u.level, color: Theme.recording)
                 Spacer()
-                Chip(text: u.elapsed.clockString, systemImage: "clock")
+                Text(u.elapsed.clockString)
+                    .font(Theme.Fonts.ui(11))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.inkTertiary)
             }
             if u.fullText.isEmpty {
                 Text("Start speaking. Your words will appear here.")
                     .font(Theme.Fonts.ui(13))
                     .foregroundStyle(Theme.inkTertiary)
+                    .farsiAligned()
             } else {
                 TranscriptText(text: u.confirmed, tail: u.tentative)
             }
         }
-        .padding(Theme.Spacing.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clayCard()
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
-                .strokeBorder(Theme.recording.opacity(0.35), lineWidth: 1.5)
-        )
+    }
+}
+
+struct Blink: ViewModifier {
+    @State private var on = true
+    func body(content: Content) -> some View {
+        content.opacity(on ? 1 : 0.25)
+            .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { on = false } }
     }
 }

@@ -124,3 +124,29 @@ final class SpeechChunkerTests: XCTestCase {
         XCTAssertEqual(SpeechChunker.chunks(for: [Float](repeating: 0.1, count: 16_000 * 10)).count, 1)
     }
 }
+
+final class SubtitleBuilderTests: XCTestCase {
+    func testCuesRespectLimits() {
+        let text = (1 ... 40).map { "کلمه\($0)" }.joined(separator: " ")
+        let cues = SubtitleBuilder.cues(from: [TranscriptSegment(start: 0, end: 20, text: text)])
+        XCTAssertGreaterThan(cues.count, 2)
+        for cue in cues {
+            XCTAssertLessThanOrEqual(cue.lines.count, 2)
+            XCTAssertLessThanOrEqual(cue.end - cue.start, 6.01)
+            for line in cue.lines { XCTAssertLessThanOrEqual(line.count, 50) }
+        }
+        for (a, b) in zip(cues, cues.dropFirst()) { XCTAssertLessThanOrEqual(a.end, b.start + 0.001) }
+    }
+
+    func testSRTFormat() {
+        let srt = SubtitleBuilder.srt([.init(start: 1.5, end: 3.25, lines: ["Hello"])])
+        XCTAssertEqual(srt, "1\n00:00:01,500 --> 00:00:03,250\nHello\n")
+    }
+
+    func testUsesWordTimings() {
+        let words = [TranscriptWord(start: 0, end: 0.5, text: "سلام."), TranscriptWord(start: 5, end: 5.5, text: "خوبی؟")]
+        let cues = SubtitleBuilder.cues(from: [TranscriptSegment(start: 0, end: 6, text: "سلام. خوبی؟", words: words)])
+        XCTAssertEqual(cues.count, 2) // the 4.5 s pause splits them
+        XCTAssertEqual(cues[1].start, 5)
+    }
+}

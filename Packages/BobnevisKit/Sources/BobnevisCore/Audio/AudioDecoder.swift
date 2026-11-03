@@ -24,7 +24,14 @@ public enum AudioDecoder {
     public static let supportedExtensions: Set<String> = [
         "wav", "wave", "aif", "aiff", "aifc", "caf", "m4a", "mp4", "m4v", "mov",
         "mp3", "aac", "flac", "ogg", "oga", "opus", "3gp", "amr", "webm",
+        "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "wma",
     ]
+
+    public static let videoExtensions: Set<String> = [
+        "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "3gp",
+    ]
+
+    public static func isVideo(_ url: URL) -> Bool { videoExtensions.contains(url.pathExtension.lowercased()) }
 
     public static func decode(url: URL) async throws -> [Float] {
         let ext = url.pathExtension.lowercased()

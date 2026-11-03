@@ -49,7 +49,7 @@ enum TranscriptExport {
         let when = entry.createdAt.formatted(date: .abbreviated, time: .shortened)
         let name: String
         switch entry.kind {
-        case .file: name = entry.sourceName ?? "Audio"
+        case .file, .video, .telegram: name = entry.sourceName ?? "Audio"
         case .live: name = String(localized: "Live recording")
         case .dictation: name = String(localized: "Dictation")
         }

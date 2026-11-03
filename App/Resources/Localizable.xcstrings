@@ -1591,6 +1591,106 @@
         }
       }
     },
+    "Edited": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ویرایش‌شده"
+          }
+        }
+      }
+    },
+    "Save subtitles…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذخیرهٔ زیرنویس…"
+          }
+        }
+      }
+    },
+    "Restore original transcript": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بازگرداندن متن اصلی"
+          }
+        }
+      }
+    },
+    "Save subtitles next to the video": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذخیرهٔ زیرنویس کنار ویدیو"
+          }
+        }
+      }
+    },
+    "Delete section": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف این بخش"
+          }
+        }
+      }
+    },
+    "Automatically save subtitles next to dropped videos": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذخیرهٔ خودکار زیرنویس کنار ویدیوها"
+          }
+        }
+      }
+    },
+    "Microphone ": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میکروفون"
+          }
+        }
+      }
+    },
+    "System audio": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدای سیستم"
+          }
+        }
+      }
+    },
+    "Mic + system": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میکروفون + صدای سیستم"
+          }
+        }
+      }
+    },
+    "Record from": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضبط از"
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "fa": {

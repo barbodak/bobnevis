@@ -43,7 +43,7 @@ public final class Project {
 @Model
 public final class Entry {
     public enum Kind: String, Codable, Sendable {
-        case file, live, dictation
+        case file, video, live, dictation, telegram
     }
 
     public enum Status: String, Codable, Sendable {
@@ -64,6 +64,9 @@ public final class Entry {
     public var errorMessage: String?
     /// Bookmark to the original file so it can be re-transcribed (the app never copies audio).
     public var sourceBookmark: Data?
+    /// The machine transcript as it was before the user's first edit (nil = never edited).
+    public var originalText: String?
+    public var editedAt: Date?
     public var project: Project?
 
     public init(kind: Kind, sourceName: String? = nil, status: Status = .done) {
@@ -89,6 +92,24 @@ public final class Entry {
         set { segmentsData = try? JSONEncoder().encode(newValue) }
     }
 
+    public var isEdited: Bool { originalText != nil && originalText != text }
+
+    /// Records a user edit, keeping the first machine transcript as the original.
+    public func userEdited(to newText: String) {
+        guard newText != text else { return }
+        if originalText == nil { originalText = text }
+        text = newText
+        editedAt = Date()
+    }
+
+    /// Puts the machine transcript back.
+    public func restoreOriginal() {
+        guard let originalText else { return }
+        text = originalText
+        self.originalText = nil
+        editedAt = nil
+    }
+
     public func apply(_ transcript: Transcript, text: String, modelID: String?) {
         self.text = text
         self.segments = transcript.segments
@@ -97,6 +118,8 @@ public final class Entry {
         self.modelID = modelID
         self.status = .done
         self.errorMessage = nil
+        self.originalText = nil   // a fresh transcription replaces any edits
+        self.editedAt = nil
     }
 }
 

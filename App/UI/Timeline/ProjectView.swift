@@ -1,10 +1,12 @@
+import AppKit
 import BobnevisCore
 import BobnevisStorage
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A project's transcripts stacked like a conversation, with the composer at the bottom.
+/// A project is one document: every file, recording or dictation is a section of the
+/// same continuous, editable text body (not a chat).
 struct ProjectView: View {
     @Environment(AppModel.self) private var app
     @Bindable var project: Project
@@ -15,30 +17,36 @@ struct ProjectView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: Theme.Spacing.l) {
+                    VStack(alignment: .leading, spacing: 0) {
                         ProjectHeader(project: project)
-                            .padding(.top, Theme.Spacing.l)
+                            .padding(.bottom, Theme.Spacing.l)
 
                         if entries.isEmpty && !app.recorder.isRecording(in: project) {
                             EmptyProjectView { showImporter = true }
                         }
 
-                        ForEach(entries) { entry in
-                            EntryCard(entry: entry)
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            if index > 0 { SectionDivider() }
+                            DocumentSection(entry: entry)
                                 .id(entry.id)
                                 .transition(.toyDrop)
                         }
 
                         if app.recorder.isRecording(in: project) {
-                            LiveRecordingCard()
+                            if !entries.isEmpty { SectionDivider() }
+                            LiveSection()
                                 .id("live")
                                 .transition(.toyDrop)
                         }
 
-                        Color.clear.frame(height: 8).id("bottom")
+                        Color.clear.frame(height: 24).id("bottom")
                     }
-                    .frame(maxWidth: Theme.contentWidth)
+                    .padding(.horizontal, 56)
+                    .padding(.vertical, 40)
+                    .frame(maxWidth: Theme.contentWidth + 112, alignment: .leading)
+                    .background(DocumentPaper())
                     .padding(.horizontal, Theme.Spacing.xl)
+                    .padding(.top, Theme.Spacing.l)
                     .frame(maxWidth: .infinity)
                     .animation(Motion.boing, value: entries.map(\.id))
                     .animation(Motion.boing, value: app.recorder.isRecording(in: project))
@@ -49,7 +57,6 @@ struct ProjectView: View {
                 .onChange(of: app.recorder.update.confirmed) { _, _ in
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             }
 
             ComposerBar(project: project, onAddFiles: { showImporter = true })
@@ -65,44 +72,71 @@ struct ProjectView: View {
             return true
         } isTargeted: { isDropTargeted = $0 }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: [.audio, .movie, .audiovisualContent, UTType(filenameExtension: "ogg") ?? .audio, UTType(filenameExtension: "opus") ?? .audio],
+                      allowedContentTypes: Self.importTypes,
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { app.queue.add(urls, to: project) }
         }
         .navigationTitle(project.title)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                ExportMenu(project: project)
-            }
+            ToolbarItem(placement: .primaryAction) { ExportMenu(project: project) }
         }
     }
 
+    static var importTypes: [UTType] {
+        [.audio, .movie, .video, .audiovisualContent, .mpeg4Movie, .quickTimeMovie]
+            + ["ogg", "opus", "mkv", "webm", "avi", "flac"].compactMap { UTType(filenameExtension: $0) }
+    }
+
     private var entries: [Entry] { project.sortedEntries }
+}
+
+/// The sheet of paper the document sits on.
+struct DocumentPaper: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+            .fill(Theme.card)
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                .strokeBorder(Theme.line, lineWidth: 0.5))
+            .shadow(color: Theme.Palette.navy.opacity(0.05), radius: 1, y: 1)
+            .shadow(color: Theme.Palette.navy.opacity(0.06), radius: 18, y: 8)
+    }
+}
+
+struct SectionDivider: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.line).frame(height: 0.5)
+            Circle().fill(Theme.accent.opacity(0.5)).frame(width: 4, height: 4)
+            Rectangle().fill(Theme.line).frame(height: 0.5)
+        }
+        .padding(.vertical, 22)
+    }
 }
 
 struct ProjectHeader: View {
     @Bindable var project: Project
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             TextField("Project name", text: $project.title)
                 .textFieldStyle(.plain)
-                .font(Theme.Fonts.display(24))
+                .font(Theme.Fonts.display(28))
                 .foregroundStyle(Theme.ink)
             Text(subtitle)
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .disabled(project.kind == .dictations)
+        .farsiAligned(project.title)
+        .disabled(project.kind != .regular)
     }
 
     private var subtitle: String {
         let entries = project.entries ?? []
         let total = entries.reduce(0) { $0 + $1.duration }
-        let count = entries.count
-        if count == 0 { return String(localized: "Created \(project.createdAt.formatted(date: .abbreviated, time: .shortened))") }
-        return String(localized: "\(count) transcripts · \(total.clockString) of audio")
+        if entries.isEmpty {
+            return String(localized: "Created \(project.createdAt.formatted(date: .abbreviated, time: .shortened))")
+        }
+        return String(localized: "\(entries.count) transcripts · \(total.clockString) of audio")
     }
 }
 
@@ -124,11 +158,6 @@ struct EmptyProjectView: View {
         }
         .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
-                .strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 6]))
-        )
-        .padding(.top, Theme.Spacing.xl)
     }
 }
 

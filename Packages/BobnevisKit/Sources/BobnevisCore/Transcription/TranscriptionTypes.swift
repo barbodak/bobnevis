@@ -19,7 +19,7 @@ public enum SpokenLanguage: String, CaseIterable, Codable, Sendable, Identifiabl
     }
 }
 
-public struct TranscriptSegment: Codable, Hashable, Sendable {
+public struct TranscriptWord: Codable, Hashable, Sendable {
     public var start: TimeInterval
     public var end: TimeInterval
     public var text: String
@@ -28,6 +28,26 @@ public struct TranscriptSegment: Codable, Hashable, Sendable {
         self.start = start
         self.end = end
         self.text = text
+    }
+}
+
+public struct TranscriptSegment: Codable, Hashable, Sendable {
+    public var start: TimeInterval
+    public var end: TimeInterval
+    public var text: String
+    /// Word-level timing when the engine provides it (used for subtitles).
+    public var words: [TranscriptWord]?
+
+    public init(start: TimeInterval, end: TimeInterval, text: String, words: [TranscriptWord]? = nil) {
+        self.start = start
+        self.end = end
+        self.text = text
+        self.words = words
+    }
+
+    public func shifted(by offset: TimeInterval) -> TranscriptSegment {
+        TranscriptSegment(start: start + offset, end: end + offset, text: text,
+                          words: words?.map { TranscriptWord(start: $0.start + offset, end: $0.end + offset, text: $0.text) })
     }
 }
 

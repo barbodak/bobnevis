@@ -131,6 +131,12 @@ enum Theme {
         return .custom(face.postScriptName(w), size: size)
     }
 
+    static func transcriptNSFont(typeface: String, weight: String, size: Double) -> NSFont {
+        let face = Typeface(rawValue: typeface) ?? .vazirmatn
+        let w = FarsiWeight(rawValue: weight) ?? .light
+        return NSFont(name: face.postScriptName(w), size: size) ?? .systemFont(ofSize: size)
+    }
+
     enum FarsiWeight: String, CaseIterable, Identifiable {
         case thin, extraLight, light, regular, medium, bold
         var id: String { rawValue }

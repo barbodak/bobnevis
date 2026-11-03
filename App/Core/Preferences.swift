@@ -24,6 +24,8 @@ enum Prefs {
         static let transcriptSize = "transcriptSize"
         static let appLanguage = "appLanguage"            // "fa" or "en"
         static let appearance = "appearance"              // system / light / dark
+        static let autoSaveSubtitles = "autoSaveSubtitles"
+        static let recordingSource = "recordingSource"    // mic / system / both
     }
 
     /// Applies the UI language before any localized string is loaded (called first thing

@@ -89,9 +89,7 @@ public extension TranscriptionEngine {
             let offset = AudioDecoder.duration(ofSamples: chunk.start)
             let result = try await transcribe(samples: piece, language: language, mode: .accurate, progress: nil)
             detectedLanguage = detectedLanguage ?? result.language
-            segments += result.segments.map {
-                TranscriptSegment(start: $0.start + offset, end: $0.end + offset, text: $0.text)
-            }
+            segments += result.segments.map { $0.shifted(by: offset) }
             progress?(TranscriptionProgressUpdate(
                 fraction: Double(i + 1) / Double(chunks.count),
                 partialText: segments.map(\.text).joined(separator: " ")))

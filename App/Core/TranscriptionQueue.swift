@@ -32,7 +32,7 @@ final class TranscriptionQueue {
         guard let app else { return }
         let accepted = urls.filter { AudioDecoder.supportedExtensions.contains($0.pathExtension.lowercased()) }
         for url in accepted {
-            let entry = Entry(kind: .file, sourceName: url.lastPathComponent, status: .queued)
+            let entry = Entry(kind: AudioDecoder.isVideo(url) ? .video : .file, sourceName: url.lastPathComponent, status: .queued)
             entry.sourceBookmark = try? url.bookmarkData()
             entry.project = project
             app.context.insert(entry)
@@ -45,7 +45,7 @@ final class TranscriptionQueue {
 
     /// Runs a finished or failed file entry again (e.g. after switching models).
     func retranscribe(_ entry: Entry) {
-        guard entry.kind == .file, let bookmark = entry.sourceBookmark else { return }
+        guard entry.kind == .file || entry.kind == .video, let bookmark = entry.sourceBookmark else { return }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
             entry.status = .failed
@@ -60,7 +60,7 @@ final class TranscriptionQueue {
     }
 
     func canRetranscribe(_ entry: Entry) -> Bool {
-        entry.kind == .file && entry.sourceBookmark != nil && live[entry.id] == nil
+        (entry.kind == .file || entry.kind == .video) && entry.sourceBookmark != nil && live[entry.id] == nil
     }
 
     func cancel(_ entry: Entry) {
@@ -110,6 +110,8 @@ final class TranscriptionQueue {
             entry.apply(normalized, text: normalizer.normalize(transcript.text), modelID: app.models.selectedModel.id)
             if transcript.text.isEmpty {
                 entry.errorMessage = String(localized: "No speech was found in this file.")
+            } else if entry.kind == .video, UserDefaults.standard.bool(forKey: Prefs.Key.autoSaveSubtitles) {
+                SubtitleExport.write(entry, nextTo: url)
             }
         } catch {
             entry.status = .failed
