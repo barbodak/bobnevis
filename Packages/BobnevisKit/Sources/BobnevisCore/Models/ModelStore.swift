@@ -49,7 +49,7 @@ public final class ModelStore {
         refreshInstalled()
     }
 
-    public static var defaultBaseURL: URL {
+    nonisolated public static var defaultBaseURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Bobnevis/Models", isDirectory: true)
     }

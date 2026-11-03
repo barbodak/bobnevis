@@ -1591,6 +1591,16 @@
         }
       }
     },
+    "Password field: the text was copied instead of typed.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این یک فیلد رمز است؛ متن به‌جای تایپ کپی شد."
+          }
+        }
+      }
+    },
     "Restart Bobnevis to apply.": {
       "localizations": {
         "fa": {

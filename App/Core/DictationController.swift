@@ -188,7 +188,11 @@ final class DictationController {
             if !LiveTyper.isTrusted {
                 message = String(localized: "Copied to clipboard. Allow Accessibility so Bobnevis can type for you.")
             } else if case .abandoned(let reason) = typer.state {
-                message = reason
+                switch reason {
+                case .noPermission: message = String(localized: "Copied to clipboard. Allow Accessibility so Bobnevis can type for you.")
+                case .secureField: message = String(localized: "Password field: the text was copied instead of typed.")
+                case .focusMoved: message = String(localized: "Focus moved, so the rest was copied to the clipboard.")
+                }
             } else {
                 message = String(localized: "Copied to clipboard")
             }

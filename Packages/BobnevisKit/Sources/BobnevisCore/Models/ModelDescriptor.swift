@@ -73,9 +73,9 @@ public enum ModelCatalog {
     /// MLX Whisper models already in the Hugging Face cache (downloaded by mlx_whisper or
     /// huggingface-cli). They're used in place, never copied.
     public static func localMLXModels() -> [(ModelDescriptor, URL)] {
+        var found: [(ModelDescriptor, URL)] = bobnevisMLXModels()
         let hub = hubCacheURL
-        guard let repos = try? FileManager.default.contentsOfDirectory(atPath: hub.path) else { return [] }
-        var found: [(ModelDescriptor, URL)] = []
+        guard let repos = try? FileManager.default.contentsOfDirectory(atPath: hub.path) else { return found }
         for dir in repos.sorted() where dir.hasPrefix("models--") && dir.lowercased().contains("whisper") {
             let snapshots = hub.appendingPathComponent(dir).appendingPathComponent("snapshots")
             guard let revs = try? FileManager.default.contentsOfDirectory(atPath: snapshots.path) else { continue }
@@ -97,6 +97,28 @@ public enum ModelCatalog {
             }
         }
         return found
+    }
+
+    /// Folder for MLX models converted by Bobnevis (e.g. Persian fine-tunes):
+    /// ~/Library/Application Support/Bobnevis/Models/mlx/<name>/{config.json, weights.safetensors}
+    public static var bobnevisMLXFolder: URL {
+        ModelStore.defaultBaseURL.appendingPathComponent("mlx", isDirectory: true)
+    }
+
+    static func bobnevisMLXModels() -> [(ModelDescriptor, URL)] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: bobnevisMLXFolder.path) else { return [] }
+        return names.sorted().compactMap { name in
+            let folder = bobnevisMLXFolder.appendingPathComponent(name)
+            guard fm.fileExists(atPath: folder.appendingPathComponent("weights.safetensors").path),
+                  fm.fileExists(atPath: folder.appendingPathComponent("config.json").path) else { return nil }
+            let info = (try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("bobnevis.json")))) as? [String: String]
+            return (ModelDescriptor(
+                displayName: info?["displayName"] ?? name,
+                subtitle: info?["subtitle"] ?? "MLX",
+                engine: .mlx, repo: "local/\(name)", variant: "mlx",
+                approximateSizeMB: 0, isRecommended: info?["recommended"] == "true"), folder)
+        }
     }
 
     static var hubCacheURL: URL {

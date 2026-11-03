@@ -15,8 +15,12 @@ public final class LiveTyper {
     public enum State: Equatable {
         case idle
         case typing
-        /// Focus moved to another app or a secure field; nothing more will be typed.
-        case abandoned(String)
+        /// Typing isn't possible (any more); the caller should copy the text instead.
+        case abandoned(Reason)
+    }
+
+    public enum Reason: Equatable, Sendable {
+        case noPermission, secureField, focusMoved
     }
 
     public private(set) var state: State = .idle
@@ -60,7 +64,7 @@ public final class LiveTyper {
     public func begin() -> Bool {
         typed = ""
         guard Self.isTrusted else {
-            state = .abandoned("Bobnevis needs Accessibility permission to type into other apps.")
+            state = .abandoned(.noPermission)
             return false
         }
         let front = NSWorkspace.shared.frontmostApplication
@@ -68,7 +72,7 @@ public final class LiveTyper {
         targetElement = FocusInspector.focusedElement()
         stripBidi = FocusInspector.prefersPlainText(bundleID: front?.bundleIdentifier)
         if FocusInspector.focusedElementIsSecure() {
-            state = .abandoned("This is a password field, so dictation is off here.")
+            state = .abandoned(.secureField)
             return false
         }
         state = .typing
@@ -89,7 +93,7 @@ public final class LiveTyper {
     private func apply(_ target: String, final: Bool) {
         guard state == .typing else { return }
         guard focusUnchanged() else {
-            state = .abandoned("Focus moved, so the rest was copied to the clipboard.")
+            state = .abandoned(.focusMoved)
             return
         }
         let desired = stripBidi ? PersianNormalizer.stripBidiControls(target) : target
