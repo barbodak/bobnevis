@@ -2411,6 +2411,776 @@
         }
       }
     },
+    "Add file": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزودن فایل"
+          }
+        }
+      }
+    },
+    "Record": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضبط"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف"
+          }
+        }
+      }
+    },
+    "Start recording": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شروع ضبط"
+          }
+        }
+      }
+    },
+    "On this Mac": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "روی این مک"
+          }
+        }
+      }
+    },
+    "Installed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نصب شده"
+          }
+        }
+      }
+    },
+    "Download failed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دانلود ناموفق بود"
+          }
+        }
+      }
+    },
+    "Retry": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تلاش دوباره"
+          }
+        }
+      }
+    },
+    "Download this model": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دانلود این مدل"
+          }
+        }
+      }
+    },
+    "This Mac may not have enough memory for this model.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ممکن است حافظهٔ این مک برای این مدل کافی نباشد."
+          }
+        }
+      }
+    },
+    "MLX · GPU": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MLX · پردازندهٔ گرافیکی"
+          }
+        }
+      }
+    },
+    "CoreML · Neural Engine": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CoreML · موتور عصبی"
+          }
+        }
+      }
+    },
+    "%@ MB": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ مگابایت"
+          }
+        }
+      }
+    },
+    "%@ GB": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ گیگابایت"
+          }
+        }
+      }
+    },
+    "Skip": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رد شدن"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قبلی"
+          }
+        }
+      }
+    },
+    "Next": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعدی"
+          }
+        }
+      }
+    },
+    "Download a model to continue": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای ادامه، یک مدل دانلود کنید"
+          }
+        }
+      }
+    },
+    "Hi, I'm Nevi!": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سلام، من نِوی‌ام!"
+          }
+        }
+      }
+    },
+    "Welcome to Bobnevis. I turn Farsi speech into text: from files, live recordings, or straight into any app.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به باب‌نویس خوش آمدی! حرف‌های فارسی‌ات را به متن تبدیل می‌کنم: از فایل، از ضبط زنده، یا مستقیم در هر برنامه‌ای."
+          }
+        }
+      }
+    },
+    "Private by design": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خصوصی از پایه"
+          }
+        }
+      }
+    },
+    "Everything happens on this Mac. No account, no cloud, and your audio never leaves your computer.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همه‌چیز روی همین مک انجام می‌شود. نه حساب کاربری، نه فضای ابری؛ صدایت هیچ‌وقت از کامپیوترت بیرون نمی‌رود."
+          }
+        }
+      }
+    },
+    "Projects are documents": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هر پروژه یک سند است"
+          }
+        }
+      }
+    },
+    "Each project is one document made of sections. Fix any word by hand; the original is kept, so you can always restore it.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هر پروژه سندی است از چند بخش. هر کلمه‌ای را خودت درست کن؛ متن اصلی نگه داشته می‌شود و هر وقت بخواهی برمی‌گردد."
+          }
+        }
+      }
+    },
+    "Files and videos": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فایل‌ها و ویدیوها"
+          }
+        }
+      }
+    },
+    "Drop voice notes, podcasts or videos on a project. Bobnevis writes it all down and can export .srt subtitles for your videos.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام صوتی، پادکست یا ویدیو را روی پروژه بینداز. باب‌نویس همه را می‌نویسد و برای ویدیوهایت زیرنویس ‎.srt‎ هم می‌سازد."
+          }
+        }
+      }
+    },
+    "Record live": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضبط زنده"
+          }
+        }
+      }
+    },
+    "Record from your microphone, your Mac's sound, or both. Recordings keep their audio, and playback highlights each word as it's spoken.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "از میکروفون، صدای مک، یا هر دو ضبط کن. صدای ضبط‌ها نگه داشته می‌شود و هنگام پخش، هر کلمه همان لحظه که گفته می‌شود پررنگ می‌شود."
+          }
+        }
+      }
+    },
+    "Speakers and auto-titles": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوینده‌ها و عنوان خودکار"
+          }
+        }
+      }
+    },
+    "Bobnevis tells speakers apart (rename them as you like) and retitles the project every 50 words. Right-click the title for a fresh one.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باب‌نویس گوینده‌ها را از هم جدا می‌کند (هر اسمی خواستی رویشان بگذار) و هر ۵۰ کلمه عنوان پروژه را تازه می‌کند. برای عنوان تازه، روی عنوان راست‌کلیک کن."
+          }
+        }
+      }
+    },
+    "Dictation anywhere": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیکته در هر جا"
+          }
+        }
+      }
+    },
+    "Press your shortcut in any app and talk: words type in as you speak. Tap to start and stop, or hold while you talk.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در هر برنامه‌ای میان‌بُرت را بزن و حرف بزن؛ کلمه‌ها همان‌طور که می‌گویی تایپ می‌شوند. یک بار بزن برای شروع و پایان، یا موقع حرف زدن نگه دار."
+          }
+        }
+      }
+    },
+    "Hi!": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سلام!"
+          }
+        }
+      }
+    },
+    "No account": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بدون حساب کاربری"
+          }
+        }
+      }
+    },
+    "No cloud": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بدون فضای ابری"
+          }
+        }
+      }
+    },
+    "Restore original": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بازگرداندن متن اصلی"
+          }
+        }
+      }
+    },
+    "Subtitles": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زیرنویس"
+          }
+        }
+      }
+    },
+    "Both": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هر دو"
+          }
+        }
+      }
+    },
+    "Sara": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سارا"
+          }
+        }
+      }
+    },
+    "Speaker 1": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوینده ۱"
+          }
+        }
+      }
+    },
+    "Speaker 2": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوینده ۲"
+          }
+        }
+      }
+    },
+    "New title": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عنوان تازه"
+          }
+        }
+      }
+    },
+    "Notes": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یادداشت‌ها"
+          }
+        }
+      }
+    },
+    "tap or hold": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بزن یا نگه دار"
+          }
+        }
+      }
+    },
+    "cancels": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لغو می‌کند"
+          }
+        }
+      }
+    },
+    "pastes the last one": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخرین متن را می‌چسباند"
+          }
+        }
+      }
+    },
+    "Space": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فاصله"
+          }
+        }
+      }
+    },
+    "Right ⌥": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌥ راست"
+          }
+        }
+      }
+    },
+    "Pick your shortcut": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میان‌بُرت را انتخاب کن"
+          }
+        }
+      }
+    },
+    "This is the key you'll press to dictate. It works right away, and you can change it later in Settings.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این کلیدی است که برای دیکته می‌زنی. همین حالا کار می‌کند و بعداً هم می‌توانی در تنظیمات عوضش کنی."
+          }
+        }
+      }
+    },
+    "Option + Space": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option + فاصله"
+          }
+        }
+      }
+    },
+    "Easy to reach with your thumb": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "با شست راحت در دسترس است"
+          }
+        }
+      }
+    },
+    "Option + F5": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option + F5"
+          }
+        }
+      }
+    },
+    "Never clashes with typing": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هیچ‌وقت با تایپ قاطی نمی‌شود"
+          }
+        }
+      }
+    },
+    "Right Option alone": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فقط Option راست"
+          }
+        }
+      }
+    },
+    "One key; needs Accessibility": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تک‌کلید؛ دسترسی‌پذیری لازم دارد"
+          }
+        }
+      }
+    },
+    "My own shortcut…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میان‌بُر دلخواه خودم…"
+          }
+        }
+      }
+    },
+    "Press any keys you like": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هر کلیدی دوست داری بزن"
+          }
+        }
+      }
+    },
+    "Not set": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنظیم نشده"
+          }
+        }
+      }
+    },
+    "Almost there!": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تقریباً تمام شد!"
+          }
+        }
+      }
+    },
+    "Two quick permissions so Bobnevis can hear you and type for you. You can also grant them later.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دو اجازهٔ کوتاه تا باب‌نویس صدایت را بشنود و برایت تایپ کند. بعداً هم می‌توانی بدهی."
+          }
+        }
+      }
+    },
+    "Send voice notes to your own bot and get text back.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام صوتی را به ربات خودت بفرست و متنش را بگیر."
+          }
+        }
+      }
+    },
+    "AI tools (MCP)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابزارهای هوش مصنوعی (MCP)"
+          }
+        }
+      }
+    },
+    "Let Claude and other AI apps read your transcripts.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بگذار Claude و دیگر برنامه‌های هوش مصنوعی متن‌هایت را بخوانند."
+          }
+        }
+      }
+    },
+    "In Settings": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در تنظیمات"
+          }
+        }
+      }
+    },
+    "Intro": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آشنایی"
+          }
+        }
+      }
+    },
+    "Show the Intro": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش آشنایی با برنامه"
+          }
+        }
+      }
+    },
+    "Show the intro": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش آشنایی با برنامه"
+          }
+        }
+      }
+    },
+    "New here, or want a refresher?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تازه آمده‌ای یا می‌خواهی دوباره مرور کنی؟"
+          }
+        }
+      }
+    },
+    "Change…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغییر…"
+          }
+        }
+      }
+    },
+    "Press your shortcut": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کلیدهای میان‌بُر را فشار بده"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذخیره شد"
+          }
+        }
+      }
+    },
+    "e.g. ⌥ F5": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مثلاً ⌥ F5"
+          }
+        }
+      }
+    },
+    "Hold modifiers (⌃ ⌥ ⇧ ⌘) and press a key, or tap right ⌥, right ⌘ or fn alone. Esc cancels.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کلیدهای ⌃ ⌥ ⇧ ⌘ را نگه دار و یک کلید بزن، یا فقط ⌥ راست، ⌘ راست یا fn را بزن. Esc لغو می‌کند."
+          }
+        }
+      }
+    },
+    "Hold modifiers (⌃ ⌥ ⇧ ⌘) and press a key. Esc cancels.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کلیدهای ⌃ ⌥ ⇧ ⌘ را نگه دار و یک کلید بزن. Esc لغو می‌کند."
+          }
+        }
+      }
+    },
+    "Add a modifier like ⌥ or ⌘, so normal typing isn't caught.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک کلید کمکی مثل ⌥ یا ⌘ هم بزن تا با تایپ معمولی قاطی نشود."
+          }
+        }
+      }
+    },
+    "On MacBook keyboards the F keys control brightness, sound and so on: hold fn with them, or turn on “Use F1, F2, etc. keys as standard function keys” in System Settings → Keyboard.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در کیبورد مک‌بوک، کلیدهای F نور و صدا و… را کنترل می‌کنند: همراهشان fn را نگه دار، یا در تنظیمات سیستم ← کیبورد گزینهٔ «استفاده از F1، F2 و… به‌عنوان کلیدهای استاندارد» را روشن کن."
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

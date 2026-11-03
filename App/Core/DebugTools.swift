@@ -7,7 +7,9 @@ import SwiftData
 /// Developer helpers, enabled with environment variables (Debug builds only):
 ///   BOBNEVIS_DEMO=1          seed a demo project with sample Farsi transcripts
 ///   BOBNEVIS_SNAPSHOT=path   write a PNG of the main window after launch, then quit
-///   BOBNEVIS_ONBOARDING=1    show the onboarding flow
+///   BOBNEVIS_ONBOARDING=1    show the intro tour (first-run mode) in the main window
+///   BOBNEVIS_ONBOARDING_STEP=n  start the intro tour at step n (0-based)
+///   BOBNEVIS_INTRO=1         open the replayable intro window at launch
 @MainActor
 enum DebugTools {
     static var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -34,6 +36,12 @@ enum DebugTools {
         if let title = env["BOBNEVIS_SELECT"],
            let project = ((try? app.context.fetch(FetchDescriptor<Project>())) ?? []).first(where: { $0.title == title }) {
             app.selectedProjectID = project.id
+        }
+        if env["BOBNEVIS_INTRO"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                NSApp.activate(ignoringOtherApps: true)
+                NotificationCenter.default.post(name: .bobnevisOpenIntro, object: nil)
+            }
         }
         if env["BOBNEVIS_OPEN_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -84,6 +92,14 @@ enum DebugTools {
         if env["BOBNEVIS_HUD_DEMO"] == "1",
            let hud = NSApp.windows.first(where: { $0 is NSPanel && $0.isVisible && $0.level == .statusBar }),
            let view = hud.contentView,
+           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
+        if env["BOBNEVIS_INTRO"] == "1",
+           let intro = NSApp.windows.first(where: { $0.isVisible && ($0.identifier?.rawValue.contains("intro") ?? false) }),
+           let view = intro.contentView?.superview ?? intro.contentView,
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: url)

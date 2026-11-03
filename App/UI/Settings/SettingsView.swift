@@ -6,22 +6,39 @@ import KeyboardShortcuts
 import SwiftUI
 
 struct SettingsView: View {
+    @State private var tab = SettingsView.initialTab
+
+    /// Debug builds: BOBNEVIS_SETTINGS_TAB=models opens that tab (for snapshots).
+    private static var initialTab: String {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["BOBNEVIS_SETTINGS_TAB"] ?? "general"
+        #else
+        "general"
+        #endif
+    }
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettings()
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag("general")
             ModelSettings()
                 .tabItem { Label("Models", systemImage: "cpu") }
+                .tag("models")
             DictationSettings()
                 .tabItem { Label("Dictation", systemImage: "keyboard") }
+                .tag("dictation")
             IntegrationSettings()
                 .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
+                .tag("integrations")
             AIToolsSettings()
                 .tabItem { Label("AI tools", systemImage: "sparkles") }
+                .tag("ai")
             AboutSettings()
                 .tabItem { Label("About", systemImage: "info.circle") }
+                .tag("about")
         }
-        .frame(width: 620, height: 520)
+        .frame(width: 680, height: 560)
         .tint(Theme.accent)
     }
 }
@@ -37,6 +54,7 @@ private struct GeneralSettings: View {
 
     @AppStorage(Prefs.Key.appLanguage) private var appLanguage = "fa"
     @AppStorage(Prefs.Key.appearance) private var appearance = "system"
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
@@ -79,6 +97,13 @@ private struct GeneralSettings: View {
                     get: { SMAppService.mainApp.status == .enabled },
                     set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }))
             }
+            Section {
+                HStack {
+                    Text("New here, or want a refresher?")
+                    Spacer()
+                    Button("Show the intro") { openWindow(id: "intro") }
+                }
+            }
         }
         .formStyle(.grouped)
     }
@@ -91,47 +116,74 @@ private struct ModelSettings: View {
     @State private var customName = ""
 
     var body: some View {
+        let installed = app.models.allModels.filter { app.models.isInstalled($0) }
+        let available = app.models.allModels.filter { !app.models.isInstalled($0) }
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                YourMacLine()
-                Text("Click a downloaded model to use it. Models are stored in ~/Library/Application Support/Bobnevis/Models.")
-                    .font(Theme.Fonts.ui(12))
-                    .foregroundStyle(Theme.inkSecondary)
-                ForEach(app.models.allModels) { model in
-                    ModelRow(model: model)
-                        .contextMenu {
-                            if app.models.isInstalled(model) {
-                                Button("Delete download", role: .destructive) { try? app.models.delete(model) }
-                            }
-                            if model.isCustom {
-                                Button("Remove from list", role: .destructive) { app.models.removeCustomModel(model) }
-                            }
-                            Button("Show in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([app.models.folder(for: model)])
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 6) {
+                    YourMacLine()
+                    Text("Click a downloaded model to use it. Models are stored in ~/Library/Application Support/Bobnevis/Models.")
+                        .font(Theme.Fonts.ui(12))
+                        .foregroundStyle(Theme.inkSecondary)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                GroupBox("Add a custom model") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Any WhisperKit (CoreML) model on Hugging Face, e.g. a Persian fine-tune converted with whisperkittools.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        TextField("Hugging Face repo, e.g. argmaxinc/whisperkit-coreml", text: $customRepo)
-                        TextField("Model folder in the repo, e.g. openai_whisper-large-v3", text: $customVariant)
-                        TextField("Display name (optional)", text: $customName)
-                        Button("Add model") {
-                            app.models.addCustomModel(repo: customRepo.trimmingCharacters(in: .whitespaces),
-                                                      variant: customVariant.trimmingCharacters(in: .whitespaces),
-                                                      displayName: customName)
-                            customRepo = ""; customVariant = ""; customName = ""
-                        }
-                        .disabled(customRepo.isEmpty || customVariant.isEmpty)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+
+                if !installed.isEmpty {
+                    SectionLabel(String(localized: "On this Mac"))
+                    ForEach(installed) { row($0) }
+                }
+                if !available.isEmpty {
+                    SectionLabel(String(localized: "Download"))
+                    ForEach(available) { row($0) }
+                }
+
+                SectionLabel(String(localized: "Add a custom model"))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Any WhisperKit (CoreML) model on Hugging Face, e.g. a Persian fine-tune converted with whisperkittools.")
+                        .font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    TextField("Hugging Face repo, e.g. argmaxinc/whisperkit-coreml", text: $customRepo)
+                    TextField("Model folder in the repo, e.g. openai_whisper-large-v3", text: $customVariant)
+                    TextField("Display name (optional)", text: $customName)
+                    Button("Add model") {
+                        app.models.addCustomModel(repo: customRepo.trimmingCharacters(in: .whitespaces),
+                                                  variant: customVariant.trimmingCharacters(in: .whitespaces),
+                                                  displayName: customName)
+                        customRepo = ""; customVariant = ""; customName = ""
                     }
-                    .textFieldStyle(.roundedBorder)
-                    .padding(6)
+                    .buttonStyle(.claySecondary)
+                    .disabled(customRepo.isEmpty || customVariant.isEmpty)
+                }
+                .textFieldStyle(.roundedBorder)
+                .padding(16)
+                .clayCard(radius: Theme.Radius.medium)
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.l)
+        }
+        .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
+        // Keep the cards from sliding under the Settings tab bar.
+        .clipped()
+        .background(Theme.background)
+    }
+
+    private func row(_ model: ModelDescriptor) -> some View {
+        ModelRow(model: model)
+            .contextMenu {
+                if app.models.isInstalled(model) {
+                    Button("Delete download", role: .destructive) { try? app.models.delete(model) }
+                }
+                if model.isCustom {
+                    Button("Remove from list", role: .destructive) { app.models.removeCustomModel(model) }
+                }
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([app.models.folder(for: model)])
                 }
             }
-            .padding(Theme.Spacing.l)
-        }
     }
 }
 

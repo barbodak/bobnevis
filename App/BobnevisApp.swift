@@ -23,6 +23,17 @@ struct BobnevisApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands { AppCommands(app: delegate.app) }
 
+        Window("Intro", id: "intro") {
+            IntroWindow()
+                .environment(\.locale, Prefs.uiLocale)
+                .environment(delegate.app)
+                .modelContainer(delegate.app.container)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultSize(width: 760, height: 620)
+        .defaultPosition(.center)
+
         Settings {
             SettingsView()
                 .environment(\.layoutDirection, Prefs.uiLayoutDirection)
@@ -83,6 +94,7 @@ enum FontRegistry {
 
 struct AppCommands: Commands {
     let app: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -91,6 +103,9 @@ struct AppCommands: Commands {
         }
         CommandMenu("Dictation") {
             Button("Start or Stop Dictation") { app.dictation.toggle() }
+        }
+        CommandGroup(after: .help) {
+            Button("Show the Intro") { openWindow(id: "intro") }
         }
     }
 }

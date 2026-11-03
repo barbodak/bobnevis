@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @AppStorage(Prefs.Key.onboardingDone) private var onboardingDone = false
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -11,7 +12,7 @@ struct RootView: View {
                 MainView()
                     .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
             } else {
-                OnboardingView { onboardingDone = true }
+                IntroTour(mode: .firstRun) { onboardingDone = true }
                     .modifier(HiddenToolbarBackground())
                     .environment(\.layoutDirection, Prefs.isFarsiUI ? .rightToLeft : .leftToRight)
             }
@@ -20,6 +21,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .onChange(of: app.models.installedIDs) { _, _ in app.loadSelectedModel() }
         .onChange(of: app.models.selectedModelID) { _, _ in app.loadSelectedModel() }
+        .onReceive(NotificationCenter.default.publisher(for: .bobnevisOpenIntro)) { _ in openWindow(id: "intro") }
     }
 }
 
