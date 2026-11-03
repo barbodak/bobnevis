@@ -21,8 +21,9 @@ struct ClayButtonStyle: ButtonStyle {
                     .overlay(Capsule().strokeBorder(.white.opacity(kind == .primary ? 0.25 : 0), lineWidth: 1))
                     .shadow(color: shadow, radius: pressed ? 1 : 6, y: pressed ? 1 : 3)
             )
-            .scaleEffect(pressed ? 0.97 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
+            // Squish like a soft toy when pressed, wobble back on release.
+            .scaleEffect(x: pressed ? 1.06 : 1, y: pressed ? 0.9 : 1)
+            .animation(Motion.jelly, value: pressed)
             .contentShape(Capsule())
     }
 
@@ -73,8 +74,10 @@ struct IconButton: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(hovering ? Theme.selection : .clear))
                 .contentShape(Circle())
+                .scaleEffect(hovering ? 1.12 : 1)
+                .animation(Motion.jelly, value: hovering)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(JellyPressStyle())
         .onHover { hovering = $0 }
         .help(help)
     }
@@ -173,5 +176,14 @@ extension String {
         let map: [Character: Character] = ["0": "۰", "1": "۱", "2": "۲", "3": "۳", "4": "۴",
                                            "5": "۵", "6": "۶", "7": "۷", "8": "۸", "9": "۹"]
         return String(self.map { map[$0] ?? $0 })
+    }
+}
+
+/// Plain button that squishes when pressed.
+struct JellyPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(x: configuration.isPressed ? 1.1 : 1, y: configuration.isPressed ? 0.85 : 1)
+            .animation(Motion.jelly, value: configuration.isPressed)
     }
 }

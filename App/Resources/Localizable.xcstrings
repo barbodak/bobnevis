@@ -26,7 +26,7 @@
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "(یک بار بزنید، یا نگه دارید و حرف بزنید)"
+            "value": "(بزنید، یا نگه دارید)"
           }
         }
       }
@@ -1667,6 +1667,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "English"
+          }
+        }
+      }
+    },
+    "Right ⌥ Option": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌥ سمت راست"
+          }
+        }
+      }
+    },
+    "Fn / 🌐": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fn / 🌐"
+          }
+        }
+      }
+    },
+    "Right ⌘ Command": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌘ سمت راست"
           }
         }
       }

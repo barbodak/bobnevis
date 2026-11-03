@@ -71,6 +71,7 @@ struct ComposerBar: View {
             app.recorder.toggle(in: project)
         } label: {
             ZStack {
+                PulseRings(color: Theme.recording, active: isRecording)
                 Circle()
                     .fill(isRecording ? Theme.recording : Theme.accent)
                     .shadow(color: (isRecording ? Theme.recording : Theme.accent).opacity(0.4), radius: 6, y: 3)
@@ -85,8 +86,9 @@ struct ComposerBar: View {
                 }
             }
             .frame(width: 40, height: 40)
+            .animation(Motion.jelly, value: isRecording)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(JellyPressStyle())
         .help(isRecording ? String(localized: "Stop recording") : String(localized: "Record from the microphone"))
         .disabled(app.recorder.isBusy && !isRecording)
     }

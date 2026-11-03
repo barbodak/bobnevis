@@ -26,13 +26,13 @@ struct ProjectView: View {
                         ForEach(entries) { entry in
                             EntryCard(entry: entry)
                                 .id(entry.id)
-                                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                                        removal: .opacity))
+                                .transition(.toyDrop)
                         }
 
                         if app.recorder.isRecording(in: project) {
                             LiveRecordingCard()
                                 .id("live")
+                                .transition(.toyDrop)
                         }
 
                         Color.clear.frame(height: 8).id("bottom")
@@ -40,7 +40,8 @@ struct ProjectView: View {
                     .frame(maxWidth: Theme.contentWidth)
                     .padding(.horizontal, Theme.Spacing.xl)
                     .frame(maxWidth: .infinity)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.85), value: entries.map(\.id))
+                    .animation(Motion.boing, value: entries.map(\.id))
+                    .animation(Motion.boing, value: app.recorder.isRecording(in: project))
                 }
                 .onChange(of: entries.count) { _, _ in
                     withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -110,7 +111,7 @@ struct EmptyProjectView: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.m) {
-            Mascot(mood: .idle).frame(width: 96, height: 96)
+            LivelyMascot(mood: .idle).frame(width: 96, height: 96)
             Text("Drop voice files here")
                 .font(Theme.Fonts.display(18))
                 .foregroundStyle(Theme.ink)
@@ -136,7 +137,7 @@ struct DropHighlight: View {
         ZStack {
             Theme.accentSoft.opacity(0.35)
             VStack(spacing: 10) {
-                Mascot(mood: .happy).frame(width: 90, height: 90)
+                LivelyMascot(mood: .listening, level: 0.5).frame(width: 90, height: 90)
                 Text("Drop to transcribe")
                     .font(Theme.Fonts.display(18))
                     .foregroundStyle(Theme.ink)

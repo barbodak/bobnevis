@@ -75,7 +75,7 @@ struct DictationHUDView: View {
     @ViewBuilder
     private func content(_ c: DictationController) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Mascot(mood: mood(c.phase))
+            LivelyMascot(mood: mood(c.phase), level: c.update.level)
                 .frame(width: 40, height: 40)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -96,7 +96,7 @@ struct DictationHUDView: View {
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 5)
         )
         .fixedSize()
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: c.phase)
+        .animation(Motion.boing, value: c.phase)
     }
 
     @ViewBuilder

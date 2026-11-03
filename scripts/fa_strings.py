@@ -3,7 +3,7 @@ import json
 FA = {
  "%lld transcripts · %@ of audio": "%lld متن · %@ صدا",
  "%lld%%": "%lld٪",
- "(tap, or hold to talk)": "(یک بار بزنید، یا نگه دارید و حرف بزنید)",
+ "(tap, or hold to talk)": "(بزنید، یا نگه دارید)",
  "2 seconds": "۲ ثانیه", "3 seconds": "۳ ثانیه", "5 seconds": "۵ ثانیه",
  "A quick tap starts dictation and another tap stops it.": "یک ضربهٔ کوتاه دیکته را شروع می‌کند و ضربهٔ بعدی آن را تمام می‌کند.",
  "A recording is already running in Bobnevis.": "یک ضبط دیگر در باب‌نویس در جریان است.",
@@ -124,6 +124,7 @@ FA = {
  "Small and fast. Noticeably less accurate in Persian.": "کوچک و سریع. در فارسی به‌طور محسوسی کم‌دقت‌تر.",
  "Persian fine-tune of Large v3 Turbo. Most accurate for Farsi.": "نسخهٔ تنظیم‌شده برای فارسی از Large v3 Turbo. دقیق‌ترین برای فارسی.",
  "فارسی": "فارسی", "English": "English",
+ "Right ⌥ Option": "⌥ سمت راست", "Fn / 🌐": "Fn / 🌐", "Right ⌘ Command": "⌘ سمت راست",
 }
 strings = {}
 for k, v in FA.items():

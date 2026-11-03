@@ -28,8 +28,8 @@ struct OnboardingView: View {
         }
         .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: step)
+        .background { ZStack { Theme.background; SnowFall() } }
+        .animation(Motion.boing, value: step)
     }
 }
 
@@ -51,7 +51,7 @@ private struct WelcomeStep: View {
     var next: () -> Void
     var body: some View {
         VStack(spacing: Theme.Spacing.l) {
-            Mascot(mood: .happy).frame(width: 150, height: 150)
+            LivelyMascot(mood: .happy).frame(width: 150, height: 150)
             Text("Welcome to Bobnevis")
                 .font(Theme.Fonts.display(30))
                 .foregroundStyle(Theme.ink)

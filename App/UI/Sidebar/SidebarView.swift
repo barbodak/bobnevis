@@ -11,6 +11,7 @@ struct SidebarView: View {
     @Query(sort: \Project.updatedAt, order: .reverse) private var projects: [Project]
     @State private var search = ""
     @State private var renaming: Project?
+    @Namespace private var selectionNS
     @State private var renameText = ""
 
     var body: some View {
@@ -62,8 +63,8 @@ struct SidebarView: View {
     }
 
     private func row(_ project: Project) -> some View {
-        ProjectRow(project: project, isSelected: selection == project.id) {
-            selection = project.id
+        ProjectRow(project: project, isSelected: selection == project.id, selectionNS: selectionNS) {
+            withAnimation(Motion.boing) { selection = project.id }
         }
     }
 
@@ -182,6 +183,7 @@ struct SearchField: View {
 struct ProjectRow: View {
     let project: Project
     let isSelected: Bool
+    var selectionNS: Namespace.ID
     let action: () -> Void
     @State private var hovering = false
 
@@ -212,10 +214,20 @@ struct ProjectRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
-                    .fill(isSelected ? Theme.selection : (hovering ? Theme.selection.opacity(0.45) : .clear))
-            )
+            .background {
+                ZStack {
+                    if hovering && !isSelected {
+                        RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
+                            .fill(Theme.selection.opacity(0.45))
+                    }
+                    if isSelected {
+                        // One pill that slides between rows (matched geometry).
+                        RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
+                            .fill(Theme.selection)
+                            .matchedGeometryEffect(id: "selection", in: selectionNS)
+                    }
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

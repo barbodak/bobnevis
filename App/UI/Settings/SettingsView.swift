@@ -136,7 +136,7 @@ private struct DictationSettings: View {
                 KeyboardShortcuts.Recorder("Dictation shortcut:", name: .toggleDictation)
                 Picker("Also trigger with a single key:", selection: $modifierTrigger) {
                     Text("Off").tag("none")
-                    ForEach(ModifierHotkey.Key.allCases) { Text($0.displayName).tag($0.rawValue) }
+                    ForEach(ModifierHotkey.Key.allCases) { Text(LocalizedStringKey($0.displayName)).tag($0.rawValue) }
                 }
                 .onChange(of: modifierTrigger) { _, _ in app.dictation.configureModifierTrigger() }
                 if modifierTrigger == ModifierHotkey.Key.fn.rawValue {
@@ -210,7 +210,7 @@ private struct IntegrationSettings: View {
 private struct AboutSettings: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.m) {
-            Mascot(mood: .happy).frame(width: 110, height: 110)
+            LivelyMascot(mood: .idle).frame(width: 110, height: 110)
             Text("Bobnevis").font(Theme.Fonts.display(24))
             Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 .font(.caption).foregroundStyle(.secondary)

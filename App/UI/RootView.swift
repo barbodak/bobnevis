@@ -48,7 +48,7 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.l) {
-            Mascot(mood: .idle)
+            LivelyMascot(mood: .idle)
                 .frame(width: 130, height: 130)
             VStack(spacing: 6) {
                 Text("Hi! Drop a voice file or start talking.")
@@ -70,7 +70,7 @@ struct WelcomeView: View {
         }
         .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
+        .background { ZStack { Theme.background; SnowFall() } }
         .dropDestination(for: URL.self) { urls, _ in
             let project = app.createProject()
             app.queue.add(urls, to: project)
@@ -87,7 +87,7 @@ struct DictationTip: View {
             ShortcutKeyCaps()
             if let key = ModifierHotkey.Key(rawValue: UserDefaults.standard.string(forKey: Prefs.Key.modifierTrigger) ?? "") {
                 Text("or")
-                KeyCap(label: key.displayName)
+                KeyCap(label: String(localized: String.LocalizationValue(key.displayName)))
             }
             Text(Prefs.holdToTalk ? "(tap, or hold to talk)" : "")
         }

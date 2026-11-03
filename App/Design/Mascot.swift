@@ -9,6 +9,10 @@ struct Mascot: View {
     enum Mood { case idle, listening, thinking, sleeping, happy }
     var mood: Mood = .idle
     var showsScarf = true
+    /// Animation inputs (driven by `LivelyMascot`).
+    var blink = false
+    var beakOpen: CGFloat = 0      // 0…1
+    var wingFlap: Double = 0       // extra degrees
 
     private enum C {
         static let body = Color(red: 0.11, green: 0.14, blue: 0.25)
@@ -36,8 +40,8 @@ struct Mascot: View {
                 foot(s).offset(x: 11 * s, y: 40 * s)
 
                 // Wings (little clay nubs).
-                wing(s).rotationEffect(.degrees(18)).offset(x: -31 * s, y: 8 * s)
-                wing(s).scaleEffect(x: -1).rotationEffect(.degrees(-18)).offset(x: 31 * s, y: 8 * s)
+                wing(s).rotationEffect(.degrees(18 + wingFlap), anchor: .top).offset(x: -31 * s, y: 8 * s)
+                wing(s).scaleEffect(x: -1).rotationEffect(.degrees(-18 - wingFlap), anchor: .top).offset(x: 31 * s, y: 8 * s)
 
                 // Body: an egg of navy clay.
                 Ellipse()
@@ -90,6 +94,15 @@ struct Mascot: View {
 
     @ViewBuilder
     private func eye(_ s: CGFloat) -> some View {
+        if blink && mood != .sleeping && mood != .happy {
+            Capsule().fill(C.belly).frame(width: 8 * s, height: 1.6 * s)
+        } else {
+            openOrClosedEye(s)
+        }
+    }
+
+    @ViewBuilder
+    private func openOrClosedEye(_ s: CGFloat) -> some View {
         switch mood {
         case .sleeping, .happy:
             // Closed, smiling arcs.
@@ -109,14 +122,19 @@ struct Mascot: View {
     }
 
     private func beak(_ s: CGFloat) -> some View {
-        let open = mood == .listening
+        let open = max(beakOpen, mood == .listening ? 0.25 : 0)
         return ZStack {
+            // Lower beak drops as the mouth opens.
+            Capsule()
+                .fill(C.orange)
+                .frame(width: 10 * s, height: 4 * s)
+                .offset(y: (1.5 + 3.5 * open) * s)
+            if open > 0.02 {
+                Capsule().fill(C.body.opacity(0.9)).frame(width: 7 * s, height: (1 + 3 * open) * s).offset(y: (1.6 + 1.6 * open) * s)
+            }
             Capsule()
                 .fill(LinearGradient(colors: [C.orangeLight, C.orange], startPoint: .top, endPoint: .bottom))
-                .frame(width: 13 * s, height: 6 * s)
-            if open {
-                Capsule().fill(C.body.opacity(0.85)).frame(width: 7 * s, height: 2 * s).offset(y: 2.6 * s)
-            }
+                .frame(width: 13 * s, height: 5.5 * s)
         }
         .shadow(color: .black.opacity(0.15), radius: 0.8 * s, y: 0.8 * s)
     }

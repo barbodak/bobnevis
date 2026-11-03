@@ -9,6 +9,7 @@ struct EntryCard: View {
     @Bindable var entry: Entry
     @State private var hovering = false
     @State private var copied = false
+    @State private var wiggle = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -18,6 +19,9 @@ struct EntryCard: View {
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clayCard()
+        .modifier(Wiggle(trigger: wiggle))
+        .offset(y: hovering ? -2 : 0)
+        .animation(Motion.boing, value: hovering)
         .onHover { hovering = $0 }
     }
 
@@ -152,6 +156,7 @@ struct EntryCard: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         copied = true
+        wiggle += 1
         Task {
             try? await Task.sleep(for: .seconds(1.4))
             copied = false
