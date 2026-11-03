@@ -3561,6 +3561,16 @@
         }
       }
     },
+    "Hide to Menu Bar": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پنهان در نوار منو"
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

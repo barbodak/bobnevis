@@ -9,7 +9,6 @@ struct BobnevisApp: App {
     init() { Prefs.applyAppLanguage() }
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
 
     var body: some Scene {
         Window("Bobnevis", id: "main") {
@@ -43,7 +42,8 @@ struct BobnevisApp: App {
                 .modelContainer(delegate.app.container)
         }
 
-        MenuBarExtra(isInserted: $showInMenuBar) {
+        // Always there: closing the window keeps Bobnevis running, and this is the only way to quit.
+        MenuBarExtra {
             MenuBarMenu()
                 .environment(delegate.app)
         } label: {
@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          botName: app.telegram.botUsername.map { "@\($0)" },
                                          pairedIDs: Dictionary(app.telegram.pairedUsers.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }))
         app.speakers.autoDetect()
+        watchWindows()
         #if DEBUG
         DebugTools.applyLaunchOptions(app: app)
         #endif
@@ -83,6 +84,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false // keep running in the menu bar for the dictation hotkey
+    }
+
+    /// Set by "Quit Bobnevis" in the menu bar icon, the only real way out.
+    static var allowQuit = false
+
+    /// ⌘Q and the Dock's Quit just hide Bobnevis into the menu bar. Logging out,
+    /// restarting and shutting down still quit.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if Self.allowQuit || Self.isSystemQuit { return .terminateNow }
+        Self.hideToMenuBar()
+        return .terminateCancel
+    }
+
+    private static var isSystemQuit: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventClass == kCoreEventClass, event.eventID == kAEQuitApplication,
+              let reason = event.attributeDescriptor(forKeyword: kAEQuitReason)?.enumCodeValue else { return false }
+        return [kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown]
+            .map { OSType($0) }.contains(reason)
+    }
+
+    static func hideToMenuBar() {
+        for window in NSApp.windows where isAppWindow(window) { window.close() }
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    /// Real windows (main, settings, intro), not the menu bar or the dictation HUD.
+    static func isAppWindow(_ window: NSWindow) -> Bool {
+        window.isVisible && window.styleMask.contains(.titled) && !(window is NSPanel) && window.level == .normal
+    }
+
+    /// The Dock icon shows only while a window is open; otherwise Bobnevis lives in the menu bar.
+    private func watchWindows() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard let window = note.object as? NSWindow, window.styleMask.contains(.titled), !(window is NSPanel),
+                      NSApp.activationPolicy() != .regular else { return }
+                NSApp.setActivationPolicy(.regular)
+            }
+        }
+        center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                MainActor.assumeIsolated {
+                    if !NSApp.windows.contains(where: Self.isAppWindow) { NSApp.setActivationPolicy(.accessory) }
+                }
+            }
+        }
     }
 }
 
@@ -109,6 +158,11 @@ struct AppCommands: Commands {
         }
         CommandMenu("Dictation") {
             Button("Start or Stop Dictation") { app.dictation.toggle() }
+        }
+        // ⌘Q only tucks Bobnevis into the menu bar; quitting is in the menu bar icon.
+        CommandGroup(replacing: .appTermination) {
+            Button("Hide to Menu Bar") { AppDelegate.hideToMenuBar() }
+                .keyboardShortcut("q")
         }
         CommandGroup(after: .help) {
             Button("Show the Intro") { openWindow(id: "intro") }

@@ -50,7 +50,6 @@ private struct GeneralSettings: View {
     @AppStorage(Prefs.Key.language) private var language = SpokenLanguage.persian.rawValue
     @AppStorage(Prefs.Key.fixHalfSpaces) private var fixHalfSpaces = true
     @AppStorage(Prefs.Key.persianDigits) private var persianDigits = true
-    @AppStorage(Prefs.Key.showInMenuBar) private var showInMenuBar = true
     @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
     @AppStorage(Prefs.Key.transcriptWeight) private var weight = "light"
     @AppStorage(Prefs.Key.transcriptSize) private var size = 17.0
@@ -95,7 +94,6 @@ private struct GeneralSettings: View {
                     .padding(.vertical, 4)
             }
             Section {
-                Toggle("Show in menu bar", isOn: $showInMenuBar)
                 Toggle("Open at login", isOn: Binding(
                     get: { SMAppService.mainApp.status == .enabled },
                     set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }))
