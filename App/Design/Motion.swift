@@ -69,7 +69,7 @@ struct LivelyMascot: View {
         // Idle: thumb-scrolls in little flicks with pauses.
         let flick = t * 0.45
         let scroll = floor(flick) + ease(min(1, (flick - floor(flick)) / 0.35))
-        return (CGFloat(phone), CGFloat(reach), CGFloat(scroll * phone), CGFloat(phone))
+        return (CGFloat(phone), CGFloat(reach), CGFloat(scroll * phone), CGFloat(phone * 0.7))
     }
 
     struct Pose {

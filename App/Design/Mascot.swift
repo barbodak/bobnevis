@@ -259,7 +259,7 @@ private struct PhonePath: ViewModifier {
             x = 14 + 26 * k; y = 22 - 16 * k; scale = 0.8; angle = Double(30 - 45 * k)
         } else {
             let k = (p - 0.5) / 0.5
-            x = 40 - 36 * k; y = 6 + 14 * k - 10 * sin(k * .pi); scale = 0.8 + 0.45 * k; angle = Double(-15 + 9 * k)
+            x = 40 - 37 * k; y = 6 - 2 * k - 8 * sin(k * .pi); scale = 0.8 + 0.2 * k; angle = Double(-15 + 10 * k)
         }
         return content
             .scaleEffect(scale)
@@ -280,8 +280,8 @@ enum BackPocket {
             return (angle, 31 - 8 * reach + 8 * CGFloat(k), 8, false)
         } else {
             let k = Double((phone - 0.5) / 0.5)
-            // In front, curling in to hold the phone.
-            return (-68 + 120 * k, 31 - 4 * CGFloat(k), 8 + 2 * CGFloat(k), true)
+            // In front, curling under the phone to hold it from the bottom.
+            return (-68 + 160 * k, 31 - 4 * CGFloat(k), 8 + 20 * CGFloat(k), true)
         }
     }
 }
