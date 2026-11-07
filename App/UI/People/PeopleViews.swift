@@ -8,7 +8,7 @@ struct PersonAvatar: View {
     let person: Person
     var size: CGFloat = 28
 
-    var color: Color { SpeakerParagraphs.colors[person.colorIndex % SpeakerParagraphs.colors.count] }
+    var color: Color { SpeakerColors.color(person.colorIndex) }
 
     var body: some View {
         Text(String(person.name.prefix(1)).uppercased())

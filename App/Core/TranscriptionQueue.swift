@@ -125,7 +125,8 @@ final class TranscriptionQueue {
                 Task { @MainActor [weak self] in
                     guard self?.live[entryID] != nil else { return }
                     self?.live[entryID]?.fraction = update.fraction
-                    self?.live[entryID]?.partialText = normalizer.normalize(update.partialText)
+                    // Only the latest words are shown while it works.
+                    self?.live[entryID]?.partialText = normalizer.normalize(String(update.partialText.suffix(800)))
                 }
             }
             var normalized = transcript

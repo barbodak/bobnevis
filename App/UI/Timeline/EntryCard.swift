@@ -12,6 +12,8 @@ struct DocumentSection: View {
     @State private var copied = false
     @State private var wiggle = 0
     @State private var draft = ""
+    @State private var cache = TranscriptCache()
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -150,7 +152,9 @@ struct DocumentSection: View {
                     }
                 }
                 if !live.partialText.isEmpty {
-                    TranscriptText(text: live.partialText, dimmed: true)
+                    // Only the latest words: re-laying out a whole long transcript on every
+                    // progress update froze the window.
+                    TranscriptText(text: live.partialText, dimmed: true, maxLength: 500)
                 }
                 TranscribingPlaceholder(fraction: live.phase == .transcribing ? live.fraction : 0.02,
                                         lines: live.partialText.isEmpty ? 5 : 2,
@@ -165,26 +169,44 @@ struct DocumentSection: View {
             Text(entry.errorMessage ?? String(localized: "No speech found."))
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(Theme.inkTertiary)
-        } else if entry.project?.showSpeakers == true, !entry.hasSpeakers, app.speakers.detecting.contains(entry.id) {
-            VStack(alignment: .leading, spacing: 8) {
+        } else {
+            // One text view with or without speakers: speaker tags are inserted into the
+            // same text, so switching is instant and playback follows along in both.
+            if entry.project?.showSpeakers == true, !entry.hasSpeakers, app.speakers.detecting.contains(entry.id) {
                 Label("Detecting speakers…", systemImage: "person.2.wave.2")
                     .font(Theme.Fonts.ui(12)).foregroundStyle(Theme.inkSecondary)
-                TranscribingPlaceholder(fraction: 0.5, lines: 2, rightToLeft: Prefs.isFarsiUI)
             }
-        } else if entry.project?.showSpeakers == true, entry.hasSpeakers {
-            SpeakerParagraphs(entry: entry)
-        } else {
-            EditableTranscript(text: $draft, highlight: playbackProgress?.range, spoken: playbackProgress?.spoken, onClick: playbackClick) { newText in
+            let progress = playbackProgress
+            let labelsKey = TranscriptCache.labelsKey(entry, app: app, scheme: scheme)
+            EditableTranscript(text: $draft, highlight: progress?.range, spoken: progress?.spoken,
+                               labels: cache.labels(entry, text: entry.text, key: labelsKey, app: app, scheme: scheme),
+                               labelsKey: labelsKey,
+                               onLabelAction: labelAction,
+                               labelPopover: { speaker, close in
+                                   AnyView(SpeakerPicker(entry: entry, speaker: speaker, onDone: close).environment(app))
+                               },
+                               onClick: playbackClick) { newText in
                 entry.userEdited(to: newText)
                 if let project = entry.project { app.touch(project) } else { try? app.context.save() }
             }
         }
     }
 
+    private func labelAction(_ action: InlineLabel.Action) {
+        switch action {
+        case let .accept(speaker):
+            if let person = app.people.suggestion(entry, speaker) { app.people.link(entry, speaker, to: person) }
+        case let .reject(speaker):
+            app.people.reject(entry, speaker)
+        case .pick:
+            break
+        }
+    }
+
     // MARK: Playback
 
     private var segmentMap: [SegmentTextMap.Item] {
-        SegmentTextMap.items(text: draft, segments: entry.segments)
+        cache.items(entry, text: draft)
     }
 
     private var playbackProgress: (range: NSRange, spoken: NSRange)? {
@@ -248,6 +270,10 @@ struct EditableTranscript: View {
     @Binding var text: String
     var highlight: NSRange? = nil
     var spoken: NSRange? = nil
+    var labels: [InlineLabel] = []
+    var labelsKey: AnyHashable = 0
+    var onLabelAction: ((InlineLabel.Action) -> Void)? = nil
+    var labelPopover: ((Int, @escaping () -> Void) -> AnyView)? = nil
     var onClick: ((Int) -> Void)? = nil
     var onCommit: (String) -> Void
     @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
@@ -259,6 +285,7 @@ struct EditableTranscript: View {
                          textColor: NSColor(Theme.ink), lineSpacing: size * 0.45,
                          highlight: highlight, highlightColor: NSColor(Theme.accent).withAlphaComponent(0.16),
                          spoken: spoken, spokenColor: NSColor(Theme.accent).withAlphaComponent(0.40),
+                         labels: labels, labelsKey: labelsKey, onLabelAction: onLabelAction, labelPopover: labelPopover,
                          onClick: onClick, onCommit: onCommit)
     }
 }
@@ -268,13 +295,16 @@ struct TranscriptText: View {
     let text: String
     var dimmed = false
     var tail: String = ""
+    /// Show only the last this-many characters (long live text and progress previews).
+    var maxLength: Int? = nil
     @AppStorage(Prefs.Key.transcriptTypeface) private var typeface = "vazirmatn"
     @AppStorage(Prefs.Key.transcriptWeight) private var weight = "light"
     @AppStorage(Prefs.Key.transcriptSize) private var size = 17.0
 
     var body: some View {
+        let text = shortened
         let rtl = PersianNormalizer.containsPersian(text + tail)
-        (Text(text).foregroundColor(dimmed ? Theme.inkSecondary : Theme.ink)
+        return (Text(text).foregroundColor(dimmed ? Theme.inkSecondary : Theme.ink)
          + Text(tail.isEmpty ? "" : (text.isEmpty ? "" : " ") + tail).foregroundColor(Theme.inkTertiary))
             .font(Theme.transcriptFont(typeface: typeface, weight: weight, size: size))
             .lineSpacing(size * 0.42)
@@ -282,6 +312,13 @@ struct TranscriptText: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+    }
+
+    private var shortened: String {
+        guard let maxLength, text.count > maxLength else { return text }
+        let tail = text.suffix(maxLength)
+        let start = tail.firstIndex(where: \.isWhitespace).map { tail.index(after: $0) } ?? tail.startIndex
+        return "… " + tail[start...]
     }
 }
 
@@ -317,7 +354,7 @@ struct LiveSection: View {
                     .foregroundStyle(Theme.inkTertiary)
                     .farsiAligned()
             } else {
-                TranscriptText(text: u.confirmed, tail: u.tentative)
+                TranscriptText(text: u.confirmed, tail: u.tentative, maxLength: 600)
             }
         }
     }
@@ -335,94 +372,6 @@ struct Blink: ViewModifier {
     func body(content: Content) -> some View {
         content.opacity(on ? 1 : 0.25)
             .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { on = false } }
-    }
-}
-
-/// A section shown as speaker paragraphs: a colored, renamable speaker chip above each
-/// stretch of speech by the same person. Paragraphs stay editable.
-struct SpeakerParagraphs: View {
-    @Environment(AppModel.self) private var app
-    @Bindable var entry: Entry
-    @State private var renaming: Int?
-
-    static let colors: [Color] = [Theme.accent, Color(hex: 0x3B82C4), Color(hex: 0x2E9E6B), Color(hex: 0x9B5DE5),
-                                  Color(hex: 0xD6455D), Color(hex: 0xC99A06)]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            let paragraphs = entry.speakerParagraphs
-            ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
-                VStack(alignment: .leading, spacing: 6) {
-                    // The voice suggestion shows once, on the speaker's first paragraph.
-                    chip(paragraph.speaker, showSuggestion: paragraphs.firstIndex { $0.speaker == paragraph.speaker } == index)
-                    ParagraphEditor(text: paragraph.text) { newText in
-                        entry.editParagraph(paragraph.segmentIndices, to: newText)
-                        if let project = entry.project { app.touch(project) }
-                    }
-                }
-            }
-        }
-    }
-
-    private func color(_ speaker: Int) -> Color {
-        if speaker < 0 { return Theme.inkTertiary }
-        if let person = app.people.confirmed(entry, speaker) { return Self.colors[person.colorIndex % Self.colors.count] }
-        return Self.colors[speaker % Self.colors.count]
-    }
-
-    private func chip(_ speaker: Int, showSuggestion: Bool) -> some View {
-        let color = color(speaker)
-        let person = app.people.confirmed(entry, speaker)
-        let suggested = showSuggestion ? app.people.suggestion(entry, speaker) : nil
-        _ = app.people.version // refresh when contacts change
-        return HStack(spacing: 6) {
-            Button {
-                renaming = speaker
-            } label: {
-                HStack(spacing: 6) {
-                    if let person {
-                        PersonAvatar(person: person, size: 16)
-                    } else {
-                        Circle().fill(color).frame(width: 8, height: 8)
-                    }
-                    Text(app.people.displayName(entry, speaker))
-                        .font(Theme.Fonts.ui(12, weight: .semibold))
-                        .foregroundStyle(color)
-                    Image(systemName: person == nil ? "person.crop.circle.badge.plus" : "chevron.down")
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.inkTertiary)
-                }
-                .padding(.horizontal, 9).padding(.vertical, 3)
-                .background(Capsule().fill(color.opacity(0.12)))
-            }
-            .buttonStyle(JellyPressStyle())
-            .help(String(localized: "Who is this?"))
-            .disabled(speaker < 0)
-            .popover(isPresented: Binding(get: { renaming == speaker }, set: { if !$0 { renaming = nil } })) {
-                SpeakerPicker(entry: entry, speaker: speaker) { renaming = nil }
-            }
-
-            // Voice match: "Sounds like Sara?" ✓ ✕
-            if let suggested {
-                HStack(spacing: 4) {
-                    Image(systemName: "waveform").font(.system(size: 9, weight: .semibold))
-                    Text("Sounds like \(suggested.name)?").font(Theme.Fonts.ui(11, weight: .medium))
-                    Button { withAnimation(Motion.jelly) { app.people.link(entry, speaker, to: suggested) } } label: {
-                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                            .frame(width: 18, height: 18).background(Circle().fill(Theme.accent.opacity(0.18)))
-                    }
-                    .buttonStyle(.plain).help(String(localized: "Yes, it's \(suggested.name)"))
-                    Button { withAnimation(Motion.jelly) { app.people.reject(entry, speaker) } } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                            .frame(width: 18, height: 18).background(Circle().fill(Theme.selection))
-                    }
-                    .buttonStyle(.plain).help(String(localized: "No, someone else"))
-                }
-                .foregroundStyle(Theme.inkSecondary)
-                .padding(.leading, 8).padding(.trailing, 3).padding(.vertical, 2)
-                .background(Capsule().strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
     }
 }
 
@@ -510,18 +459,5 @@ struct SpeakerPicker: View {
     private func addContact(_ name: String) {
         app.people.create(named: name, from: entry, speaker: speaker)
         onDone()
-    }
-}
-
-/// One editable paragraph (keeps its own draft, commits after typing pauses).
-private struct ParagraphEditor: View {
-    let text: String
-    var onCommit: (String) -> Void
-    @State private var draft = ""
-
-    var body: some View {
-        EditableTranscript(text: $draft, onCommit: onCommit)
-            .onAppear { draft = text }
-            .onChange(of: text) { _, new in if new != draft { draft = new } }
     }
 }

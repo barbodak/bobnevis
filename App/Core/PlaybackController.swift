@@ -111,18 +111,18 @@ final class PlaybackController {
 /// Maps transcript segments to character ranges in the section text (so the spoken
 /// part can be highlighted and a click can be turned into a time).
 enum SegmentTextMap {
-    struct Item { let range: NSRange; let start: TimeInterval; let end: TimeInterval; var words: [TranscriptWord] = [] }
+    struct Item { let range: NSRange; let start: TimeInterval; let end: TimeInterval; var words: [TranscriptWord] = []; var index = 0 }
 
     static func items(text: String, segments: [TranscriptSegment]) -> [Item] {
         let ns = text as NSString
         var cursor = 0
         var items: [Item] = []
-        for seg in segments {
+        for (index, seg) in segments.enumerated() {
             let needle = seg.text.trimmingCharacters(in: .whitespaces)
             guard !needle.isEmpty, cursor < ns.length else { continue }
             let found = ns.range(of: needle, options: [], range: NSRange(location: cursor, length: ns.length - cursor))
             if found.location != NSNotFound {
-                items.append(Item(range: found, start: seg.start, end: seg.end, words: seg.words ?? []))
+                items.append(Item(range: found, start: seg.start, end: seg.end, words: seg.words ?? [], index: index))
                 cursor = found.location + found.length
             }
         }

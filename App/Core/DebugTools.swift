@@ -74,6 +74,25 @@ enum DebugTools {
            let project = ((try? app.context.fetch(FetchDescriptor<Project>())) ?? []).first(where: { $0.title == title }) {
             app.selectedProjectID = project.id
         }
+        // BOBNEVIS_SPEAKER_TOGGLE=1 → flip speakers off at 4 s and back on at 8 s in the open project.
+        if env["BOBNEVIS_SPEAKER_TOGGLE"] == "1" {
+            for t in [4.0, 8.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                    guard let project = app.project(with: app.selectedProjectID) else { return }
+                    FileHandle.standardError.write(Data("toggle speakers at \(t)s\n".utf8))
+                    project.showSpeakers.toggle()
+                }
+            }
+        }
+        // BOBNEVIS_STALL_LOG=1 → print whenever the main thread was blocked for over 100 ms.
+        if env["BOBNEVIS_STALL_LOG"] == "1" {
+            var last = Date()
+            Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+                let gap = Date().timeIntervalSince(last)
+                if gap > 0.1 { FileHandle.standardError.write(Data("stall \(Int(gap * 1000)) ms\n".utf8)) }
+                last = Date()
+            }
+        }
         if env["BOBNEVIS_INTRO"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 NSApp.activate(ignoringOtherApps: true)

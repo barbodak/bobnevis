@@ -204,30 +204,6 @@ public final class Entry {
         return out
     }
 
-    /// Consecutive segments by the same speaker, as paragraphs.
-    public var speakerParagraphs: [(speaker: Int, segmentIndices: [Int], text: String)] {
-        var out: [(Int, [Int], String)] = []
-        for (i, seg) in segments.enumerated() {
-            let speaker = seg.speaker ?? -1
-            if let last = out.last, last.0 == speaker {
-                out[out.count - 1].1.append(i)
-                out[out.count - 1].2 += (seg.text.isEmpty ? "" : " " + seg.text)
-            } else {
-                out.append((speaker, [i], seg.text))
-            }
-        }
-        return out.map { (speaker: $0.0, segmentIndices: $0.1, text: $0.2.trimmingCharacters(in: .whitespaces)) }
-    }
-
-    /// Records an edit to one speaker paragraph (keeps timing; the paragraph's first
-    /// segment carries the new text).
-    public func editParagraph(_ indices: [Int], to newText: String) {
-        var segs = segments
-        for (n, i) in indices.enumerated() where i < segs.count { segs[i].text = n == 0 ? newText : "" }
-        segments = segs
-        userEdited(to: speakerParagraphs.map(\.text).joined(separator: "\n\n"))
-    }
-
     /// Records a user edit, keeping the first machine transcript as the original.
     public func userEdited(to newText: String) {
         guard newText != text else { return }
