@@ -295,7 +295,7 @@ struct LiveSection: View {
             HStack(spacing: 8) {
                 Circle().fill(Theme.recording).frame(width: 8, height: 8)
                     .modifier(Blink())
-                Text("Listening…")
+                Text(app.recorder.isLiveTranscribing ? "Listening…" : "Recording…")
                     .font(Theme.Fonts.ui(12, weight: .semibold))
                     .foregroundStyle(Theme.inkSecondary)
                 LevelBars(level: u.level, color: Theme.recording)
@@ -305,7 +305,13 @@ struct LiveSection: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.inkTertiary)
             }
-            if u.fullText.isEmpty {
+            if !app.recorder.isLiveTranscribing {
+                Text(isFinishing ? "Saving the recording…"
+                     : "The transcript is written when you stop, so long recordings stay cool and light.")
+                    .font(Theme.Fonts.ui(13))
+                    .foregroundStyle(Theme.inkTertiary)
+                    .farsiAligned()
+            } else if u.fullText.isEmpty {
                 Text("Start speaking. Your words will appear here.")
                     .font(Theme.Fonts.ui(13))
                     .foregroundStyle(Theme.inkTertiary)
@@ -314,6 +320,13 @@ struct LiveSection: View {
                 TranscriptText(text: u.confirmed, tail: u.tentative)
             }
         }
+    }
+}
+
+extension LiveSection {
+    private var isFinishing: Bool {
+        if case .finishing = app.recorder.state { return true }
+        return false
     }
 }
 

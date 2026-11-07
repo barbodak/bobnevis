@@ -3571,6 +3571,76 @@
         }
       }
     },
+    "Recording…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال ضبط…"
+          }
+        }
+      }
+    },
+    "Saving the recording…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال ذخیرهٔ ضبط…"
+          }
+        }
+      }
+    },
+    "The transcript is written when you stop, so long recordings stay cool and light.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متن وقتی ضبط را تمام کنید نوشته می‌شود؛ این‌طوری ضبط‌های طولانی مک را داغ و سنگین نمی‌کنند."
+          }
+        }
+      }
+    },
+    "Live transcript while recording": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متن زنده هنگام ضبط"
+          }
+        }
+      }
+    },
+    "Uses more power: best for short talks.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انرژی بیشتری مصرف می‌کند؛ برای صحبت‌های کوتاه بهتر است."
+          }
+        }
+      }
+    },
+    "Off: transcribed when you stop (best for long recordings).": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خاموش: بعد از پایان ضبط نوشته می‌شود (برای ضبط‌های طولانی بهتر است)."
+          }
+        }
+      }
+    },
+    "No speech was found in this recording.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در این ضبط صحبتی پیدا نشد."
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

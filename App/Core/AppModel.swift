@@ -8,6 +8,10 @@ import SwiftData
 @MainActor
 @Observable
 final class AppModel {
+    /// Debug: BOBNEVIS_SCRATCH=1 uses a throwaway in-memory library. Real files on disk
+    /// (recordings, Telegram data) must never be cleaned up against it.
+    static let isScratch = ProcessInfo.processInfo.environment["BOBNEVIS_SCRATCH"] == "1"
+
     enum EngineState: Equatable {
         case noModel
         case loading(String)
@@ -61,7 +65,7 @@ final class AppModel {
         Prefs.register()
         do {
             // Debug: BOBNEVIS_SCRATCH=1 uses a throwaway library (for demos/snapshots).
-            container = try BobnevisSchema.makeContainer(inMemory: ProcessInfo.processInfo.environment["BOBNEVIS_SCRATCH"] == "1")
+            container = try BobnevisSchema.makeContainer(inMemory: Self.isScratch)
         } catch {
             // A broken store shouldn't brick the app; fall back to memory and say so in the log.
             NSLog("Bobnevis: couldn't open the library (\(error)); using a temporary one.")

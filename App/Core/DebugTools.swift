@@ -88,7 +88,7 @@ enum DebugTools {
             Task { @MainActor in
                 guard let project = app.project(with: app.selectedProjectID) ?? app.createProject(title: "Live test") as Project?,
                       let samples = try? await AudioDecoder.decode(url: URL(fileURLWithPath: file)) else { return }
-                _ = try? await app.readyEngine()
+                if UserDefaults.standard.bool(forKey: Prefs.Key.liveTranscription) { _ = try? await app.readyEngine() }
                 await app.recorder.start(in: project, source: SimulatedAudioSource(samples: samples))
                 let seconds = AudioDecoder.duration(ofSamples: samples.count)
                 if env["BOBNEVIS_LIVE_STOP"] == "1" {

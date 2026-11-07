@@ -289,7 +289,14 @@ FA = {
  'Pick a chat': 'یک گفتگو را انتخاب کن',
  'Choose a group or a person to read the history of their transcribed voice notes.': 'یک گروه یا یک نفر را انتخاب کن تا تاریخچهٔ پیام\u200cهای صوتی\u200cای که به متن تبدیل شده را بخوانی.',
  '%lld chats': '%lld گفتگو',
- "Hide to Menu Bar": "پنهان در نوار منو"
+ "Hide to Menu Bar": "پنهان در نوار منو",
+ "Recording…": "در حال ضبط…",
+ "Saving the recording…": "در حال ذخیرهٔ ضبط…",
+ "The transcript is written when you stop, so long recordings stay cool and light.": "متن وقتی ضبط را تمام کنید نوشته می‌شود؛ این‌طوری ضبط‌های طولانی مک را داغ و سنگین نمی‌کنند.",
+ "Live transcript while recording": "متن زنده هنگام ضبط",
+ "Uses more power: best for short talks.": "انرژی بیشتری مصرف می‌کند؛ برای صحبت‌های کوتاه بهتر است.",
+ "Off: transcribed when you stop (best for long recordings).": "خاموش: بعد از پایان ضبط نوشته می‌شود (برای ضبط‌های طولانی بهتر است).",
+ "No speech was found in this recording.": "در این ضبط صحبتی پیدا نشد."
 }
 strings = {}
 for k, v in FA.items():

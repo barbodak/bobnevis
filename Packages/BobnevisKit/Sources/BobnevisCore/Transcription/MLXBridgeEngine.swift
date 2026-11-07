@@ -55,6 +55,18 @@ public actor MLXBridgeEngine: TranscriptionEngine {
 
     nonisolated(unsafe) private static var cachedPython: String?
 
+    /// Helper processes started by any instance, so they can be stopped synchronously at quit.
+    nonisolated(unsafe) private static var running: [Process] = []
+    private static let runningLock = NSLock()
+
+    /// Stops every helper right away (call from applicationWillTerminate).
+    public nonisolated static func terminateAllHelpers() {
+        runningLock.withLock {
+            for p in running where p.isRunning { p.terminate() }
+            running.removeAll()
+        }
+    }
+
     static var helperScriptURL: URL? {
         Bundle.module.url(forResource: "mlx_helper", withExtension: "py")
     }
@@ -88,6 +100,7 @@ public actor MLXBridgeEngine: TranscriptionEngine {
             state.consume(text)
         }
         try p.run()
+        Self.runningLock.withLock { Self.running.append(p) }
         process = p
         stdinPipe = input
         reader = LineReader(handle: output.fileHandleForReading)
@@ -148,7 +161,10 @@ public actor MLXBridgeEngine: TranscriptionEngine {
         var data = try JSONSerialization.data(withJSONObject: object)
         data.append(0x0A)
         try stdinPipe.fileHandleForWriting.write(contentsOf: data)
-        guard let line = await reader.nextLine() else {
+        // Skip anything that isn't a JSON reply (stray library output).
+        var next = await reader.nextLine()
+        while let candidate = next, !candidate.hasPrefix("{") { next = await reader.nextLine() }
+        guard let line = next else {
             throw TranscriptionError.engineFailure("The MLX helper stopped unexpectedly.")
         }
         guard let reply = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {

@@ -11,6 +11,7 @@ struct ComposerBar: View {
     var onAddFiles: () -> Void
     @AppStorage(Prefs.Key.language) private var language = SpokenLanguage.persian.rawValue
     @AppStorage(Prefs.Key.recordingSource) private var source = AudioSourceKind.microphone.rawValue
+    @AppStorage(Prefs.Key.liveTranscription) private var liveTranscription = false
     @State private var recordPressed = false
 
     // Sizes in one place so the pill stays easy to retune.
@@ -181,6 +182,10 @@ struct ComposerBar: View {
                 Label("Mic + system", systemImage: symbol(for: .both)).tag(AudioSourceKind.both.rawValue)
             }
             .pickerStyle(.inline)
+            Divider()
+            Toggle("Live transcript while recording", isOn: $liveTranscription)
+            Text(liveTranscription ? "Uses more power: best for short talks."
+                 : "Off: transcribed when you stop (best for long recordings).")
         } label: {
             Image(systemName: "chevron.down")
                 .font(.system(size: 9.5, weight: .bold))

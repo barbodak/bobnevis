@@ -2,6 +2,7 @@ import BobnevisCore
 import BobnevisStorage
 import Foundation
 import Observation
+import SwiftData
 
 /// Transcribes dropped files one at a time and writes results into their entries.
 /// Progress and partial text are kept in memory only (they're transient).
@@ -43,8 +44,32 @@ final class TranscriptionQueue {
         startWorkerIfNeeded()
     }
 
+    /// Transcribes a recording made in "transcribe when it ends" mode (its audio is in the library).
+    func addRecording(_ entry: Entry) {
+        guard let name = entry.audioFileName else { return }
+        entry.status = .queued
+        live[entry.id] = Live(fraction: 0, partialText: "", phase: .waiting)
+        pending.append((entry.id, AudioLibrary.url(for: name)))
+        startWorkerIfNeeded()
+    }
+
+    /// Recordings still waiting when the app last quit pick up where they left off.
+    func resumeInterruptedRecordings() {
+        guard let app else { return }
+        let entries = (try? app.context.fetch(FetchDescriptor<Entry>())) ?? []
+        for entry in entries where entry.kind == .live && (entry.status == .queued || entry.status == .transcribing)
+            && AudioLibrary.exists(entry.audioFileName) {
+            addRecording(entry)
+        }
+    }
+
     /// Runs a finished or failed file entry again (e.g. after switching models).
     func retranscribe(_ entry: Entry) {
+        if entry.kind == .live, AudioLibrary.exists(entry.audioFileName) {
+            entry.errorMessage = nil
+            addRecording(entry)
+            return
+        }
         guard entry.kind == .file || entry.kind == .video, let bookmark = entry.sourceBookmark else { return }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
@@ -60,7 +85,7 @@ final class TranscriptionQueue {
     }
 
     func canRetranscribe(_ entry: Entry) -> Bool {
-        (entry.kind == .file || entry.kind == .video) && live[entry.id] == nil && PlaybackController.audioURL(for: entry) != nil
+        (entry.kind == .file || entry.kind == .video || entry.kind == .live) && live[entry.id] == nil && PlaybackController.audioURL(for: entry) != nil
     }
 
     func cancel(_ entry: Entry) {
@@ -109,7 +134,8 @@ final class TranscriptionQueue {
             }
             entry.apply(normalized, text: normalizer.normalize(transcript.text), modelID: app.models.selectedModel.id)
             if transcript.text.isEmpty {
-                entry.errorMessage = String(localized: "No speech was found in this file.")
+                entry.errorMessage = entry.kind == .live ? String(localized: "No speech was found in this recording.")
+                    : String(localized: "No speech was found in this file.")
             } else if entry.kind == .video, UserDefaults.standard.bool(forKey: Prefs.Key.autoSaveSubtitles) {
                 SubtitleExport.write(entry, nextTo: url)
             }

@@ -26,6 +26,8 @@ enum Prefs {
         static let appearance = "appearance"              // system / light / dark
         static let autoSaveSubtitles = "autoSaveSubtitles"
         static let recordingSource = "recordingSource"    // mic / system / both
+        /// Transcribe while recording in projects (off: record now, transcribe when it ends).
+        static let liveTranscription = "liveTranscription"
         static let titlePrompt = "titlePrompt"
     }
 
@@ -72,6 +74,7 @@ enum Prefs {
             Key.holdToTalk: true,
             Key.onboardingDone: false,
             Key.showInMenuBar: true,
+            Key.liveTranscription: false,
             Key.saveDictations: true,
             Key.playSounds: true,
             Key.modifierTrigger: "none",

@@ -59,9 +59,15 @@ def _watch_parent():
 threading.Thread(target=_watch_parent, daemon=True).start()
 
 
+# Replies are the only thing allowed on stdout. Libraries print things like
+# "Detected language: English" with automatic language; send all of that to stderr.
+_replies = sys.stdout
+sys.stdout = sys.stderr
+
+
 def reply(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    _replies.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    _replies.flush()
 
 
 def transcribe(req):

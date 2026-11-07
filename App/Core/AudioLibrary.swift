@@ -84,7 +84,10 @@ enum AudioLibrary {
     /// Removes recordings no entry refers to any more (deleted sections or projects).
     @MainActor
     static func collectGarbage(context: ModelContext) {
-        let used = Set(((try? context.fetch(FetchDescriptor<Entry>())) ?? []).compactMap(\.audioFileName))
+        let entries = (try? context.fetch(FetchDescriptor<Entry>())) ?? []
+        // An empty (or unreadable) library is never a reason to wipe the folder.
+        guard !entries.isEmpty else { return }
+        let used = Set(entries.compactMap(\.audioFileName))
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         for file in files where !used.contains(file) {
             try? FileManager.default.removeItem(at: url(for: file))

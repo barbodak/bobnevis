@@ -18,6 +18,7 @@
 		1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */; };
 		20CC0C7365C235BF635236DC /* Bench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1B0A128C86FFED456D677A /* Bench.swift */; };
 		2555CB470048F60AC89514AA /* BobnevisTelegram in Frameworks */ = {isa = PBXBuildFile; productRef = BEFA8DBA015ACC4F62386B72 /* BobnevisTelegram */; };
+		25FD5D4BD0D95FDE30BB49F7 /* StreamingRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0004FC28942C4DC8F6FBFB48 /* StreamingRecording.swift */; };
 		282E968FB9426130C8F8E000 /* DictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C035171B91B3A8B4B792D335 /* DictationController.swift */; };
 		2C114F589B34E8B084DAC93D /* Vazirmatn-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */; };
 		2D7AEFEFA396C3928945D0B2 /* bobnevis-cli in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 7A4D4D4865F37F85F390BF19 /* bobnevis-cli */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -111,6 +112,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0004FC28942C4DC8F6FBFB48 /* StreamingRecording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingRecording.swift; sourceTree = "<group>"; };
 		0205356C0D68F9CD4534A7FD /* FONTS-LICENSES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FONTS-LICENSES.md"; sourceTree = "<group>"; };
 		058357E1CB2775212D6A6AE0 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		1205A90A8DD0ECC9A7B7E9F6 /* Vazirmatn-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Thin.ttf"; sourceTree = "<group>"; };
@@ -283,6 +285,7 @@
 				2268D0F6B9C690E37EB8F425 /* PlaybackController.swift */,
 				50D1E6B0709D0BF9E4281E3F /* Preferences.swift */,
 				55563B97F7DB113E77AE0C0F /* SpeakerService.swift */,
+				0004FC28942C4DC8F6FBFB48 /* StreamingRecording.swift */,
 				5BA1A0C27013167597499AB8 /* SubtitleExport.swift */,
 				85A4FE6AF9C27DC66AD8F56E /* TelegramController.swift */,
 				7C03479D3C2C10417F20A935 /* TranscriptExport.swift */,
@@ -647,6 +650,7 @@
 				F339BA9262E91F82A9BE5212 /* ShortcutRecorderOverlay.swift in Sources */,
 				AE2B039C38AF6B4414455EB9 /* SidebarView.swift in Sources */,
 				76B0AAC90F91F4EA55EFE463 /* SpeakerService.swift in Sources */,
+				25FD5D4BD0D95FDE30BB49F7 /* StreamingRecording.swift in Sources */,
 				75D33D8B73C11DE297F8D5A6 /* SubtitleExport.swift in Sources */,
 				048790AFF4E41FA49B712E9F /* TelegramController.swift in Sources */,
 				CAFDE9AC24B8A4816A8A0158 /* TelegramFeedView.swift in Sources */,

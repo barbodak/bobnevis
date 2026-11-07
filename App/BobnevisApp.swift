@@ -1,3 +1,4 @@
+import BobnevisCore
 import BobnevisStorage
 import AppKit
 import CoreText
@@ -68,18 +69,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Prefs.applyAppearance()
         app.dictation.install()
         app.loadSelectedModel()
-        app.telegram.startIfEnabled()
-        AudioLibrary.collectGarbage(context: app.context)
-        AudioLibrary.forgetMissing(context: app.context)
-        // Older versions scattered Telegram transcripts across regular projects.
-        app.migrateLegacyTelegramEntries(pairedNames: Set(app.telegram.pairedUsers.map(\.name)),
-                                         botName: app.telegram.botUsername.map { "@\($0)" },
-                                         pairedIDs: Dictionary(app.telegram.pairedUsers.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }))
+        if !AppModel.isScratch { app.telegram.startIfEnabled() }
+        // Housekeeping that touches files on disk: only against the real library, never a scratch one.
+        if !AppModel.isScratch {
+            app.queue.resumeInterruptedRecordings()
+            LiveRecorder.recoverInterrupted(app: app)
+            AudioLibrary.collectGarbage(context: app.context)
+            AudioLibrary.forgetMissing(context: app.context)
+            // Older versions scattered Telegram transcripts across regular projects.
+            app.migrateLegacyTelegramEntries(pairedNames: Set(app.telegram.pairedUsers.map(\.name)),
+                                             botName: app.telegram.botUsername.map { "@\($0)" },
+                                             pairedIDs: Dictionary(app.telegram.pairedUsers.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }))
+        }
         app.speakers.autoDetect()
         watchWindows()
         #if DEBUG
         DebugTools.applyLaunchOptions(app: app)
         #endif
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MLXBridgeEngine.terminateAllHelpers() // never leave the Python helper running
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
