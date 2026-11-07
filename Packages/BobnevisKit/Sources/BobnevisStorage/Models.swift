@@ -96,6 +96,13 @@ public final class Entry {
     public var speakersData: Data?
     /// User-given speaker names (JSON [Int: String]).
     public var speakerNamesData: Data?
+    /// Voice fingerprint per detected speaker (JSON [String(speaker): [Float]]), for
+    /// recognizing the same person across recordings.
+    public var speakerEmbeddingsData: Data?
+    /// Speakers linked to contacts (JSON [String(speaker): SpeakerLink]).
+    public var speakerPeopleData: Data?
+    /// Contacts the user said a speaker is NOT, so they aren't suggested again (JSON [String: [UUID]]).
+    public var speakerRejectionsData: Data?
     /// Telegram: who sent it, and from which chat (group title; nil chatTitle = private chat with the bot).
     public var senderName: String?
     public var forwardedBy: String?
@@ -144,6 +151,57 @@ public final class Entry {
         set {
             speakerNamesData = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }))
         }
+    }
+
+    public var speakerEmbeddings: [Int: [Float]] {
+        get {
+            guard let data = speakerEmbeddingsData,
+                  let raw = try? JSONDecoder().decode([String: [Float]].self, from: data) else { return [:] }
+            return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in Int(k).map { ($0, v) } })
+        }
+        set {
+            speakerEmbeddingsData = newValue.isEmpty ? nil
+                : try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }))
+        }
+    }
+
+    /// Which contact each speaker is (confirmed by the user, or suggested from their voice).
+    public var speakerPeople: [Int: SpeakerLink] {
+        get {
+            guard let data = speakerPeopleData,
+                  let raw = try? JSONDecoder().decode([String: SpeakerLink].self, from: data) else { return [:] }
+            return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in Int(k).map { ($0, v) } })
+        }
+        set {
+            speakerPeopleData = newValue.isEmpty ? nil
+                : try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }))
+        }
+    }
+
+    public var speakerRejections: [Int: Set<UUID>] {
+        get {
+            guard let data = speakerRejectionsData,
+                  let raw = try? JSONDecoder().decode([String: [UUID]].self, from: data) else { return [:] }
+            return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in Int(k).map { ($0, Set(v)) } })
+        }
+        set {
+            speakerRejectionsData = newValue.isEmpty ? nil
+                : try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), Array($0.value)) }))
+        }
+    }
+
+    /// Seconds each speaker talks in this section (from speaker turns).
+    public var speakingTime: [Int: TimeInterval] {
+        var out: [Int: TimeInterval] = [:]
+        for t in speakerTurns ?? [] { out[t.speaker, default: 0] += max(0, t.end - t.start) }
+        return out
+    }
+
+    /// Words each speaker says in this section.
+    public var wordsBySpeaker: [Int: Int] {
+        var out: [Int: Int] = [:]
+        for seg in segments { if let s = seg.speaker { out[s, default: 0] += seg.text.split(whereSeparator: \.isWhitespace).count } }
+        return out
     }
 
     /// Consecutive segments by the same speaker, as paragraphs.
@@ -199,8 +257,65 @@ public final class Entry {
     }
 }
 
+/// A speaker linked to a contact. `confirmed == false` is a suggestion from voice matching.
+public struct SpeakerLink: Codable, Hashable, Sendable {
+    public var person: UUID
+    public var confirmed: Bool
+    /// Cosine distance of the voice match (suggestions only).
+    public var distance: Float?
+
+    public init(person: UUID, confirmed: Bool, distance: Float? = nil) {
+        self.person = person
+        self.confirmed = confirmed
+        self.distance = distance
+    }
+}
+
+/// Someone who shows up in recordings. Speakers in any section can be linked to a
+/// person, so names carry across talks and stats add up per person.
+@Model
+public final class Person {
+    public var id: UUID = UUID()
+    public var name: String = ""
+    public var colorIndex: Int = 0
+    public var createdAt: Date = Date()
+    /// Running mean of the voice fingerprints of every confirmed speaker linked to them.
+    public var voiceprintData: Data?
+    public var voiceprintCount: Int = 0
+    /// Free-form note about them.
+    public var note: String?
+
+    public init(name: String, colorIndex: Int = 0) {
+        self.id = UUID()
+        self.name = name
+        self.colorIndex = colorIndex
+        self.createdAt = Date()
+    }
+
+    public var voiceprint: [Float]? {
+        get { voiceprintData.flatMap { try? JSONDecoder().decode([Float].self, from: $0) } }
+        set { voiceprintData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    /// Folds one more confirmed voice sample into the running mean.
+    public func learnVoice(_ embedding: [Float]) {
+        guard !embedding.isEmpty else { return }
+        if let current = voiceprint, current.count == embedding.count, voiceprintCount > 0 {
+            let n = Float(voiceprintCount)
+            voiceprint = zip(current, embedding).map { ($0 * n + $1) / (n + 1) }
+        } else {
+            voiceprint = embedding
+            voiceprintCount = 0
+        }
+        voiceprintCount += 1
+    }
+
+    /// Cosine distance in [0, 2] (0 = same direction).
+    public static func distance(_ a: [Float], _ b: [Float]) -> Float? { SpeakerDetector.voiceDistance(a, b) }
+}
+
 public enum BobnevisSchema {
-    public static let models: [any PersistentModel.Type] = [Project.self, Entry.self]
+    public static let models: [any PersistentModel.Type] = [Project.self, Entry.self, Person.self]
 
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
         let config: ModelConfiguration

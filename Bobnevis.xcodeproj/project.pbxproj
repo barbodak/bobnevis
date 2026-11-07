@@ -17,6 +17,7 @@
 		12BB3E7C7C30D45E03888AAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E15B84B11D9D5D6514A1116 /* AppModel.swift */; };
 		1D8D716C99EDECA63505B097 /* ComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1B6EAF065BD073D64EEF0 /* ComposerBar.swift */; };
 		20CC0C7365C235BF635236DC /* Bench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1B0A128C86FFED456D677A /* Bench.swift */; };
+		2277731E8728525CFCA5D390 /* PeopleService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B12F700FD25B637ECF1939E /* PeopleService.swift */; };
 		2555CB470048F60AC89514AA /* BobnevisTelegram in Frameworks */ = {isa = PBXBuildFile; productRef = BEFA8DBA015ACC4F62386B72 /* BobnevisTelegram */; };
 		25FD5D4BD0D95FDE30BB49F7 /* StreamingRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0004FC28942C4DC8F6FBFB48 /* StreamingRecording.swift */; };
 		282E968FB9426130C8F8E000 /* DictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C035171B91B3A8B4B792D335 /* DictationController.swift */; };
@@ -35,6 +36,7 @@
 		5559FFEA42F4A8B41F0DF876 /* IBMPlexSansArabic-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 85659EFA80B1C358A880F27A /* IBMPlexSansArabic-Regular.ttf */; };
 		55C7C75A051F70AA88C1DC50 /* Estedad-ExtraLight.otf in Resources */ = {isa = PBXBuildFile; fileRef = 349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */; };
 		62450187117C096F26A1F2F6 /* BobnevisCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2819B8F2B1102441A6BA8ACC /* BobnevisCore */; };
+		632BF0A6509CBA7DC52D8F7E /* PeopleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F0DC02572CE27DF585A9632 /* PeopleViews.swift */; };
 		67362B13CEA1C1112C982C99 /* IBMPlexSansArabic-Thin.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */; };
 		675545004D1A0E0D96C6C664 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E1D6119E048D73393B58A031 /* Localizable.xcstrings */; };
 		6935F857510E3F33B9324901 /* Vazirmatn-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EA54EDABF438966926B45682 /* Vazirmatn-Regular.ttf */; };
@@ -123,6 +125,7 @@
 		19B196D89DB987C0264B04BE /* Vazirmatn-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-Light.ttf"; sourceTree = "<group>"; };
 		2268D0F6B9C690E37EB8F425 /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
 		2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRecorder.swift; sourceTree = "<group>"; };
+		2F0DC02572CE27DF585A9632 /* PeopleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleViews.swift; sourceTree = "<group>"; };
 		2FA310CFAC79FBA3976B061A /* Vazirmatn-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Vazirmatn-ExtraLight.ttf"; sourceTree = "<group>"; };
 		30A81C48501DC553F1E472F0 /* DocumentTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTextView.swift; sourceTree = "<group>"; };
 		349FF08227D28DAEC865D282 /* Estedad-ExtraLight.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Estedad-ExtraLight.otf"; sourceTree = "<group>"; };
@@ -140,6 +143,7 @@
 		5BA1A0C27013167597499AB8 /* SubtitleExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleExport.swift; sourceTree = "<group>"; };
 		623873A7811C7EA644BC4BE7 /* TranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionQueue.swift; sourceTree = "<group>"; };
 		678DE8565C53742D3BE18833 /* ProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectView.swift; sourceTree = "<group>"; };
+		6B12F700FD25B637ECF1939E /* PeopleService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleService.swift; sourceTree = "<group>"; };
 		73F9F7E2B8E47E97278C3D3F /* Mascot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mascot.swift; sourceTree = "<group>"; };
 		7A4D4D4865F37F85F390BF19 /* bobnevis-cli */ = {isa = PBXFileReference; includeInIndex = 0; path = "bobnevis-cli"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B429DA0861307D0CB7A5F8D /* IBMPlexSansArabic-Thin.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansArabic-Thin.ttf"; sourceTree = "<group>"; };
@@ -282,6 +286,7 @@
 				C56FECE7FC689F32182CA7E7 /* DebugTools.swift */,
 				C035171B91B3A8B4B792D335 /* DictationController.swift */,
 				2A334DA4ABB09D5BC89CF05E /* LiveRecorder.swift */,
+				6B12F700FD25B637ECF1939E /* PeopleService.swift */,
 				2268D0F6B9C690E37EB8F425 /* PlaybackController.swift */,
 				50D1E6B0709D0BF9E4281E3F /* Preferences.swift */,
 				55563B97F7DB113E77AE0C0F /* SpeakerService.swift */,
@@ -375,6 +380,14 @@
 			path = Settings;
 			sourceTree = "<group>";
 		};
+		B470B6F336143AAC616B643F /* People */ = {
+			isa = PBXGroup;
+			children = (
+				2F0DC02572CE27DF585A9632 /* PeopleViews.swift */,
+			);
+			path = People;
+			sourceTree = "<group>";
+		};
 		B8D8B18385DAE517756481F5 /* Models */ = {
 			isa = PBXGroup;
 			children = (
@@ -433,6 +446,7 @@
 				07ABCA51C47548F5B74B39C3 /* HUD */,
 				B8D8B18385DAE517756481F5 /* Models */,
 				69A3C695A2B65E66C3C9C8C6 /* Onboarding */,
+				B470B6F336143AAC616B643F /* People */,
 				835AC4D58ED8AB2098520C71 /* Settings */,
 				5B53ED95359C336A8FD51806 /* Sidebar */,
 				0E8E487CB1EFAF1BB8358E14 /* Telegram */,
@@ -642,6 +656,8 @@
 				4FCD07BCDFB210FAA3B17AFF /* MenuBar.swift in Sources */,
 				0A2EFFDE74F7CBB40871D5CE /* ModelRow.swift in Sources */,
 				DAF52B1C44A34796F7DAF9B4 /* Motion.swift in Sources */,
+				2277731E8728525CFCA5D390 /* PeopleService.swift in Sources */,
+				632BF0A6509CBA7DC52D8F7E /* PeopleViews.swift in Sources */,
 				E3E110DB97AF6125CA1D75EA /* PlaybackController.swift in Sources */,
 				EFD85F9216867049412144E4 /* Preferences.swift in Sources */,
 				97B8AB2DF3A573E32C33F583 /* ProjectView.swift in Sources */,

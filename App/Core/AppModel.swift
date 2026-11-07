@@ -42,7 +42,12 @@ final class AppModel {
             if let old = oldValue, old != selectedProjectID, project(with: old)?.kind != .telegram {
                 projectBeforeTelegram = old
             }
+            if selectedProjectID != nil, selectedPersonID != nil { selectedPersonID = nil }
         }
+    }
+    /// A contact's page is open in the detail area (instead of a project).
+    var selectedPersonID: UUID? {
+        didSet { if selectedPersonID != nil, selectedProjectID != nil { selectedProjectID = nil } }
     }
     /// The Telegram chat open in the feed (its chatKey); nil = the most recent one.
     var selectedTelegramChat: String?
@@ -58,6 +63,7 @@ final class AppModel {
     @ObservationIgnored let titler = AutoTitler()
     let playback = PlaybackController()
     @ObservationIgnored lazy var speakers = SpeakerService(app: self)
+    @ObservationIgnored lazy var people = PeopleService(app: self)
 
     private var loadTask: Task<Void, Never>?
 
@@ -242,3 +248,4 @@ final class AppModel {
         return String(localized: "New project") + " · " + f.string(from: Date())
     }
 }
+

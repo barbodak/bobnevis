@@ -34,8 +34,10 @@ final class SpeakerService {
     func autoDetect() {
         guard let app else { return }
         let entries = (try? app.context.fetch(FetchDescriptor<Entry>())) ?? []
-        for entry in entries where entry.speakersData == nil && entry.status == .done && canDetect(entry) {
-            enqueue(entry)
+        for entry in entries where entry.status == .done && canDetect(entry) {
+            // Never checked, or detected before voices were kept (needed to recognize people).
+            let needsVoices = entry.speakerEmbeddingsData == nil && !(entry.speakerTurns ?? []).isEmpty
+            if entry.speakersData == nil || needsVoices { enqueue(entry) }
         }
     }
 
@@ -73,9 +75,11 @@ final class SpeakerService {
         }
         do {
             let samples = try await AudioDecoder.decode(url: url)
-            let turns = try await detector.detect(samples: samples)
+            let (turns, voices) = try await detector.detectWithVoices(samples: samples)
             entry.speakerTurns = turns
+            entry.speakerEmbeddings = voices
             entry.segments = SpeakerDetector.assign(turns, to: entry.segments)
+            app.people.suggest(in: entry) // "sounds like Sara?"
             try? app.context.save()
         } catch {
             lastError = error.localizedDescription

@@ -31,6 +31,7 @@ struct SidebarView: View {
                         .padding(.horizontal, Theme.Spacing.xs)
                         .padding(.top, pinned.isEmpty ? 0 : Theme.Spacing.s)
                         .padding(.bottom, Theme.Spacing.s)
+                    if search.isEmpty { SidebarPeopleSection() }
                     ForEach(groups, id: \.title) { group in
                         SidebarSectionHeader(title: group.title)
                         ForEach(group.projects) { project in
@@ -72,7 +73,7 @@ struct SidebarView: View {
                 selection = project.id
             }
         } else {
-            ProjectRow(project: project, isSelected: selection == project.id, selectionNS: selectionNS) {
+            ProjectRow(project: project, isSelected: selection == project.id && app.selectedPersonID == nil, selectionNS: selectionNS) {
                 withAnimation(Motion.boing) { selection = project.id }
             }
         }

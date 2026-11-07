@@ -32,6 +32,9 @@ enum DebugTools {
             if env["BOBNEVIS_SPEAKERS"] == "1" { project.showSpeakers = true }
             app.queue.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, to: project)
         }
+        // BOBNEVIS_PEOPLE_DEMO=1 (with BOBNEVIS_SCRATCH=1) → contacts linked across a few talks.
+        // BOBNEVIS_PERSON=1 opens Sara's page.
+        if env["BOBNEVIS_PEOPLE_DEMO"] == "1", env["BOBNEVIS_SCRATCH"] == "1" { seedPeople(app: app) }
         // BOBNEVIS_TG_DEMO=1 (with BOBNEVIS_SCRATCH=1) → sample Telegram feed.
         if env["BOBNEVIS_TG_DEMO"] == "1", env["BOBNEVIS_SCRATCH"] == "1" {
             let feed = app.telegramProject(botName: "@bobnevis_bot")
@@ -131,6 +134,50 @@ enum DebugTools {
                 if env["BOBNEVIS_KEEP_OPEN"] != "1" { AppDelegate.allowQuit = true; NSApp.terminate(nil) }
             }
         }
+    }
+
+    private static func seedPeople(app: AppModel) {
+        func voice(_ seed: Float) -> [Float] { (0 ..< 64).map { sin(Float($0) * seed) } }
+        let sara = Person(name: "سارا", colorIndex: 1), ali = Person(name: "علی", colorIndex: 2), neda = Person(name: "ندا", colorIndex: 3)
+        for (p, seed) in [(sara, Float(0.3)), (ali, Float(1.7)), (neda, Float(2.9))] {
+            app.context.insert(p); p.learnVoice(voice(seed))
+        }
+        let lines = [
+            "سلام، امروز می‌خواهیم دربارهٔ بودجهٔ فصل بعد صحبت کنیم.", "بله، من دیشب فایل را نگاه کردم و بخش بازاریابی خیلی بالاست.",
+            "پس جلسه را با تیم مالی پنجشنبه بگذاریم.", "باشه، دعوت‌نامه را می‌فرستم و یادداشت‌هایم را ضمیمه می‌کنم.",
+            "بودجهٔ سفر هم عجیب است، باید دوباره بررسی شود.", "موافقم، بودجهٔ بازاریابی را هم کم کنیم.",
+        ]
+        let talks: [(String, [UUID?], Bool)] = [
+            ("جلسهٔ بودجه", [sara.id, ali.id], true), ("برنامهٔ محصول", [sara.id, neda.id], true),
+            ("تماس با مشتری", [sara.id, nil], false), // speaker 0 sounds like Sara (suggestion)
+        ]
+        for (i, talk) in talks.enumerated() {
+            let project = app.createProject(title: talk.0)
+            project.showSpeakers = true
+            let entry = Entry(kind: .live)
+            entry.createdAt = Date().addingTimeInterval(Double(-i) * 86_400 * 3)
+            var segs: [TranscriptSegment] = []
+            var turns: [SpeakerTurn] = []
+            for (k, line) in lines.enumerated() {
+                var seg = TranscriptSegment(start: Double(k) * 7, end: Double(k) * 7 + (k % 2 == 0 ? 6.5 : 4), text: line)
+                seg.speaker = k % 2
+                segs.append(seg)
+                turns.append(SpeakerTurn(start: seg.start, end: seg.end, speaker: k % 2))
+            }
+            entry.text = segs.map(\.text).joined(separator: " ")
+            entry.segments = segs
+            entry.duration = 42
+            entry.speakerTurns = turns
+            entry.speakerEmbeddings = [0: voice(0.3), 1: voice(Float(4 + i))]
+            var links: [Int: SpeakerLink] = [:]
+            for (speaker, id) in talk.1.enumerated() { if let id { links[speaker] = SpeakerLink(person: id, confirmed: talk.2) } }
+            entry.speakerPeople = links
+            entry.project = project
+            app.context.insert(entry)
+        }
+        try? app.context.save()
+        app.people.refreshSuggestions()
+        if env["BOBNEVIS_PERSON"] == "1" { app.selectedPersonID = sara.id }
     }
 
     static func snapshot(to url: URL) {

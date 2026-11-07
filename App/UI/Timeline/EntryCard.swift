@@ -344,16 +344,17 @@ struct SpeakerParagraphs: View {
     @Environment(AppModel.self) private var app
     @Bindable var entry: Entry
     @State private var renaming: Int?
-    @State private var nameDraft = ""
 
     static let colors: [Color] = [Theme.accent, Color(hex: 0x3B82C4), Color(hex: 0x2E9E6B), Color(hex: 0x9B5DE5),
                                   Color(hex: 0xD6455D), Color(hex: 0xC99A06)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(Array(entry.speakerParagraphs.enumerated()), id: \.offset) { _, paragraph in
+            let paragraphs = entry.speakerParagraphs
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
                 VStack(alignment: .leading, spacing: 6) {
-                    chip(paragraph.speaker)
+                    // The voice suggestion shows once, on the speaker's first paragraph.
+                    chip(paragraph.speaker, showSuggestion: paragraphs.firstIndex { $0.speaker == paragraph.speaker } == index)
                     ParagraphEditor(text: paragraph.text) { newText in
                         entry.editParagraph(paragraph.segmentIndices, to: newText)
                         if let project = entry.project { app.touch(project) }
@@ -363,51 +364,152 @@ struct SpeakerParagraphs: View {
         }
     }
 
-    private func name(_ speaker: Int) -> String {
-        speaker < 0 ? String(localized: "Unknown") : (entry.speakerNames[speaker] ?? SpeakerService.defaultName(speaker))
+    private func color(_ speaker: Int) -> Color {
+        if speaker < 0 { return Theme.inkTertiary }
+        if let person = app.people.confirmed(entry, speaker) { return Self.colors[person.colorIndex % Self.colors.count] }
+        return Self.colors[speaker % Self.colors.count]
     }
 
-    private func chip(_ speaker: Int) -> some View {
-        let color = speaker < 0 ? Theme.inkTertiary : Self.colors[speaker % Self.colors.count]
-        return Button {
-            nameDraft = entry.speakerNames[speaker] ?? ""
-            renaming = speaker
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(color).frame(width: 8, height: 8)
-                Text(name(speaker))
-                    .font(Theme.Fonts.ui(12, weight: .semibold))
-                    .foregroundStyle(color)
-                Image(systemName: "pencil").font(.system(size: 9)).foregroundStyle(Theme.inkTertiary)
-            }
-            .padding(.horizontal, 9).padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.12)))
-        }
-        .buttonStyle(JellyPressStyle())
-        .help(String(localized: "Rename this speaker"))
-        .popover(isPresented: Binding(get: { renaming == speaker }, set: { if !$0 { renaming = nil } })) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Speaker name").font(Theme.Fonts.ui(12, weight: .semibold))
-                TextField(SpeakerService.defaultName(speaker), text: $nameDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 200)
-                    .onSubmit { saveName(speaker) }
-                HStack {
-                    Spacer()
-                    Button("Save") { saveName(speaker) }.keyboardShortcut(.defaultAction)
+    private func chip(_ speaker: Int, showSuggestion: Bool) -> some View {
+        let color = color(speaker)
+        let person = app.people.confirmed(entry, speaker)
+        let suggested = showSuggestion ? app.people.suggestion(entry, speaker) : nil
+        _ = app.people.version // refresh when contacts change
+        return HStack(spacing: 6) {
+            Button {
+                renaming = speaker
+            } label: {
+                HStack(spacing: 6) {
+                    if let person {
+                        PersonAvatar(person: person, size: 16)
+                    } else {
+                        Circle().fill(color).frame(width: 8, height: 8)
+                    }
+                    Text(app.people.displayName(entry, speaker))
+                        .font(Theme.Fonts.ui(12, weight: .semibold))
+                        .foregroundStyle(color)
+                    Image(systemName: person == nil ? "person.crop.circle.badge.plus" : "chevron.down")
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.inkTertiary)
                 }
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background(Capsule().fill(color.opacity(0.12)))
             }
-            .padding(12)
+            .buttonStyle(JellyPressStyle())
+            .help(String(localized: "Who is this?"))
+            .disabled(speaker < 0)
+            .popover(isPresented: Binding(get: { renaming == speaker }, set: { if !$0 { renaming = nil } })) {
+                SpeakerPicker(entry: entry, speaker: speaker) { renaming = nil }
+            }
+
+            // Voice match: "Sounds like Sara?" ✓ ✕
+            if let suggested {
+                HStack(spacing: 4) {
+                    Image(systemName: "waveform").font(.system(size: 9, weight: .semibold))
+                    Text("Sounds like \(suggested.name)?").font(Theme.Fonts.ui(11, weight: .medium))
+                    Button { withAnimation(Motion.jelly) { app.people.link(entry, speaker, to: suggested) } } label: {
+                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                            .frame(width: 18, height: 18).background(Circle().fill(Theme.accent.opacity(0.18)))
+                    }
+                    .buttonStyle(.plain).help(String(localized: "Yes, it's \(suggested.name)"))
+                    Button { withAnimation(Motion.jelly) { app.people.reject(entry, speaker) } } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                            .frame(width: 18, height: 18).background(Circle().fill(Theme.selection))
+                    }
+                    .buttonStyle(.plain).help(String(localized: "No, someone else"))
+                }
+                .foregroundStyle(Theme.inkSecondary)
+                .padding(.leading, 8).padding(.trailing, 3).padding(.vertical, 2)
+                .background(Capsule().strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                .transition(.scale.combined(with: .opacity))
+            }
         }
     }
+}
 
-    private func saveName(_ speaker: Int) {
-        var names = entry.speakerNames
-        let trimmed = nameDraft.trimmingCharacters(in: .whitespaces)
-        names[speaker] = trimmed.isEmpty ? nil : trimmed
-        entry.speakerNames = names
-        try? app.context.save()
-        renaming = nil
+/// "Who is this?": pick a contact, add a new one, or just name the speaker for this talk.
+struct SpeakerPicker: View {
+    @Environment(AppModel.self) private var app
+    @Bindable var entry: Entry
+    let speaker: Int
+    var onDone: () -> Void
+    @State private var query = ""
+
+    var body: some View {
+        let people = app.people.all()
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let matches = q.isEmpty ? people : people.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        let linked = app.people.confirmed(entry, speaker)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Who is this?").font(Theme.Fonts.ui(13, weight: .semibold))
+            TextField(String(localized: "Name"), text: $query)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    if let exact = people.first(where: { $0.name.caseInsensitiveCompare(q) == .orderedSame }) {
+                        app.people.link(entry, speaker, to: exact)
+                        onDone()
+                    } else if !q.isEmpty { addContact(q) }
+                }
+            if !matches.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(matches) { person in
+                            Button {
+                                app.people.link(entry, speaker, to: person)
+                                onDone()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    PersonAvatar(person: person, size: 20)
+                                    Text(person.name).font(Theme.Fonts.ui(12))
+                                    Spacer()
+                                    if person.id == linked?.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                }
+                                .padding(.horizontal, 6).padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+            }
+            if !q.isEmpty, !people.contains(where: { $0.name.caseInsensitiveCompare(q) == .orderedSame }) {
+                Button { addContact(q) } label: {
+                    Label("Add “\(q)” as a contact", systemImage: "person.crop.circle.badge.plus")
+                }
+                .buttonStyle(.claySecondary)
+                Button("Only name them in this talk") {
+                    var names = entry.speakerNames
+                    names[speaker] = q
+                    entry.speakerNames = names
+                    app.people.unlink(entry, speaker)
+                    onDone()
+                }
+                .buttonStyle(.plain).font(Theme.Fonts.ui(11)).foregroundStyle(Theme.inkSecondary)
+            }
+            if let linked {
+                Divider()
+                HStack {
+                    Button("Open \(linked.name)") {
+                        onDone()
+                        app.selectedPersonID = linked.id
+                    }
+                    Spacer()
+                    Button("Not \(linked.name)") {
+                        app.people.unlink(entry, speaker)
+                        onDone()
+                    }
+                    .foregroundStyle(Theme.recording)
+                }
+                .buttonStyle(.plain).font(Theme.Fonts.ui(11))
+            }
+        }
+        .padding(14)
+        .frame(width: 250)
+    }
+
+    private func addContact(_ name: String) {
+        app.people.create(named: name, from: entry, speaker: speaker)
+        onDone()
     }
 }
 

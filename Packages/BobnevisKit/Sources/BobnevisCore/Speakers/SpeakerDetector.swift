@@ -42,6 +42,12 @@ public actor SpeakerDetector {
 
     /// Who spoke when, for 16 kHz mono audio. Speaker numbers start at 0, in order of first appearance.
     public func detect(samples: [Float]) async throws -> [SpeakerTurn] {
+        try await detectWithVoices(samples: samples).turns
+    }
+
+    /// Who spoke when, plus a voice fingerprint per speaker (for recognizing people
+    /// across recordings). Speaker numbers start at 0, in order of first appearance.
+    public func detectWithVoices(samples: [Float]) async throws -> (turns: [SpeakerTurn], voices: [Int: [Float]]) {
         let kit = try await ready()
         let result = try await kit.diarize(audioArray: samples)
         var turns = result.segments.compactMap { seg -> SpeakerTurn? in
@@ -52,7 +58,18 @@ public actor SpeakerDetector {
         var order: [Int: Int] = [:]
         for t in turns where order[t.speaker] == nil { order[t.speaker] = order.count }
         turns = turns.map { SpeakerTurn(start: $0.start, end: $0.end, speaker: order[$0.speaker] ?? $0.speaker) }
-        return turns
+        var voices: [Int: [Float]] = [:]
+        for (id, centroid) in result.speakerCentroidEmbeddings { if let n = order[id] { voices[n] = centroid } }
+        return (turns, voices)
+    }
+
+    /// Cosine distance in [0, 2] between two voice fingerprints (0 = same direction).
+    public static func voiceDistance(_ a: [Float], _ b: [Float]) -> Float? {
+        guard a.count == b.count, !a.isEmpty else { return nil }
+        var dot: Float = 0, na: Float = 0, nb: Float = 0
+        for i in a.indices { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+        guard na > 0, nb > 0 else { return nil }
+        return 1 - dot / (na.squareRoot() * nb.squareRoot())
     }
 
     public func unload() async {

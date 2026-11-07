@@ -74,7 +74,9 @@ struct MainView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             let project = app.project(with: app.selectedProjectID)
-            if project == nil || (project?.kind == .telegram && app.selectedTelegramChat == nil) {
+            if let person = app.people.person(app.selectedPersonID) {
+                PersonView(person: person).id(person.id)
+            } else if project == nil || (project?.kind == .telegram && app.selectedTelegramChat == nil) {
                 // One persistent stage, so Nevi animates between home and the bot.
                 WelcomeView(telegram: project?.kind == .telegram,
                             hasChats: project.map { !TelegramChat.list(in: $0).isEmpty } ?? true)

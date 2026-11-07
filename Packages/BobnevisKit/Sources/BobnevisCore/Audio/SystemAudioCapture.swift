@@ -16,13 +16,13 @@ public enum AudioSourceKind: String, CaseIterable, Codable, Sendable, Identifiab
         }
     }
 
+    /// - Parameter appBundleID: capture only this app's sound (nil = everything the Mac plays).
     @MainActor
-    public func makeSource() -> AudioSource {
+    public func makeSource(appBundleID: String? = nil) -> AudioSource {
         switch self {
         case .microphone: return MicrophoneCapture(voiceProcessing: false)
-        case .system: return SystemAudioCapture()
-        // Voice processing also cancels the system audio's echo from the mic.
-        case .both: return MixedAudioSource(sources: [MicrophoneCapture(voiceProcessing: false), SystemAudioCapture()])
+        case .system: return SystemAudioCapture(appBundleID: appBundleID)
+        case .both: return MixedAudioSource(sources: [MicrophoneCapture(voiceProcessing: false), SystemAudioCapture(appBundleID: appBundleID)])
         }
     }
 }
@@ -41,6 +41,22 @@ public final class SystemAudioCapture: NSObject, AudioSource, SCStreamOutput, SC
     private let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: AudioDecoder.sampleRate,
                                           channels: 1, interleaved: false)!
     private let queue = DispatchQueue(label: "bobnevis.system-audio")
+    /// Only this app's sound (nil = the whole system).
+    public let appBundleID: String?
+
+    public init(appBundleID: String? = nil) {
+        self.appBundleID = appBundleID
+        super.init()
+    }
+
+    /// The processes that make an app's sound. Browsers play audio from helper
+    /// processes (Chrome Helper, WebKit's GPU process), so those count too.
+    static func matches(_ bundleID: String?, app candidate: String) -> Bool {
+        guard let bundleID else { return false }
+        if candidate == bundleID || candidate.hasPrefix(bundleID + ".") { return true }
+        if bundleID == "com.apple.Safari", candidate.hasPrefix("com.apple.WebKit") { return true }
+        return false
+    }
 
     public static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
@@ -60,11 +76,21 @@ public final class SystemAudioCapture: NSObject, AudioSource, SCStreamOutput, SC
     }
 
     private func startAsync() async throws {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // All apps, not only those with windows on screen (helpers and background players make sound too).
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: appBundleID == nil)
         guard let display = content.displays.first else {
             throw AudioDecoderError.readFailed("No display available for system audio capture.")
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter: SCContentFilter
+        if let appBundleID {
+            let apps = content.applications.filter { Self.matches(appBundleID, app: $0.bundleIdentifier) }
+            guard !apps.isEmpty else {
+                throw AudioDecoderError.readFailed("The app to record isn't running any more.")
+            }
+            filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
+        } else {
+            filter = SCContentFilter(display: display, excludingWindows: [])
+        }
         let config = SCStreamConfiguration()
         config.capturesAudio = true
         config.excludesCurrentProcessAudio = true

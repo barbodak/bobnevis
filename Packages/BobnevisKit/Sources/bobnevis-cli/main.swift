@@ -114,6 +114,27 @@ func run() async throws {
         print(String(format: "%d speakers · %.1fs for %.0fs of audio", Set(turns.map(\.speaker)).count,
                      Date().timeIntervalSince(t0), AudioDecoder.duration(ofSamples: samples.count)))
 
+    case "voices":
+        // voices FILE...: voice fingerprint distances between every speaker of every file
+        // (for calibrating "same person" across recordings).
+        let detector = SpeakerDetector()
+        var all: [(label: String, voice: [Float])] = []
+        for path in args {
+            let samples = try await AudioDecoder.decode(url: URL(fileURLWithPath: path))
+            let (turns, voices) = try await detector.detectWithVoices(samples: samples)
+            let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            for (speaker, voice) in voices.sorted(by: { $0.key < $1.key }) {
+                let first = turns.first { $0.speaker == speaker }?.start ?? 0
+                all.append(("\(name)#\(speaker + 1)@\(Int(first))s", voice))
+            }
+        }
+        for i in all.indices {
+            for j in all.indices where j > i {
+                let d = SpeakerDetector.voiceDistance(all[i].voice, all[j].voice) ?? -1
+                print(String(format: "%.3f  %@  ~  %@", d, all[i].label, all[j].label))
+            }
+        }
+
     case "bench":
         // bench TSV WAVDIR [--model X] [--n 50] [--label name]
         let variant = option("--model") ?? store.selectedModel.variant

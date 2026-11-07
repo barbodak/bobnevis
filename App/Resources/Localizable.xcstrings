@@ -3641,6 +3641,306 @@
         }
       }
     },
+    "People": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افراد"
+          }
+        }
+      }
+    },
+    "Click a speaker's name in a talk to save them as a contact.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "روی نام یک گوینده در یک گفتگو بزنید تا او را به افراد اضافه کنید."
+          }
+        }
+      }
+    },
+    "Show less": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش کمتر"
+          }
+        }
+      }
+    },
+    "Show all (%lld)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایش همه (%lld)"
+          }
+        }
+      }
+    },
+    "Bobnevis knows this voice": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باب‌نویس این صدا را می‌شناسد"
+          }
+        }
+      }
+    },
+    "Delete contact": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف از افراد"
+          }
+        }
+      }
+    },
+    "Delete contact…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف از افراد…"
+          }
+        }
+      }
+    },
+    "Delete %@?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ حذف شود؟"
+          }
+        }
+      }
+    },
+    "Their talks stay; the speakers just go back to unnamed.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گفتگوها می‌مانند؛ فقط گوینده‌ها دوباره بی‌نام می‌شوند."
+          }
+        }
+      }
+    },
+    "Voice learned from %@ talks": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدا از %@ گفتگو یاد گرفته شده"
+          }
+        }
+      }
+    },
+    "Voice not learned yet": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدا هنوز یاد گرفته نشده"
+          }
+        }
+      }
+    },
+    "Last heard %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخرین بار %@"
+          }
+        }
+      }
+    },
+    "No talks yet": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هنوز گفتگویی نیست"
+          }
+        }
+      }
+    },
+    "In any talk with speakers, click a speaker's name and pick %@. Bobnevis then learns the voice and suggests them in new recordings.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در هر گفتگویی که گوینده دارد، روی نام گوینده بزنید و %@ را انتخاب کنید. باب‌نویس صدا را یاد می‌گیرد و در ضبط‌های بعدی پیشنهادش می‌دهد."
+          }
+        }
+      }
+    },
+    "Talks": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گفتگوها"
+          }
+        }
+      }
+    },
+    "Speaking time": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زمان صحبت"
+          }
+        }
+      }
+    },
+    "Words spoken": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "واژه‌های گفته‌شده"
+          }
+        }
+      }
+    },
+    "Words per minute": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "واژه در دقیقه"
+          }
+        }
+      }
+    },
+    "Of the talking, on average": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سهم از صحبت، به‌طور میانگین"
+          }
+        }
+      }
+    },
+    "Talks most with": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بیشتر با این افراد صحبت می‌کند"
+          }
+        }
+      }
+    },
+    "%@ talks": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ گفتگو"
+          }
+        }
+      }
+    },
+    "Words they use most": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پرکاربردترین واژه‌ها"
+          }
+        }
+      }
+    },
+    "Who is this?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این کیست؟"
+          }
+        }
+      }
+    },
+    "Sounds like %@?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدای %@ است؟"
+          }
+        }
+      }
+    },
+    "Yes, it's %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بله، %@ است"
+          }
+        }
+      }
+    },
+    "No, someone else": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نه، کس دیگری است"
+          }
+        }
+      }
+    },
+    "Add “%@” as a contact": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افزودن «%@» به افراد"
+          }
+        }
+      }
+    },
+    "Only name them in this talk": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فقط در همین گفتگو نام بگذار"
+          }
+        }
+      }
+    },
+    "Open %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن %@"
+          }
+        }
+      }
+    },
+    "Not %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ نیست"
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },
