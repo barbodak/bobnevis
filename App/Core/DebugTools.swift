@@ -74,6 +74,17 @@ enum DebugTools {
            let project = ((try? app.context.fetch(FetchDescriptor<Project>())) ?? []).first(where: { $0.title == title }) {
             app.selectedProjectID = project.id
         }
+        // BOBNEVIS_EXPORT=path → write the open project "with timestamps and speakers" there, then quit.
+        if let path = env["BOBNEVIS_EXPORT"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let project = app.project(with: app.selectedProjectID) {
+                    try? TranscriptExport.render(project, as: .speakers, people: app.people)
+                        .write(toFile: path, atomically: true, encoding: .utf8)
+                }
+                AppDelegate.allowQuit = true
+                NSApp.terminate(nil)
+            }
+        }
         // BOBNEVIS_SPEAKER_TOGGLE=1 → flip speakers off at 4 s and back on at 8 s in the open project.
         if env["BOBNEVIS_SPEAKER_TOGGLE"] == "1" {
             for t in [4.0, 8.0] {

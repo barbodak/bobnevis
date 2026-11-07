@@ -3941,6 +3941,36 @@
         }
       }
     },
+    "With timestamps and speakers (.txt)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "با زمان‌بندی و گوینده‌ها (‎.txt)"
+          }
+        }
+      }
+    },
+    "Copy with timestamps and speakers": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کپی با زمان‌بندی و گوینده‌ها"
+          }
+        }
+      }
+    },
+    "Their tag in exports. It never changes.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برچسب این شخص در خروجی‌ها. هیچ‌وقت عوض نمی‌شود."
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

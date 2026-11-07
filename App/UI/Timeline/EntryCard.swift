@@ -90,6 +90,9 @@ struct DocumentSection: View {
                 }
                 if !entry.segments.isEmpty {
                     Button("Copy with timestamps") { copy(TranscriptExport.timestamped(entry)) }
+                    if entry.hasSpeakers {
+                        Button("Copy with timestamps and speakers") { copy(TranscriptExport.timestampedWithSpeakers(entry, people: app.people)) }
+                    }
                     Button("Save subtitles…") { SubtitleExport.save(entry) }
                     if entry.kind == .video, entry.sourceBookmark != nil {
                         Button("Save subtitles next to the video") { SubtitleExport.saveNextToSource(entry) }
@@ -409,6 +412,7 @@ struct SpeakerPicker: View {
                                 HStack(spacing: 8) {
                                     PersonAvatar(person: person, size: 20)
                                     Text(person.name).font(Theme.Fonts.ui(12))
+                                    Text(person.tag).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.inkTertiary)
                                     Spacer()
                                     if person.id == linked?.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                                 }

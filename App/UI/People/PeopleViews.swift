@@ -147,6 +147,12 @@ struct PersonView: View {
                         .padding(12)
                     }
                 HStack(spacing: 6) {
+                    Text(person.tag)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.selection))
+                        .textSelection(.enabled)
+                        .help(String(localized: "Their tag in exports. It never changes."))
                     if person.voiceprintCount > 0 {
                         Label(String(localized: "Voice learned from \(fa(person.voiceprintCount)) talks"), systemImage: "waveform")
                     } else {

@@ -329,7 +329,10 @@ FA = {
  'Add “%@” as a contact': 'افزودن «%@» به افراد',
  'Only name them in this talk': 'فقط در همین گفتگو نام بگذار',
  'Open %@': 'باز کردن %@',
- 'Not %@': '%@ نیست'
+ 'Not %@': '%@ نیست',
+ "With timestamps and speakers (.txt)": "با زمان‌بندی و گوینده‌ها (‎.txt)",
+ "Copy with timestamps and speakers": "کپی با زمان‌بندی و گوینده‌ها",
+ "Their tag in exports. It never changes.": "برچسب این شخص در خروجی‌ها. هیچ‌وقت عوض نمی‌شود.",
 }
 strings = {}
 for k, v in FA.items():

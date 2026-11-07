@@ -286,6 +286,16 @@ public final class Person {
         voiceprintCount += 1
     }
 
+    /// A short tag that never changes and is unique to this person (even if two people share
+    /// a name), e.g. "#K7Q2MX". Made from their id, so renaming keeps it.
+    public var tag: String {
+        let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ") // Crockford base 32 (no I, L, O, U)
+        let bytes = withUnsafeBytes(of: id.uuid) { Array($0) }
+        var bits: UInt64 = 0
+        for b in bytes.prefix(5) { bits = bits << 8 | UInt64(b) } // 40 bits
+        return "#" + String((0 ..< 6).map { alphabet[Int((bits >> UInt64(35 - $0 * 5)) & 31)] })
+    }
+
     /// Cosine distance in [0, 2] (0 = same direction).
     public static func distance(_ a: [Float], _ b: [Float]) -> Float? { SpeakerDetector.voiceDistance(a, b) }
 }
