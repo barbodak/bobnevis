@@ -1,0 +1,279 @@
+use super::Mode;
+use anyhow::{Context, Result, ensure};
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use std::ffi::{CStr, CString, c_char, c_void};
+    unsafe extern "C" {
+        fn bn_free(ptr: *mut c_char);
+
+        fn bn_target() -> i32;
+        fn bn_insert(pid: i32, text: *const c_char) -> bool;
+        fn bn_start(
+            mode: i32,
+            app: *const c_char,
+            path: *const c_char,
+            error: *mut *mut c_char,
+        ) -> *mut c_void;
+        fn bn_stop(handle: *mut c_void) -> *mut c_char;
+    }
+    fn take(p: *mut c_char) -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        // All strings returned by the adapter are allocated with strdup.
+        unsafe {
+            let value = CStr::from_ptr(p).to_string_lossy().into_owned();
+            bn_free(p);
+            value
+        }
+    }
+    pub fn target() -> i32 {
+        unsafe { bn_target() }
+    }
+    pub fn insert(pid: i32, text: &str) -> bool {
+        pid > 0 && CString::new(text).is_ok_and(|t| unsafe { bn_insert(pid, t.as_ptr()) })
+    }
+    pub fn capture(
+        mode: Mode,
+        id: &str,
+        path: &Path,
+        started: impl FnOnce(),
+        stop: std::sync::mpsc::Receiver<()>,
+    ) -> Result<()> {
+        let source = CString::new(id)?;
+        let dest = CString::new(path.to_str().context("Unsupported recording path")?)?;
+        let mut err = std::ptr::null_mut();
+        let handle = unsafe { bn_start(mode as i32, source.as_ptr(), dest.as_ptr(), &mut err) };
+        ensure!(!handle.is_null(), "{}", take(err));
+        started();
+        let _ = stop.recv();
+        // Exactly one retained Swift recorder per successful start.
+        let error = take(unsafe { bn_stop(handle) });
+        ensure!(error.is_empty(), "{error}");
+        Ok(())
+    }
+}
+#[cfg(target_os = "macos")]
+pub use mac::*;
+#[cfg(not(target_os = "macos"))]
+pub fn target() -> i32 {
+    0
+}
+#[cfg(not(target_os = "macos"))]
+pub fn insert(_: i32, _: &str) -> bool {
+    false
+}
+#[cfg(windows)]
+pub use super::windows::capture;
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn capture(
+    _: Mode,
+    _: &str,
+    _: &Path,
+    _: impl FnOnce(),
+    _: std::sync::mpsc::Receiver<()>,
+) -> Result<()> {
+    anyhow::bail!("System capture is currently available on macOS only")
+}
+
+pub fn recover(dir: &Path, path: &Path) -> Result<()> {
+    ensure!(
+        path.parent() == Some(dir)
+            && path.extension().is_some_and(|ext| ext == "wav")
+            && path
+                .file_stem()
+                .and_then(|v| v.to_str())
+                .and_then(|v| v.strip_prefix("Recording-"))
+                .is_some_and(|v| v.parse::<u128>().is_ok()),
+        "Invalid recording path"
+    );
+    if !path.try_exists()? {
+        let raw = path.with_extension("pcm");
+        ensure!(raw.symlink_metadata()?.is_file(), "Missing recording data");
+        finish(&raw)?;
+    }
+    ensure!(path.symlink_metadata()?.is_file(), "Recording unavailable");
+    Ok(())
+}
+
+fn finish(raw: &Path) -> Result<PathBuf> {
+    let file = File::open(raw)?;
+    let mic_path = raw.with_extension("mic");
+    let mut second = if mic_path.try_exists()? {
+        ensure!(
+            mic_path.symlink_metadata()?.is_file(),
+            "Invalid second track"
+        );
+        Some(BufReader::new(File::open(&mic_path)?))
+    } else {
+        None
+    };
+    let mut left = file.metadata()?.len() / 4 * 4;
+    let mut mic_left = match &second {
+        Some(m) => m.get_ref().metadata()?.len() / 4 * 4,
+        None => 0,
+    };
+    let len = left.max(mic_left);
+    let mix = left > 0 && mic_left > 0;
+    ensure!(
+        len >= 4,
+        "صدایی دریافت نشد. پخش صدا در برنامهٔ انتخابی را بررسی کنید."
+    );
+    let mut reader = BufReader::new(file);
+    let path = raw.with_extension("wav");
+    let partial = raw.with_extension("part");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 16000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    ensure!(!path.exists(), "Recording already exists");
+    let mut writer = hound::WavWriter::create(&partial, spec)?;
+    let mut block = [0u8; 16384];
+    let mut other = [0u8; 16384];
+    while left > 0 || mic_left > 0 {
+        let n = left.min(block.len() as u64) as usize;
+        let m = mic_left.min(other.len() as u64) as usize;
+        let size = n.max(m);
+        block[n..size].fill(0);
+        other[m..size].fill(0);
+        reader.read_exact(&mut block[..n])?;
+        if let Some(track) = &mut second {
+            track.read_exact(&mut other[..m])?
+        }
+        for (x, y) in block[..size]
+            .chunks_exact(4)
+            .zip(other[..size].chunks_exact(4))
+        {
+            let v = f32::from_le_bytes(x.try_into().unwrap())
+                + f32::from_le_bytes(y.try_into().unwrap());
+            let gain = if mix { 0.5 } else { 1. };
+            writer.write_sample(((v * gain).clamp(-1., 1.) * 32767.) as i16)?;
+        }
+        left -= n as u64;
+        mic_left -= m as u64;
+    }
+    writer.finalize()?;
+    std::fs::rename(partial, &path)?;
+    if second.is_some() {
+        std::fs::remove_file(mic_path)?;
+    }
+    std::fs::remove_file(raw)?;
+    Ok(path)
+}
+
+pub fn record(
+    dir: &Path,
+    mode: Mode,
+    id: &str,
+    started: impl FnOnce(),
+    stop: std::sync::mpsc::Receiver<()>,
+) -> Result<PathBuf> {
+    let raw = dir.join(format!(
+        "Recording-{}.pcm",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis()
+    ));
+    let wav = raw.with_extension("wav");
+    ensure!(!wav.try_exists()?, "Recording already exists");
+    let db = bobnevis_core::library::Library::open(
+        &dir.parent()
+            .context("Missing library")?
+            .join("library.sqlite"),
+    )?;
+    File::create_new(&raw)?;
+    let mic = raw.with_extension("mic");
+    ensure!(!mic.try_exists()?, "Recording already exists");
+    if mode == Mode::Both {
+        File::create_new(&mic)?;
+    }
+    db.begin_capture(&wav)?;
+    let result = capture(mode, id, &raw, started, stop);
+    if raw.metadata()?.len() == 0 && (mode != Mode::Both || mic.metadata()?.len() == 0) {
+        db.forget_pending(&wav)?;
+        std::fs::remove_file(&raw)?;
+        if mode == Mode::Both {
+            std::fs::remove_file(&mic)?;
+        }
+        result?;
+        anyhow::bail!("صدایی دریافت نشد. منبع صدا را بررسی کنید.")
+    }
+    result?;
+    finish(&raw)
+}
+
+pub fn trash(path: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{CString, c_char};
+        unsafe extern "C" {
+            fn bn_trash(path: *const c_char) -> bool;
+        }
+        let path = CString::new(path.to_str().context("Unsupported path")?)?;
+        ensure!(
+            unsafe { bn_trash(path.as_ptr()) },
+            "Could not move the recording to Trash"
+        );
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        anyhow::bail!("Trash is unavailable. Audio was retained.")
+    }
+}
+
+#[test]
+fn recover_only_registered_location() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("bobnevis-recover-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let raw = dir.join("Recording-123.pcm");
+    let wav = raw.with_extension("wav");
+    let mut samples = [0.25f32, -0.5, 0.0, 0.75]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect::<Vec<_>>();
+    samples.push(0);
+    std::fs::write(&raw, samples)?;
+    assert!(recover(&dir.join("other"), &wav).is_err());
+    assert!(raw.exists());
+    recover(&dir, &wav)?;
+    assert!(!raw.exists());
+    recover(&dir, &wav)?;
+    let reader = hound::WavReader::open(&wav)?;
+    assert_eq!(reader.duration(), 4);
+    assert_eq!(reader.spec().sample_rate, 16000);
+    drop(reader);
+    std::fs::remove_file(wav)?;
+    std::fs::remove_dir(dir)?;
+    Ok(())
+}
+
+#[test]
+fn two_routes_mix_once_and_preserve_tail() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("bobnevis-mix-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let raw = dir.join("Recording-123.pcm");
+    std::fs::write(&raw, 0.5f32.to_le_bytes().repeat(4097))?;
+    std::fs::write(
+        raw.with_extension("mic"),
+        (-0.25f32).to_le_bytes().repeat(4096),
+    )?;
+    let wav = finish(&raw)?;
+    let values = hound::WavReader::open(&wav)?
+        .into_samples::<i16>()
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(values.len(), 4097);
+    assert_eq!(values[0], 4095);
+    assert_eq!(values[4096], 8191);
+    assert!(!raw.exists() && !raw.with_extension("mic").exists());
+    std::fs::remove_file(wav)?;
+    std::fs::remove_dir(dir)?;
+    Ok(())
+}

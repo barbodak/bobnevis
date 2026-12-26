@@ -1,0 +1,15 @@
+[package]
+name = "bobnevis-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+tinyasr = { path = "vendor/tinyasr" }
+flate2 = "1"
+anyhow = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+symphonia = { version = "0.5.5", features = ["aac","isomp4","mp3","alac"] }
+
+[profile.dev.package.tinyasr]
+opt-level = 3

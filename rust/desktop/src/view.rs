@@ -1,0 +1,709 @@
+use super::*;
+pub(super) fn time(seconds: f32) -> String {
+    let s = seconds as u32;
+    digits(format!("{}:{:02}", s / 60, s % 60))
+}
+pub(super) fn button(id: &'static str, text: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .cursor_pointer()
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .when(
+            id != "import" && id != "record" && id != "apps" && id != "apply-limit",
+            |d| d.hover(|s| s.bg(rgb(palette().hover))),
+        )
+        .child(text.into())
+}
+pub use crate::icons::icon;
+pub fn action(id: &'static str, label: &str, glyph: &str) -> Stateful<Div> {
+    button(id, label.to_owned())
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(icon(glyph).text_color(rgb(match id {
+            "record" => palette().on_accent,
+            "import" => palette().paper,
+            "new" | "copy" | "play" | "export" => palette().accent,
+            _ => palette().ink,
+        })))
+}
+pub fn digits(text: impl ToString) -> String {
+    text.to_string()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_digit() {
+                char::from_u32(0x6f0 + c as u32 - 48).unwrap()
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+impl Desktop {
+    fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+        let rec = self.stop.is_some();
+        let mic = self.mic.is_some();
+        let mut label = if rec {
+            "توقف ضبط".to_owned()
+        } else {
+            "ضبط".to_owned()
+        };
+        if !rec && !compact && matches!(self.mode, Mode::System | Mode::Both) {
+            if let Some((id, name)) = &self.source
+                && !id.is_empty()
+            {
+                label.push_str(" · ");
+                label.extend(name.chars().take(12));
+                if name.chars().count() > 12 {
+                    label.push('…')
+                }
+            }
+        }
+        let can_share = self.current.is_some() && self.org.pane == Pane::Project && !self.active();
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .px_6()
+            .py_4()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1()
+                    .bg(rgb(palette().raised))
+                    .border_1()
+                    .border_color(rgb(palette().line))
+                    .rounded_full()
+                    .p_1()
+                    .shadow_sm()
+                    .child(
+                        action(
+                            "dictate",
+                            if mic {
+                                "پایان دیکته"
+                            } else {
+                                "دیکته"
+                            },
+                            if mic { "stop" } else { "mic" },
+                        )
+                        .rounded_full()
+                        .text_color(rgb(if mic {
+                            palette().warning
+                        } else {
+                            palette().ink
+                        }))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.dictate(false, cx);
+                            cx.notify()
+                        })),
+                    )
+                    .when(cfg!(any(windows, target_os = "macos")), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .rounded_full()
+                                .bg(rgb(if rec {
+                                    palette().warning
+                                } else {
+                                    palette().accent
+                                }))
+                                .text_color(rgb(palette().on_accent))
+                                .when(!rec, |d| {
+                                    d.child(
+                                        div()
+                                            .id("apps")
+                                            .px_2()
+                                            .py_2()
+                                            .rounded_full()
+                                            .cursor_pointer()
+                                            .hover(|v| v.bg(rgb(palette().active)))
+                                            .child(
+                                                icon("down").text_color(rgb(palette().on_accent)),
+                                            )
+                                            .on_click(cx.listener(|s, _, _, cx| {
+                                                if !s.active() {
+                                                    s.popup(false, cx);
+                                                    cx.notify()
+                                                }
+                                            })),
+                                    )
+                                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().divider)))
+                                })
+                                .child(
+                                    action(
+                                        "record",
+                                        &label,
+                                        if rec { "stop" } else { self.mode.icon() },
+                                    )
+                                    .rounded_full()
+                                    .hover(move |v| {
+                                        v.bg(rgb(if rec { 0xa62626 } else { palette().active }))
+                                    })
+                                    .on_click(cx.listener(
+                                        |s, _, _, cx| {
+                                            s.record(cx);
+                                            cx.notify()
+                                        },
+                                    )),
+                                ),
+                        )
+                    })
+                    .child(
+                        action("import", "افزودن فایل", "clip")
+                            .bg(rgb(palette().ink))
+                            .text_color(rgb(palette().paper))
+                            .rounded_full()
+                            .hover(|v| v.bg(rgb(palette().inverted)))
+                            .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
+                    ),
+            )
+            .child(div().flex_1())
+            .when(self.org.pane == Pane::Project, |d| {
+                d.child(
+                    div()
+                        .id("share-pill")
+                        .flex_none()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .py_3()
+                        .px_4()
+                        .rounded_full()
+                        .bg(rgb(palette().raised))
+                        .border_1()
+                        .border_color(rgb(palette().line))
+                        .shadow_sm()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(if can_share {
+                            palette().accent
+                        } else {
+                            palette().muted
+                        }))
+                        .when(!compact, |d| d.child("اشتراک‌گذاری"))
+                        .child(icon("share").text_color(rgb(if can_share {
+                            palette().accent
+                        } else {
+                            palette().muted
+                        })))
+                        .when(can_share, |d| {
+                            d.cursor_pointer()
+                                .hover(|v| v.bg(rgb(palette().selected)))
+                                .on_click(cx.listener(|s, _, _, cx| s.popup(true, cx)))
+                        }),
+                )
+            })
+    }
+    fn sheet_title(&self, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
+        #[cfg(target_os = "macos")]
+        if let Some(editor) = &self.editor {
+            return div()
+                .w_full()
+                .h(px(48.))
+                .flex_none()
+                .on_mouse_down_out(cx.listener(|s, _, w, cx| {
+                    if let Some(editor) = &s.editor
+                        && editor.title.view.focus_handle(cx).is_focused(w)
+                    {
+                        w.focus(&s.org.focus, cx);
+                    }
+                }))
+                .child(editor.title.view.clone())
+                .into_any_element();
+        }
+        div()
+            .text_right()
+            .text_2xl()
+            .font_weight(FontWeight::BOLD)
+            .child(
+                self.current
+                    .as_ref()
+                    .map(|e| e.title.clone())
+                    .unwrap_or_else(|| "برگه جدید".to_owned()),
+            )
+            .into_any_element()
+    }
+    fn content(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.org.pane != Pane::Project {
+            return self.organization(cx);
+        }
+        let (Some(t), Some(e)) = (&self.transcript, &self.current) else {
+            let paper = div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .px_7()
+                .py_5()
+                .gap_3()
+                .text_right()
+                .child(self.sheet_title(cx));
+            #[cfg(target_os = "macos")]
+            if let Some(editor) = &self.editor {
+                return paper
+                    .child(div().flex_1().min_h_0().child(editor.body.view.clone()))
+                    .into_any_element();
+            }
+            return paper.into_any_element();
+        };
+        let playing = self.player.as_ref().is_some_and(|p| !p.sink.is_paused());
+        let pos = self
+            .player
+            .as_ref()
+            .map(|p| p.sink.get_pos().as_secs_f32())
+            .unwrap_or_default();
+        let active = self.player.as_ref().and_then(|_| t.active_word(pos));
+        let pages = t.words.len().div_ceil(PAGE);
+        #[cfg(target_os = "macos")]
+        let native = self.editor.as_ref().map(|editor| {
+            editor
+                .body
+                .highlight(active.and_then(|i| self.doc.spans.get(i).copied()), playing);
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(editor.body.view.clone())
+                .into_any_element()
+        });
+        #[cfg(not(target_os = "macos"))]
+        let native: Option<AnyElement> = None;
+        let paginated = native.is_none();
+        let area =
+            native.unwrap_or_else(|| {
+                let first = self.page.min(pages.saturating_sub(1)) * PAGE;
+                // GPUI shapes paragraphs before line wrapping. For RTL this can place
+                // the end of a lecture first. Wrap complete timed tokens in logical order.
+                let words =
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(px(5.))
+                        .when(t.language == "fa", |v| v.flex_row_reverse())
+                        .children(t.words.iter().enumerate().skip(first).take(PAGE).map(
+                            |(i, w)| {
+                                let start = w.start;
+                                div()
+                                    .id(("word", i))
+                                    .flex_none()
+                                    .cursor_pointer()
+                                    .when(active == Some(i), |d| {
+                                        d.bg(rgb(palette().selected))
+                                            .text_color(rgb(palette().accent))
+                                    })
+                                    .hover(|d| d.text_color(rgb(palette().accent)))
+                                    .child(w.text.clone())
+                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                        if !s.current.as_ref().is_some_and(|e| e.archived) {
+                                            if let Err(e) = s.play(Some(start), cx) {
+                                                s.state = e.to_string()
+                                            }
+                                            cx.notify()
+                                        }
+                                    }))
+                            },
+                        ));
+                div()
+                    .id(("paragraph", first))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .text_size(px(19.))
+                    .line_height(px(35.))
+                    .when(t.language == "fa", |v| v.text_right())
+                    .when(!self.doc.body.is_empty() && t.words.is_empty(), |d| {
+                        d.child(self.doc.body.clone())
+                    })
+                    .child(words)
+                    .into_any_element()
+            });
+        let audio = !e.path.as_os_str().is_empty();
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .px_7()
+            .py_5()
+            .gap_3()
+            .child(self.sheet_title(cx))
+            .when(audio, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .pb_3()
+                        .border_b_1()
+                        .border_color(rgb(palette().line))
+                        .child(
+                            action(
+                                "play",
+                                if e.archived {
+                                    "صدای بایگانی‌شده"
+                                } else if playing {
+                                    "مکث"
+                                } else {
+                                    "پخش"
+                                },
+                                if playing { "pause" } else { "play" },
+                            )
+                            .text_color(rgb(palette().accent))
+                            .bg(rgb(palette().selected))
+                            .rounded_full()
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                if !s.current.as_ref().is_some_and(|e| e.archived) {
+                                    if let Err(e) = s.play(None, cx) {
+                                        s.state = e.to_string()
+                                    }
+                                    cx.notify()
+                                }
+                            })),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(palette().muted))
+                                .child(time(pos)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(px(3.))
+                                .bg(rgb(palette().line))
+                                .rounded_full()
+                                .child(div().h_full().rounded_full().bg(rgb(palette().accent)).w(
+                                    relative((pos / t.duration.max(0.01) as f32).clamp(0., 1.)),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(palette().muted))
+                                .child(time(t.duration as f32)),
+                        )
+                        .child(icon("wave").text_color(rgb(palette().accent))),
+                )
+            })
+            .child(area)
+            .when(paginated && pages > 1, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(button("prev", "→").on_click(cx.listener(|s, _, _, cx| {
+                            s.page = s.page.saturating_sub(1);
+                            cx.notify()
+                        })))
+                        .child(digits(format!("{} / {}", self.page + 1, pages)))
+                        .child(
+                            button("next", "←").on_click(cx.listener(move |s, _, _, cx| {
+                                s.page = (s.page + 1).min(pages - 1);
+                                cx.notify()
+                            })),
+                        ),
+                )
+            })
+            .child(
+                self.project_actions(e, cx)
+                    .border_t_1()
+                    .border_color(rgb(palette().line))
+                    .pt_2(),
+            )
+            .into_any_element()
+    }
+}
+impl Render for Desktop {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.appearance.apply(window.appearance());
+        #[cfg(target_os = "macos")]
+        if self.editor.is_none() && self.org.pane == Pane::Project {
+            match editor::Editor::new(self, window, cx) {
+                Ok(editor) => self.editor = Some(editor),
+                Err(err) => self.state = err.to_string(),
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(editor) = &mut self.editor {
+            editor.refresh_theme(cx)
+        }
+        #[cfg(target_os = "macos")]
+        if (self.focus_title || self.focus_editor)
+            && self.org.pane == Pane::Project
+            && let Some(editor) = &self.editor
+        {
+            let surface = if self.focus_title {
+                &editor.title
+            } else {
+                &editor.body
+            };
+            self.focus_title = false;
+            self.focus_editor = false;
+            window.focus(&surface.view.focus_handle(cx), cx);
+        }
+        let current = self.current.as_ref().map(|e| e.id);
+        self.commands(cx)
+            .size_full()
+            .flex()
+            .flex_row_reverse()
+            .font_family("Vazirmatn")
+            .bg(rgb(palette().bg))
+            .text_color(rgb(palette().ink))
+            .track_focus(&self.org.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_drag_move::<ExternalPaths>(cx.listener(
+                |s, e: &DragMoveEvent<ExternalPaths>, _, _| {
+                    let paths = e
+                        .dragged_item()
+                        .downcast_ref::<ExternalPaths>()
+                        .unwrap()
+                        .paths();
+                    if s.dropped.as_deref() != Some(paths) {
+                        s.dropped = Some(paths.to_vec());
+                    }
+                },
+            ))
+            // Native text views block the parent's hover hitbox. Listen during
+            // capture so a drop also works before the overlay has painted.
+            .child({
+                let owner = cx.weak_entity();
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, w, _| {
+                        w.on_mouse_event(move |event: &MouseUpEvent, phase, w, cx| {
+                            if phase == DispatchPhase::Capture
+                                && event.button == MouseButton::Left
+                                && cx.has_active_drag()
+                            {
+                                let _ = owner.update(cx, |s, cx| {
+                                    if let Some(paths) = s.dropped.take() {
+                                        cx.stop_active_drag(w);
+                                        cx.stop_propagation();
+                                        s.drop_files(&paths);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        })
+                    },
+                )
+                .absolute()
+                .size_0()
+            })
+            .child(
+                div()
+                    .w(px(230.))
+                    .text_right()
+                    .flex_none()
+                    .h_full()
+                    .bg(rgb(palette().sidebar))
+                    .border_l_1()
+                    .border_color(rgb(palette().line))
+                    .flex()
+                    .flex_col()
+                    .p_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .px_2()
+                            .py_4()
+                            .gap_2()
+                            .flex_row_reverse()
+                            .child(icon("wave").size(px(24.)).text_color(rgb(palette().accent)))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("باب‌نویس"),
+                            ),
+                    )
+                    .child(self.nav(cx))
+                    .when(!self.pending.is_empty(), |d| {
+                        d.child(
+                            button(
+                                "recovery",
+                                digits(format!("بازیابی  ·  {}", self.pending.len())),
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.panel(Pane::Recovery);
+                                cx.notify()
+                            })),
+                        )
+                    })
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette().muted))
+                            .p_2()
+                            .truncate()
+                            .child(
+                                self.org
+                                    .group
+                                    .as_ref()
+                                    .map(|(_, n)| n.clone())
+                                    .unwrap_or("برگه‌های اخیر".into()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("recent")
+                            .overflow_y_scroll()
+                            .flex_1()
+                            .min_h_0()
+                            .children(
+                                self.history
+                                    .iter()
+                                    .filter(|e| self.org.visible(e))
+                                    .cloned()
+                                    .map(|e| {
+                                        let selected = current == Some(e.id);
+                                        div()
+                                            .id(("item", e.id as usize))
+                                            .rounded_md()
+                                            .mb_1()
+                                            .p_3()
+                                            .cursor_pointer()
+                                            .when(selected, |d| {
+                                                d.bg(rgb(palette().selected))
+                                                    .text_color(rgb(palette().accent))
+                                            })
+                                            .hover(|s| s.bg(rgb(palette().hover)))
+                                            .child(
+                                                div().text_sm().truncate().child(e.title.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(palette().muted))
+                                                    .mt_1()
+                                                    .child(format!(
+                                                        "{}  ·  {}",
+                                                        if e.path.as_os_str().is_empty() {
+                                                            "یادداشت"
+                                                        } else if e.language == "fa" {
+                                                            "فارسی"
+                                                        } else {
+                                                            "انگلیسی"
+                                                        },
+                                                        time(e.duration as f32)
+                                                    )),
+                                            )
+                                            .on_click(cx.listener(move |s, _, _, cx| {
+                                                s.select(e.clone());
+                                                cx.notify()
+                                            }))
+                                    }),
+                            ),
+                    )
+                    .child(
+                        action("settings", "تنظیمات", "settings")
+                            .justify_end()
+                            .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette().muted))
+                            .p_2()
+                            .child(if self.hotkeys.is_some() {
+                                if cfg!(target_os = "macos") {
+                                    "دیکته   ⌥ ⇧ D"
+                                } else {
+                                    "دیکته    Alt Shift D"
+                                }
+                            } else {
+                                "پردازش روی این دستگاه"
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .h_full()
+                    .when(cfg!(target_os = "macos"), |d| {
+                        d.child(div().flex_none().h(px(43.)).w_full().on_mouse_down(
+                            MouseButton::Left,
+                            |e, w, _| {
+                                if e.click_count == 2 {
+                                    w.titlebar_double_click()
+                                } else {
+                                    w.start_window_move()
+                                }
+                            },
+                        ))
+                    })
+                    .when(!self.state.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .bg(rgb(palette().selected))
+                                .px_5()
+                                .py_2()
+                                .text_color(rgb(palette().accent))
+                                .text_sm()
+                                .child(div().flex_1().text_right().child(self.state.clone()))
+                                .when(self.retry.is_some() && !self.active(), |d| {
+                                    d.child(button("retry", "تلاش دوباره").on_click(cx.listener(
+                                        |s, _, _, cx| {
+                                            if let Some(path) = s.retry.clone() {
+                                                s.start_file(path, s.retry_owned);
+                                                cx.notify()
+                                            }
+                                        },
+                                    )))
+                                }),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .mx_6()
+                            .when(!cfg!(target_os = "macos"), |d| d.mt_5())
+                            .rounded_xl()
+                            .bg(rgb(palette().paper))
+                            .border_1()
+                            .border_color(rgb(palette().line))
+                            .overflow_hidden()
+                            .child(self.content(cx)),
+                    )
+                    .child(self.toolbar(window.viewport_size().width < px(940.), cx)),
+            )
+            .when(cx.has_active_drag(), |d| {
+                d.child(
+                    div().absolute().inset_0().occlude().p_3().child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgb(palette().paper).opacity(0.94))
+                            .rounded_xl()
+                            .border_2()
+                            .border_color(rgb(palette().accent))
+                            .gap_3()
+                            .text_lg()
+                            .child(if self.active() {
+                                "ابتدا کار جاری را تمام کنید"
+                            } else {
+                                "برای تبدیل به متن، فایل را رها کنید"
+                            })
+                            .child(icon("clip").size(px(25.)).text_color(rgb(palette().accent))),
+                    ),
+                )
+            })
+    }
+}

@@ -1,8 +1,23 @@
 <p align="center"><img src="docs/icon.png" width="160" alt="Bobnevis icon"></p>
 
 <h1 align="center">Bobnevis</h1>
-<p align="center"><b>Farsi speech-to-text for the Mac: on-device, private, and fast.</b><br>
-<a href="README.fa.md">فارسی</a></p>
+<p align="center"><a href="README.fa.md">فارسی</a></p>
+
+Bobnevis is a local Persian and English transcription notebook built in Rust and GPUI.
+Drop audio onto a sheet, dictate a note, play back a word, or export Markdown.
+TinyASR runs offline. Dictation history saves finished text locally by default.
+
+- [Build and use Bobnevis](rust/README.md)
+- [Design and diagrams](rust/plan.html)
+- On macOS, run `scripts/build-release.sh` for `build/Bobnevis.dmg`.
+- For Windows testing, extract the portable x64 ZIP and keep the models beside the executable.
+
+## Deprecated Swift
+
+The previous Mac app uses a separate library. Build it with `scripts/build-release.sh --deprecated-swift`.
+
+<details>
+<summary>Previous Swift documentation</summary>
 
 Bobnevis turns Persian (and English) speech into clean text, entirely on your Mac.
 
@@ -85,3 +100,5 @@ Run the tests with `cd Packages/BobnevisKit && swift test`.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+</details>

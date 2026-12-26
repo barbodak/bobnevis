@@ -1,11 +1,25 @@
-name: CI
+name: Bobnevis
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  build:
+  desktop:
+    name: Rust desktop
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./prepare.sh
+      - run: cargo test --locked --lib -- --include-ignored
+      - run: cargo test --locked --manifest-path desktop/Cargo.toml
+  swift:
+    name: Deprecated Swift
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
