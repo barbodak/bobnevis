@@ -39,13 +39,13 @@ impl Mono {
 }
 
 /// Read fixed-size blocks. The callback may stop early, e.g. after language detection.
-pub fn decode(path: &Path, mut emit: impl FnMut(&[f32]) -> bool) -> Result<usize> {
+fn probe(path: &Path) -> Result<Box<dyn symphonia::core::formats::FormatReader>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|v| v.to_str()) {
         hint.with_extension(ext);
     }
-    let mut stream = symphonia::default::get_probe()
+    let stream = symphonia::default::get_probe()
         .format(
             &hint,
             MediaSourceStream::new(Box::new(file), Default::default()),
@@ -57,6 +57,24 @@ pub fn decode(path: &Path, mut emit: impl FnMut(&[f32]) -> bool) -> Result<usize
         )
         .context("Unsupported media format")?
         .format;
+    Ok(stream)
+}
+pub fn duration(path: &Path) -> Option<f64> {
+    let stream = probe(path).ok()?;
+    stream.tracks().iter().find_map(|track| {
+        let p = &track.codec_params;
+        let frames = p.n_frames?;
+        let seconds = if let Some(tb) = p.time_base {
+            let time = tb.calc_time(frames);
+            time.seconds as f64 + time.frac
+        } else {
+            frames as f64 / p.sample_rate? as f64
+        };
+        (seconds > 0. && seconds.is_finite()).then_some(seconds)
+    })
+}
+pub fn decode(path: &Path, mut emit: impl FnMut(&[f32]) -> bool) -> Result<usize> {
+    let mut stream = probe(path)?;
     let (id, mut decoder) = stream
         .tracks()
         .iter()

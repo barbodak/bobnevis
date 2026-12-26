@@ -7,7 +7,7 @@ actions!(
         OpenAudio,
         ExportPage,
         Preferences,
-        Details,
+        EditTags,
         ToggleRecording,
         TogglePlayback,
         Sources,
@@ -43,7 +43,7 @@ pub fn install(cx: &mut App) {
         KeyBinding::new(key!("e"), ExportPage, None),
         KeyBinding::new(key!("s"), Save, None),
         KeyBinding::new(key!(","), Preferences, None),
-        KeyBinding::new(key!("i"), Details, None),
+        KeyBinding::new(key!("i"), EditTags, None),
         #[cfg(any(windows, target_os = "macos"))]
         KeyBinding::new(key!("r"), ToggleRecording, None),
         #[cfg(any(windows, target_os = "macos"))]
@@ -81,7 +81,7 @@ pub fn install(cx: &mut App) {
             MenuItem::action("افزودن فایل…", OpenAudio),
             MenuItem::action("ذخیره", Save),
             MenuItem::action("خروجی مارک‌داون…", ExportPage),
-            MenuItem::action("مشخصات برگه", Details),
+            MenuItem::action("برچسب‌های برگه", EditTags),
         ]),
         Menu::new("ویرایش").items([
             MenuItem::os_action("واگرد", Undo, OsAction::Undo),
@@ -116,7 +116,7 @@ pub fn reserve(view: &NativeView) {
     view.reserve_action::<ExportPage>();
     view.reserve_action::<Save>();
     view.reserve_action::<Preferences>();
-    view.reserve_action::<Details>();
+    view.reserve_action::<EditTags>();
     view.reserve_action::<Sources>();
     view.reserve_action::<ToggleRecording>();
     view.reserve_action::<TogglePlayback>();
@@ -168,8 +168,8 @@ impl Desktop {
             .on_action(cx.listener(|s, _: &OpenAudio, _, cx| s.choose(cx)))
             .on_action(cx.listener(|s, _: &ExportPage, _, cx| s.export(cx)))
             .on_action(cx.listener(|s, _: &Preferences, w, cx| s.settings(w, cx)))
-            .on_action(cx.listener(|s, _: &Details, w, cx| {
-                s.edit_details(w, cx);
+            .on_action(cx.listener(|s, _: &EditTags, w, cx| {
+                s.tag_editor(w, cx);
                 cx.notify()
             }))
             .on_action(cx.listener(|s, _: &Sources, _, cx| s.popup(false, cx)))
@@ -193,8 +193,8 @@ impl Desktop {
                 if s.active() {
                     return;
                 }
-                let result = if s.org.pane == Pane::Details {
-                    s.save_details()
+                let result = if s.tools.edit != Edit::Closed {
+                    s.submit_edit()
                 } else if s.org.pane == Pane::Storage {
                     s.save_limit()
                 } else if let Some(entry) = &s.current {
@@ -209,7 +209,10 @@ impl Desktop {
                 cx.notify()
             }))
             .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
-                if s.voice.visible() {
+                if s.tools.edit != Edit::Closed || s.tools.actions {
+                    s.close_edit();
+                    cx.notify()
+                } else if s.voice.visible() {
                     s.cancel_voice(cx);
                 } else if !s.active() {
                     s.org.pane = Pane::Project;

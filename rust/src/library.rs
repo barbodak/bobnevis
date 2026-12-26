@@ -4,9 +4,11 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
-pub struct Library(Connection);
+pub struct Library(pub(crate) Connection);
 #[derive(Clone, Debug)]
 pub struct Entry {
+    pub sheet: i64,
+    pub created: String,
     pub id: i64,
     pub path: PathBuf,
     pub title: String,
@@ -23,6 +25,8 @@ impl Library {
         let db = Connection::open(path)?;
         db.execute_batch("PRAGMA foreign_keys=ON;
             CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY, path TEXT NOT NULL, title TEXT NOT NULL, lang TEXT NOT NULL, duration REAL NOT NULL, created INTEGER DEFAULT(unixepoch()));
+            CREATE TABLE IF NOT EXISTS sections(part INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE,sheet INTEGER NOT NULL REFERENCES clips ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS section_sheet ON sections(sheet);
             CREATE TABLE IF NOT EXISTS words(clip INTEGER REFERENCES clips ON DELETE CASCADE,n INTEGER,start REAL,stop REAL,token TEXT,joined INTEGER,PRIMARY KEY(clip,n)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS labels(clip INTEGER REFERENCES clips ON DELETE CASCADE,kind TEXT,value TEXT,PRIMARY KEY(clip,kind,value)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS recordings(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE, bytes INTEGER, pinned INTEGER DEFAULT 0, archived INTEGER DEFAULT 0);
@@ -31,6 +35,7 @@ impl Library {
             CREATE TABLE IF NOT EXISTS pending(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS dictations(id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT(unixepoch()), body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);")?;
+        Self::prepare_people(&db)?;
         Ok(Self(db))
     }
     pub fn preference(&self, key: &str) -> Result<Option<String>> {
@@ -191,7 +196,7 @@ impl Library {
     pub fn recent(&self) -> Result<Vec<Entry>> {
         let mut labels = self
             .0
-            .prepare("SELECT clip,kind,value FROM labels ORDER BY value")?;
+            .prepare("SELECT clip,kind,value FROM labels UNION SELECT coalesce(sheet,clip),'person',name FROM speakers JOIN contacts ON person=contacts.id LEFT JOIN sections ON part=clip ORDER BY value")?;
         let mut tags = std::collections::HashMap::<i64, Vec<String>>::new();
         let mut people = std::collections::HashMap::<i64, Vec<String>>::new();
         let mut rows = labels.query([])?;
@@ -205,19 +210,24 @@ impl Library {
         }
         let mut stmt = self
             .0
-            .prepare("SELECT id,path,title,lang,duration,clip IS NOT NULL,coalesce(pinned,0),coalesce(archived,0)
-                FROM clips LEFT JOIN recordings ON clip=id
-                WHERE EXISTS(SELECT 1 FROM words WHERE words.clip=clips.id) OR EXISTS(SELECT 1 FROM documents d WHERE d.clip=clips.id AND length(trim(d.body))>0) ORDER BY id DESC")?;
+            .prepare("SELECT c.id,c.path,coalesce(root.title,c.title),c.lang,c.duration,r.clip IS NOT NULL,coalesce(pinned,0),coalesce(archived,0),coalesce(s.sheet,c.id),strftime('%Y/%m/%d  %H:%M',c.created,'unixepoch','localtime')
+                FROM clips c LEFT JOIN recordings r ON r.clip=c.id LEFT JOIN sections s ON s.part=c.id LEFT JOIN clips root ON root.id=s.sheet
+                WHERE EXISTS(SELECT 1 FROM words WHERE words.clip=c.id) OR EXISTS(SELECT 1 FROM documents d WHERE d.clip=c.id AND length(trim(d.body))>0) OR EXISTS(SELECT 1 FROM sections WHERE sections.sheet=c.id) ORDER BY c.id DESC")?;
         Ok(stmt
             .query_map([], |r| {
                 Ok(Entry {
+                    sheet: r.get(8)?,
+                    created: r.get(9)?,
                     id: r.get(0)?,
                     path: PathBuf::from(r.get::<_, String>(1)?),
                     title: r.get(2)?,
                     language: r.get(3)?,
                     duration: r.get(4)?,
-                    tags: tags.remove(&r.get::<_, i64>(0)?).unwrap_or_default(),
-                    people: people.remove(&r.get::<_, i64>(0)?).unwrap_or_default(),
+                    tags: tags.get(&r.get::<_, i64>(8)?).cloned().unwrap_or_default(),
+                    people: people
+                        .get(&r.get::<_, i64>(8)?)
+                        .cloned()
+                        .unwrap_or_default(),
                     recording: r.get(5)?,
                     pinned: r.get(6)?,
                     archived: r.get(7)?,
@@ -246,12 +256,18 @@ impl Library {
         })
     }
     pub fn save(&mut self, path: &Path, t: &Transcript) -> Result<Entry> {
-        self.store(path, t, false)
+        self.store(path, t, false, None)
     }
     pub fn save_recording(&mut self, path: &Path, t: &Transcript) -> Result<Entry> {
-        self.store(path, t, true)
+        self.store(path, t, true, None)
     }
-    fn store(&mut self, path: &Path, t: &Transcript, owned: bool) -> Result<Entry> {
+    pub fn store(
+        &mut self,
+        path: &Path,
+        t: &Transcript,
+        owned: bool,
+        parent: Option<i64>,
+    ) -> Result<Entry> {
         ensure!(
             t.words.iter().any(|w| !w.text.trim().is_empty()),
             "No words to save"
@@ -287,6 +303,13 @@ impl Library {
                 stmt.execute(params![id, n, w.start, w.end, w.text, w.join])?;
             }
         }
+        if let Some(parent) = parent {
+            ensure!(tx.query_row("SELECT EXISTS(SELECT 1 FROM clips WHERE id=? AND id NOT IN(SELECT part FROM sections))",[parent],|r|r.get::<_,bool>(0))?,"Invalid sheet");
+            tx.execute(
+                "INSERT INTO sections(part,sheet) VALUES(?,?)",
+                params![id, parent],
+            )?;
+        }
         if owned {
             ensure!(
                 tx.execute(
@@ -301,7 +324,15 @@ impl Library {
             )?;
         }
         tx.commit()?;
+        if parent.is_some() {
+            return self
+                .recent()?
+                .into_iter()
+                .find(|e| e.id == id)
+                .context("Missing section");
+        }
         Ok(Entry {
+            sheet:id,created:self.0.query_row("SELECT strftime('%Y/%m/%d  %H:%M',created,'unixepoch','localtime') FROM clips WHERE id=?",[id],|r|r.get(0))?,
             id,
             title,
             path: path.into(),
@@ -390,42 +421,18 @@ impl Library {
         tx.execute("UPDATE clips SET title=? WHERE id=?", params![title, id])?;
         Ok(())
     }
-    pub fn edit(&mut self, id: i64, title: &str, tags: &str, people: &str) -> Result<()> {
-        let tx = self.0.transaction()?;
-        Self::update_title(&tx, id, title)?;
-        tx.execute("DELETE FROM labels WHERE clip=?", [id])?;
-        for tag in tags.split(|c: char| c.is_whitespace() || [',', '،'].contains(&c)) {
-            let name = tag.trim_start_matches('#').to_lowercase();
-            if name.is_empty() {
-                continue;
-            }
-            ensure!(
-                name.split('/').all(|part| !part.is_empty()
-                    && part
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || ['-', '_', '\u{200c}'].contains(&c))),
-                "نمونهٔ برچسب: #درس/هفته-اول"
-            );
-            tx.execute(
-                "INSERT OR IGNORE INTO labels VALUES(?,'tag',?)",
-                params![id, name],
-            )?;
-        }
-        for person in people
-            .split([',', '،'])
+    #[cfg(test)]
+    fn edit(&mut self, id: i64, title: &str, tags: &str, people: &str) -> Result<()> {
+        self.set_tags(id, tags)?;
+        self.rename(id, title)?;
+        for (i, p) in people
+            .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
+            .enumerate()
         {
-            ensure!(
-                !person.contains(['[', ']', '\n', '\r', '|']),
-                "برای هر نفر یک نام ساده بنویسید."
-            );
-            tx.execute(
-                "INSERT OR IGNORE INTO labels VALUES(?,'person',?)",
-                params![id, person],
-            )?;
+            self.assign(id, -1 - i as i64, p, false)?;
         }
-        tx.commit()?;
         Ok(())
     }
     pub fn pin(&self, id: i64, keep: bool) -> Result<()> {
@@ -652,4 +659,198 @@ fn dictations_default_to_local_history_and_stay_out_of_sheets() -> Result<()> {
     drop(db);
     std::fs::remove_file(path)?;
     Ok(())
+}
+
+impl Entry {
+    pub fn source(&self) -> String {
+        if self.recording {
+            "ضبط زنده".into()
+        } else if self.path.as_os_str().is_empty() {
+            "یادداشت".into()
+        } else {
+            self.path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+}
+impl Library {
+    pub fn sheet_markdown(&self, sheet: i64) -> Result<String> {
+        let entries = self.recent()?;
+        let sections = entries
+            .iter()
+            .rev()
+            .filter(|e| e.sheet == sheet)
+            .collect::<Vec<_>>();
+        let first = sections.first().context("Sheet not found")?;
+        let mut body = String::new();
+        let contacts = self.contacts()?;
+        for entry in &sections {
+            if sections.len() > 1 {
+                body.push_str(&format!(
+                    "## {} · {}\n\n",
+                    entry.source().replace(['\n', '\r'], " "),
+                    entry.created
+                ));
+            }
+            let t = self.load(entry)?;
+            let doc = self.document(entry.id, &t)?;
+            let speakers = self.speakers(entry.id, &contacts)?;
+            for speaker in &speakers {
+                if speaker.name.is_empty() {
+                    continue;
+                }
+                let tag = speaker
+                    .person
+                    .and_then(|id| contacts.iter().find(|p| p.id == id))
+                    .map(|p| p.tag.as_str())
+                    .unwrap_or("");
+                body.push_str(&format!("- {} {}\n", speaker.name, tag));
+            }
+            if !speakers.is_empty() {
+                body.push('\n');
+            }
+            body.push_str(&doc.body);
+            body.push_str("\n\n");
+        }
+        Ok(first.markdown(body.trim_end()))
+    }
+}
+#[test]
+fn sections_share_identity_and_export_in_order() -> Result<()> {
+    let mut db = Library::open(Path::new(":memory:"))?;
+    let root = db.create_note_named("First note", "My sheet")?;
+    let t = Transcript {
+        language: "en".into(),
+        duration: 4.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "Second".into(),
+            join: false,
+        }],
+    };
+    let second = db.store(Path::new("two.wav"), &t, false, Some(root.id))?;
+    assert_eq!(second.sheet, root.id);
+    db.set_tags(root.id, "#exam")?;
+    db.assign(second.id, 0, "Sara", false)?;
+    db.rename(root.id, "Lecture")?;
+    let entries = db.recent()?;
+    assert!(
+        entries
+            .iter()
+            .all(|e| e.title == "Lecture" && e.tags == ["exam"] && e.people == ["Sara"])
+    );
+    let md = db.sheet_markdown(root.id)?;
+    assert!(md.find("First note").unwrap() < md.find("Second").unwrap());
+    assert_eq!(md.matches("# Lecture").count(), 1);
+    db.replace_transcript(&second, &t)?;
+    assert!(
+        db.archive_recording(second.id, Path::new("."), |_| panic!())
+            .is_err()
+    );
+    assert_eq!(db.remove_section(&root)?, Some(second.id));
+    let promoted = db.recent()?.pop().unwrap();
+    assert_eq!(promoted.id, promoted.sheet);
+    assert_eq!(promoted.title, "Lecture");
+    assert_eq!(promoted.tags, ["exam"]);
+    assert_eq!(promoted.people, ["Sara"]);
+    Ok(())
+}
+impl Library {
+    pub fn replace_transcript(&mut self, entry: &Entry, t: &Transcript) -> Result<Entry> {
+        ensure!(!t.words.is_empty(), "No speech detected");
+        let tx = self.0.transaction()?;
+        ensure!(
+            tx.execute(
+                "UPDATE clips SET lang=?,duration=? WHERE id=? AND path=?",
+                params![t.language, t.duration, entry.id, entry.path.to_str()]
+            )? == 1,
+            "Section unavailable"
+        );
+        let previous=tx.prepare("SELECT start,slot FROM words JOIN speaker_words USING(clip,n) WHERE clip=? ORDER BY n")?.query_map([entry.id],|r|Ok((r.get::<_,f32>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for table in ["words", "documents", "speaker_words"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE clip=?"), [entry.id])?;
+        }
+        let mut stmt = tx.prepare("INSERT INTO words VALUES(?,?,?,?,?,?)")?;
+        // Keep verified people and voice profiles. Reassign each new word by
+        // the preceding original timed word rather than generating new identities.
+        let mut slots = tx.prepare("INSERT INTO speaker_words(clip,n,slot) VALUES(?,?,?)")?;
+        for (i, w) in t.words.iter().enumerate() {
+            stmt.execute(params![entry.id, i, w.start, w.end, w.text, w.join])?;
+            if !previous.is_empty() {
+                let j = previous
+                    .partition_point(|(start, _)| *start <= w.start)
+                    .saturating_sub(1);
+                slots.execute(params![entry.id, i, previous[j].1])?;
+            }
+        }
+        drop(slots);
+        drop(stmt);
+        tx.commit()?;
+        let mut changed = entry.clone();
+        changed.duration = t.duration;
+        changed.language = t.language.clone();
+        Ok(changed)
+    }
+    pub fn remove_section(&mut self, e: &Entry) -> Result<Option<i64>> {
+        let tx = self.0.transaction()?;
+        let mut next = Some(e.sheet);
+        if e.sheet == e.id {
+            next = tx.query_row(
+                "SELECT min(part) FROM sections WHERE sheet=?",
+                [e.sheet],
+                |r| r.get(0),
+            )?;
+            if let Some(promoted) = next {
+                tx.execute("DELETE FROM sections WHERE part=?", [promoted])?;
+                tx.execute(
+                    "UPDATE sections SET sheet=? WHERE sheet=?",
+                    params![promoted, e.sheet],
+                )?;
+                tx.execute(
+                    "UPDATE clips SET title=(SELECT title FROM clips WHERE id=?) WHERE id=?",
+                    params![e.id, promoted],
+                )?;
+                tx.execute(
+                    "UPDATE labels SET clip=? WHERE clip=?",
+                    params![promoted, e.sheet],
+                )?;
+            }
+        }
+        ensure!(
+            tx.execute("DELETE FROM clips WHERE id=?", [e.id])? == 1,
+            "Section unavailable"
+        );
+        tx.commit()?;
+        Ok(next)
+    }
+    pub fn archive_recording(
+        &self,
+        id: i64,
+        dir: &Path,
+        trash: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        let (path,bytes):(String,u64)=self.0.query_row("SELECT path,bytes FROM recordings JOIN clips c ON c.id=clip WHERE clip=? AND archived=0 AND NOT EXISTS(SELECT 1 FROM clips x WHERE x.path=c.path AND x.id<>c.id)",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        let path = Path::new(&path);
+        let meta = path.symlink_metadata()?;
+        ensure!(
+            meta.is_file()
+                && meta.len() == bytes
+                && path.parent() == Some(dir.canonicalize()?.as_path())
+                && path.extension().is_some_and(|v| v == "wav")
+                && path
+                    .file_stem()
+                    .and_then(|v| v.to_str())
+                    .and_then(|v| v.strip_prefix("Recording-"))
+                    .is_some_and(|v| v.parse::<u128>().is_ok()),
+            "Invalid recording"
+        );
+        trash(path)?;
+        self.0
+            .execute("UPDATE recordings SET archived=1 WHERE clip=?", [id])?;
+        Ok(())
+    }
 }

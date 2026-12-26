@@ -202,7 +202,7 @@ impl Desktop {
                 )
             })
     }
-    fn sheet_title(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub fn sheet_title(&self, cx: &mut Context<Self>) -> AnyElement {
         #[cfg(not(target_os = "macos"))]
         let _ = cx;
         #[cfg(target_os = "macos")]
@@ -222,6 +222,9 @@ impl Desktop {
                 .into_any_element();
         }
         div()
+            .id("edit-title")
+            .cursor_pointer()
+            .on_click(cx.listener(|s, _, w, cx| s.edit(Edit::Title, w, cx)))
             .text_right()
             .text_2xl()
             .font_weight(FontWeight::BOLD)
@@ -229,11 +232,35 @@ impl Desktop {
                 self.current
                     .as_ref()
                     .map(|e| e.title.clone())
-                    .unwrap_or_else(|| "برگه جدید".to_owned()),
+                    .unwrap_or_else(|| {
+                        if self.draft_title.is_empty() {
+                            "برگه جدید".to_owned()
+                        } else {
+                            self.draft_title.clone()
+                        }
+                    }),
             )
             .into_any_element()
     }
     fn content(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(p) = &self.progress {
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .when_some(self.current.as_ref(), |d, e| {
+                    d.child(
+                        div()
+                            .px_7()
+                            .pt_5()
+                            .text_right()
+                            .text_xl()
+                            .child(e.title.clone()),
+                    )
+                })
+                .child(div().flex_1().min_h_0().child(p.render()))
+                .into_any_element();
+        }
         if self.org.pane != Pane::Project {
             return self.organization(cx);
         }
@@ -246,7 +273,7 @@ impl Desktop {
                 .py_5()
                 .gap_3()
                 .text_right()
-                .child(self.sheet_title(cx));
+                .child(self.title_row(cx));
             #[cfg(target_os = "macos")]
             if let Some(editor) = &self.editor {
                 return paper
@@ -261,13 +288,17 @@ impl Desktop {
             .as_ref()
             .map(|p| p.sink.get_pos().as_secs_f32())
             .unwrap_or_default();
-        let active = self.player.as_ref().and_then(|_| t.active_word(pos));
+        let active = self
+            .player
+            .as_ref()
+            .and_then(|_| t.words.partition_point(|w| w.start <= pos).checked_sub(1));
         let pages = t.words.len().div_ceil(PAGE);
         #[cfg(target_os = "macos")]
         let native = self.editor.as_ref().map(|editor| {
-            editor
-                .body
-                .highlight(active.and_then(|i| self.doc.spans.get(i).copied()), playing);
+            editor.body.highlight(
+                active.and_then(|i| self.doc.progress(t, i)),
+                self.player.is_some(),
+            );
             div()
                 .flex_1()
                 .min_h_0()
@@ -276,6 +307,11 @@ impl Desktop {
         });
         #[cfg(not(target_os = "macos"))]
         let native: Option<AnyElement> = None;
+        let native = if self.tools.show && !self.tools.slots.is_empty() {
+            None
+        } else {
+            native
+        };
         let paginated = native.is_none();
         let area =
             native.unwrap_or_else(|| {
@@ -291,24 +327,38 @@ impl Desktop {
                         .children(t.words.iter().enumerate().skip(first).take(PAGE).map(
                             |(i, w)| {
                                 let start = w.start;
+                                let label = self.tools.slots.get(i).copied().filter(|slot| {
+                                    self.tools.show
+                                        && (i == first || self.tools.slots.get(i - 1) != Some(slot))
+                                });
                                 div()
-                                    .id(("word", i))
-                                    .flex_none()
-                                    .cursor_pointer()
-                                    .when(active == Some(i), |d| {
-                                        d.bg(rgb(palette().selected))
-                                            .text_color(rgb(palette().accent))
+                                    .flex()
+                                    .when(t.language == "fa", |d| d.flex_row_reverse())
+                                    .gap_1()
+                                    .items_center()
+                                    .when_some(label, |d, slot| {
+                                        d.child(self.speaker_button(slot, i + 10000, cx))
                                     })
-                                    .hover(|d| d.text_color(rgb(palette().accent)))
-                                    .child(w.text.clone())
-                                    .on_click(cx.listener(move |s, _, _, cx| {
-                                        if !s.current.as_ref().is_some_and(|e| e.archived) {
-                                            if let Err(e) = s.play(Some(start), cx) {
-                                                s.state = e.to_string()
-                                            }
-                                            cx.notify()
-                                        }
-                                    }))
+                                    .child(
+                                        div()
+                                            .id(("word", i))
+                                            .flex_none()
+                                            .cursor_pointer()
+                                            .when(active == Some(i), |d| {
+                                                d.bg(rgb(palette().selected))
+                                                    .text_color(rgb(palette().accent))
+                                            })
+                                            .hover(|d| d.text_color(rgb(palette().accent)))
+                                            .child(w.text.clone())
+                                            .on_click(cx.listener(move |s, _, _, cx| {
+                                                if !s.current.as_ref().is_some_and(|e| e.archived) {
+                                                    if let Err(e) = s.play(Some(start), cx) {
+                                                        s.state = e.to_string()
+                                                    }
+                                                    cx.notify()
+                                                }
+                                            })),
+                                    )
                             },
                         ));
                 div()
@@ -333,66 +383,14 @@ impl Desktop {
             .px_7()
             .py_5()
             .gap_3()
-            .child(self.sheet_title(cx))
-            .when(audio, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .pb_3()
-                        .border_b_1()
-                        .border_color(rgb(palette().line))
-                        .child(
-                            action(
-                                "play",
-                                if e.archived {
-                                    "صدای بایگانی‌شده"
-                                } else if playing {
-                                    "مکث"
-                                } else {
-                                    "پخش"
-                                },
-                                if playing { "pause" } else { "play" },
-                            )
-                            .text_color(rgb(palette().accent))
-                            .bg(rgb(palette().selected))
-                            .rounded_full()
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                if !s.current.as_ref().is_some_and(|e| e.archived) {
-                                    if let Err(e) = s.play(None, cx) {
-                                        s.state = e.to_string()
-                                    }
-                                    cx.notify()
-                                }
-                            })),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(palette().muted))
-                                .child(time(pos)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .h(px(3.))
-                                .bg(rgb(palette().line))
-                                .rounded_full()
-                                .child(div().h_full().rounded_full().bg(rgb(palette().accent)).w(
-                                    relative((pos / t.duration.max(0.01) as f32).clamp(0., 1.)),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(palette().muted))
-                                .child(time(t.duration as f32)),
-                        )
-                        .child(icon("wave").text_color(rgb(palette().accent))),
-                )
+            .child(self.title_row(cx))
+            .child(self.sections(e, true, cx))
+            .when(audio, |d| d.child(self.transport(e, pos, playing, cx)))
+            .when(audio && self.tools.actions, |d| {
+                d.child(self.project_actions(e, cx))
             })
             .child(area)
+            .child(self.sections(e, false, cx))
             .when(paginated && pages > 1, |d| {
                 d.child(
                     div()
@@ -412,12 +410,6 @@ impl Desktop {
                         ),
                 )
             })
-            .child(
-                self.project_actions(e, cx)
-                    .border_t_1()
-                    .border_color(rgb(palette().line))
-                    .pt_2(),
-            )
             .into_any_element()
     }
 }
@@ -449,7 +441,33 @@ impl Render for Desktop {
             self.focus_editor = false;
             window.focus(&surface.view.focus_handle(cx), cx);
         }
-        let current = self.current.as_ref().map(|e| e.id);
+        if let Some(progress) = &mut self.progress
+            && !progress.animating
+        {
+            progress.animating = true;
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(50))
+                        .await;
+                    if !this
+                        .update(cx, |s, cx| {
+                            if s.progress.as_ref().is_some_and(|p| p.animating) {
+                                cx.notify();
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false)
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        let current = self.current.as_ref().map(|e| e.sheet);
         self.commands(cx)
             .size_full()
             .flex()
@@ -644,7 +662,7 @@ impl Render for Desktop {
                             },
                         ))
                     })
-                    .when(!self.state.is_empty(), |d| {
+                    .when(!self.state.is_empty() && self.progress.is_none(), |d| {
                         d.child(
                             div()
                                 .flex()

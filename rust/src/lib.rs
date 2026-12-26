@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod document;
 pub mod library;
+pub mod people;
 pub mod title;
 use anyhow::{Context, Result, anyhow, ensure};
 use flate2::read::GzDecoder;
@@ -107,23 +108,34 @@ impl Engine {
         Ok(&self.recognizer.as_ref().unwrap().1)
     }
     pub fn file(&mut self, path: &Path) -> Result<Transcript> {
-        self.run(|emit| audio::decode(path, emit))
+        self.file_progress(path, |_, _| {})
+    }
+    pub fn file_progress(
+        &mut self,
+        path: &Path,
+        progress: impl FnMut(f64, &[Word]),
+    ) -> Result<Transcript> {
+        self.run(|emit| audio::decode(path, emit), progress)
     }
     pub fn dictation(&mut self, audio: &[f32]) -> Result<Transcript> {
-        self.run(|emit| {
-            for chunk in audio.chunks(80000) {
-                if !emit(chunk) {
-                    break;
+        self.run(
+            |emit| {
+                for chunk in audio.chunks(80000) {
+                    if !emit(chunk) {
+                        break;
+                    }
                 }
-            }
-            Ok(audio.len())
-        })
+                Ok(audio.len())
+            },
+            |_, _| {},
+        )
     }
     // A replayable source keeps memory bounded for long classes. The detection
     // pass stops at the first voiced chunk. Both decodes start at sample zero.
     fn run(
         &mut self,
         source: impl Fn(&mut dyn FnMut(&[f32]) -> bool) -> Result<usize>,
+        mut progress: impl FnMut(f64, &[Word]),
     ) -> Result<Transcript> {
         let mut detected = None;
         let mut peak = 0f32;
@@ -145,9 +157,12 @@ impl Engine {
             let mut decoder =
                 Transcription::new(models, &language, beam).map_err(|e| anyhow!(e))?;
             let mut words = vec![];
+            let mut processed = 0;
             let count = source(&mut |chunk| {
                 decoder.push(chunk);
                 words.extend(decoder.by_ref().flatten());
+                processed += chunk.len();
+                progress(processed as f64 / 16000., &words);
                 true
             })?;
             decoder.finish();

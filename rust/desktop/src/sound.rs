@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use bobnevis_core::audio::Mono;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use rodio::{OutputStream, Sink, buffer::SamplesBuffer};
+use rodio::{Decoder, OutputStream, Sink};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -94,16 +94,22 @@ where
     )?)
 }
 
+pub type Playback = Decoder<std::io::BufReader<std::fs::File>>;
+pub fn open(path: &std::path::Path) -> Result<Playback> {
+    Ok(Decoder::new(std::io::BufReader::new(std::fs::File::open(
+        path,
+    )?))?)
+}
 pub struct Player {
     pub sink: Sink,
     _device: OutputStream,
 }
 impl Player {
-    pub fn play(samples: Vec<f32>, start: f32) -> Result<Self> {
+    pub fn play(samples: Playback, start: f32) -> Result<Self> {
         let (device, handle) = OutputStream::try_default()?;
         let sink = Sink::try_new(&handle)?;
         sink.pause();
-        sink.append(SamplesBuffer::new(1, 16000, samples));
+        sink.append(samples);
         if start > 0. {
             sink.try_seek(Duration::from_secs_f32(start))
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
@@ -114,4 +120,22 @@ impl Player {
             _device: device,
         })
     }
+}
+
+#[test]
+fn streaming_decoder_seeks_without_audio_output() -> Result<()> {
+    use rodio::Source;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav");
+    let mut reader = open(&path)?;
+    assert!(reader.next().is_some());
+    reader
+        .try_seek(Duration::from_secs(1))
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    assert!(reader.next().is_some());
+    reader
+        .try_seek(Duration::ZERO)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    assert!(reader.next().is_some());
+    Ok(())
 }

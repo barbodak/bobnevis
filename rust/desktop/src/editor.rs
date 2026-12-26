@@ -16,7 +16,7 @@ unsafe extern "C" {
     fn bn_free(s: *mut c_char);
     fn bn_sheet_name(ptr: *mut c_void, text: *const c_char);
     fn bn_editor_release(ptr: *mut c_void);
-    fn bn_highlight(ptr: *mut c_void, start: usize, end: usize, playing: bool);
+    fn bn_highlight(ptr: *mut c_void, start: usize, end: usize, spoken: usize, playing: bool);
 }
 static SENDER: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
 extern "C" fn change(generation: i64, text: *const c_char, offset: isize) {
@@ -126,10 +126,18 @@ impl TextSurface {
         self.view.set_background(rgb(p.paper), cx);
         unsafe { bn_editor_palette(self.ptr.as_ptr(), p.paper, p.ink, p.accent, p.muted) }
     }
-    pub fn highlight(&self, range: Option<(u32, u32)>, playing: bool) {
-        let (a, b) = range.unwrap_or_default();
+    pub fn highlight(&self, range: Option<(u32, u32, u32)>, playing: bool) {
+        let (a, b, c) = range.unwrap_or_default();
         // self.view retains the AppKit view on the UI thread.
-        unsafe { bn_highlight(self.ptr.as_ptr(), a as usize, b as usize, playing) }
+        unsafe {
+            bn_highlight(
+                self.ptr.as_ptr(),
+                a as usize,
+                b as usize,
+                c as usize,
+                playing,
+            )
+        }
     }
 }
 

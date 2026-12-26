@@ -12,7 +12,7 @@ anyhow = "1"
 async-channel = "2"
 hound = "3.5"
 cpal = "0.15"
-rodio = { version = "0.20", default-features = false }
+rodio = { version = "0.20", default-features = false, features=["symphonia-all","symphonia-alac"] }
 global-hotkey = "0.7"
 [profile.dev]
 debug = 0

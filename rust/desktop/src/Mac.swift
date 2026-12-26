@@ -299,8 +299,7 @@ private final class SheetText: NSTextView {
     }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard let urls = files(sender) else {return super.performDragOperation(sender)}
-        let path = urls.count == 1 ? urls[0].path : ""
-        path.withCString {callback?(generation, $0, -4)}
+        for url in urls { url.path.withCString {callback?(generation, $0, -4)} }
         return true
     }
     var dateHint: String?
@@ -346,6 +345,7 @@ private final class SheetText: NSTextView {
     var generation: Int64 = 0
     var callback: TextChange?
     var highlighted: NSRange?
+    var spokenEnd = 0
     var playbackColor=NSColor.selectedTextBackgroundColor
     var playing = false
     override func didChangeText() {
@@ -410,6 +410,7 @@ private final class DocumentScroll: NSScrollView {
     scroll.backgroundColor = .white
     let field = scroll.editor
     field.appearance = NSAppearance(named:.aqua)
+    field.layoutManager?.allowsNonContiguousLayout = true
     field.isRichText = false
     field.isEditable = true
     field.isSelectable = true
@@ -455,20 +456,25 @@ private final class DocumentScroll: NSScrollView {
 @_cdecl("bn_editor_release") public func editorRelease(_ pointer:UnsafeMutableRawPointer) {
     Unmanaged<DocumentScroll>.fromOpaque(pointer).release()
 }
-@_cdecl("bn_highlight") public func highlight(_ pointer:UnsafeMutableRawPointer, _ start:Int, _ end:Int, _ playing:Bool) {
+@_cdecl("bn_highlight") public func highlight(_ pointer:UnsafeMutableRawPointer, _ start:Int, _ end:Int, _ spoken:Int, _ playing:Bool) {
     let field=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue().editor
     field.playing = playing
     guard let layout = field.layoutManager else {return}
     let count = field.textStorage?.length ?? 0
     let range = end>start && end<=count ? NSRange(location:start,length:end-start) : nil
-    if field.highlighted == range {return}
+    if field.highlighted == range && field.spokenEnd == spoken {return}
+    field.spokenEnd = spoken
     if let previous=field.highlighted, NSMaxRange(previous)<=count {
         layout.removeTemporaryAttribute(.backgroundColor,forCharacterRange:previous)
     }
     field.highlighted=range
     if let range {
-        layout.addTemporaryAttribute(.backgroundColor,value:field.playbackColor,forCharacterRange:range)
-        if playing {field.scrollRangeToVisible(range)}
+        layout.addTemporaryAttribute(.backgroundColor,value:field.playbackColor.withAlphaComponent(0.35),forCharacterRange:range)
+        let limit=min(end,max(start,spoken))
+        if limit>start {
+            layout.addTemporaryAttribute(.backgroundColor,value:field.playbackColor,forCharacterRange:NSRange(location:start,length:limit-start))
+            if playing {field.scrollRangeToVisible(NSRange(location:limit-1,length:1))}
+        }
     }
 }
 

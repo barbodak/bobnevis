@@ -1,0 +1,838 @@
+use super::*;
+use bobnevis_core::people::{Contact, Speaker, tags};
+use view::{action, button, digits, icon, time};
+
+#[derive(Default, Copy, Clone, PartialEq)]
+pub enum Edit {
+    #[default]
+    Closed,
+    Tags,
+    Speaker(i64),
+    Rename(i64),
+    Title,
+}
+#[derive(Default)]
+pub struct Tools {
+    pub edit: Edit,
+    pub query: String,
+    pub replace: bool,
+    pub draft_tags: Vec<String>,
+    pub contacts: Vec<Contact>,
+    pub speakers: Vec<Speaker>,
+    pub slots: Vec<i64>,
+    pub show: bool,
+    pub actions: bool,
+    pub confirm: Option<&'static str>,
+}
+fn avatar(name: &str, id: i64) -> Div {
+    let colors = [0x4267cb, 0xa54d88, 0x208679, 0xbb5a2a, 0x7955ca, 0x2d7197];
+    div()
+        .flex_none()
+        .size(px(25.))
+        .rounded_full()
+        .bg(rgb(colors[id.unsigned_abs() as usize % colors.len()]))
+        .text_color(rgb(0xffffff))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_sm()
+        .child(name.chars().take(1).collect::<String>().to_uppercase())
+}
+fn chip(id: (&'static str, usize)) -> Stateful<Div> {
+    div()
+        .id(id)
+        .rounded_lg()
+        .px_2()
+        .py_1()
+        .flex()
+        .flex_none()
+        .gap_2()
+        .items_center()
+        .cursor_pointer()
+        .text_sm()
+        .hover(|d| d.bg(rgb(palette().hover)))
+}
+impl Desktop {
+    pub fn reload_people(&mut self) -> Result<()> {
+        self.tools.contacts = self.db.contacts()?;
+        self.tools.speakers.clear();
+        self.tools.slots.clear();
+        if let Some(e) = &self.current {
+            self.tools.speakers = self.db.speakers(e.id, &self.tools.contacts)?;
+            self.tools.slots = self.db.word_slots(e.id)?;
+        }
+        Ok(())
+    }
+    pub fn close_edit(&mut self) {
+        self.tools.actions = false;
+        self.tools.confirm = None;
+        self.tools.edit = Edit::Closed;
+        self.tools.query.clear();
+        self.tools.replace = false;
+    }
+    pub fn edit(&mut self, mode: Edit, w: &mut Window, cx: &mut Context<Self>) {
+        if self.active() {
+            return;
+        }
+        let old = self.tools.edit;
+        self.close_edit();
+        if mode != old {
+            self.tools.edit = mode;
+            match mode {
+                Edit::Title => {
+                    self.tools.query = self
+                        .current
+                        .as_ref()
+                        .map(|e| e.title.clone())
+                        .unwrap_or_else(|| self.draft_title.clone())
+                }
+                Edit::Rename(id) => {
+                    self.tools.query = self
+                        .tools
+                        .contacts
+                        .iter()
+                        .find(|p| p.id == id)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default()
+                }
+                _ => {}
+            }
+            self.tools.replace = !self.tools.query.is_empty();
+            self.focus_title = false;
+            w.focus(&self.org.focus, cx);
+        }
+        self.state.clear();
+        cx.notify()
+    }
+    pub fn tag_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.org.pane == Pane::Project {
+            self.edit(Edit::Tags, w, cx);
+        }
+    }
+    fn selected_tags(&self) -> &[String] {
+        self.current
+            .as_ref()
+            .map(|e| e.tags.as_slice())
+            .unwrap_or(&self.tools.draft_tags)
+    }
+    pub fn commit_draft_tags(&mut self, entry: &mut Entry) -> Result<()> {
+        if !self.tools.draft_tags.is_empty() {
+            self.db
+                .set_tags(entry.id, &self.tools.draft_tags.join(" "))?;
+            entry.tags = std::mem::take(&mut self.tools.draft_tags);
+        }
+        Ok(())
+    }
+    fn toggle_tags(&mut self, raw: &str, remove: bool) -> Result<()> {
+        let mut selected = self.selected_tags().to_vec();
+        let edits = tags(raw)?;
+        anyhow::ensure!(!edits.is_empty(), "نام برچسب را بنویسید.");
+        for t in edits {
+            if remove {
+                selected.retain(|v| *v != t);
+            } else if !selected.contains(&t) {
+                selected.push(t);
+            }
+        }
+        if let Some(e) = &self.current {
+            self.db.set_tags(e.sheet, &selected.join(" "))?;
+            self.refresh()?;
+        } else {
+            self.tools.draft_tags = selected;
+        }
+        self.tools.query.clear();
+        self.state.clear();
+        Ok(())
+    }
+    fn assign_speaker(&mut self, slot: i64, name: &str, local: bool) -> Result<()> {
+        let id = self.current.as_ref().context("یک برگه را انتخاب کنید")?.id;
+        self.db.assign(id, slot, name, local)?;
+        self.refresh()?;
+        self.close_edit();
+        self.state.clear();
+        Ok(())
+    }
+    pub fn submit_edit(&mut self) -> Result<()> {
+        let name = self.tools.query.trim().to_owned();
+        if name.is_empty() {
+            self.close_edit();
+            return Ok(());
+        }
+        match self.tools.edit {
+            Edit::Tags => return self.toggle_tags(&name, false),
+            Edit::Speaker(slot) => return self.assign_speaker(slot, &name, false),
+            Edit::Rename(id) => {
+                self.db.rename_contact(id, &name)?;
+                self.org.group = Some((true, name));
+                self.refresh()?;
+            }
+            Edit::Title => {
+                if let Some(e) = &self.current {
+                    self.db.rename(e.sheet, &name)?;
+                    self.refresh()?;
+                } else {
+                    self.draft_title = name;
+                }
+            }
+            Edit::Closed => {}
+        }
+        self.close_edit();
+        self.state.clear();
+        Ok(())
+    }
+    pub fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.tools.edit == Edit::Closed {
+            return;
+        }
+        let k = &event.keystroke;
+        let cmd = k.modifiers.platform || k.modifiers.control;
+        match k.key.as_str() {
+            "escape" => self.close_edit(),
+            "enter" => {
+                if let Err(err) = self.submit_edit() {
+                    self.state = err.to_string()
+                }
+            }
+            "a" if cmd => self.tools.replace = true,
+            "backspace" | "delete" => {
+                if self.tools.replace {
+                    self.tools.query.clear();
+                } else {
+                    self.tools.query.pop();
+                }
+                self.tools.replace = false;
+            }
+            _ => {
+                let value = if cmd && k.key == "v" {
+                    cx.read_from_clipboard().and_then(|v| v.text())
+                } else if cmd {
+                    return;
+                } else {
+                    k.key_char
+                        .clone()
+                        .or_else(|| (k.key == "space").then(|| " ".into()))
+                };
+                if let Some(text) = value {
+                    if self.tools.replace {
+                        self.tools.query.clear();
+                        self.tools.replace = false;
+                    }
+                    self.tools.query.extend(
+                        text.chars()
+                            .filter(|c| !c.is_control())
+                            .take(200usize.saturating_sub(self.tools.query.chars().count())),
+                    );
+                }
+            }
+        }
+        cx.stop_propagation();
+        cx.notify()
+    }
+    pub fn speaker_label(&self, slot: i64) -> String {
+        self.tools
+            .speakers
+            .iter()
+            .find(|s| s.slot == slot)
+            .filter(|s| !s.name.is_empty())
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| format!("گویندهٔ {}", digits(slot + 1)))
+    }
+    pub fn speaker_button(&self, slot: i64, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let name = self.speaker_label(slot);
+        let id = self
+            .tools
+            .speakers
+            .iter()
+            .find(|s| s.slot == slot)
+            .and_then(|s| s.person)
+            .unwrap_or(slot);
+        chip(("speaker-label", index))
+            .bg(rgb(palette().selected))
+            .child(name.clone())
+            .child(avatar(&name, id))
+            .on_click(cx.listener(move |s, _, w, cx| s.edit(Edit::Speaker(slot), w, cx)))
+    }
+    pub fn title_row(&self, cx: &mut Context<Self>) -> Div {
+        let count = self.selected_tags().len();
+        let label = if count == 0 {
+            "برچسب".to_string()
+        } else {
+            format!("برچسب · {}", digits(count))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        action("tags", &label, "tag")
+                            .rounded_full()
+                            .bg(rgb(if self.tools.edit == Edit::Tags {
+                                palette().selected
+                            } else {
+                                palette().bg
+                            }))
+                            .on_click(cx.listener(|s, _, w, cx| s.tag_editor(w, cx))),
+                    )
+                    .when(self.current.is_some(), |d| {
+                        d.child(
+                            action(
+                                "speakers",
+                                if self
+                                    .current
+                                    .as_ref()
+                                    .is_some_and(|e| !e.path.as_os_str().is_empty())
+                                {
+                                    "گویندگان"
+                                } else {
+                                    "افراد"
+                                },
+                                "people",
+                            )
+                            .rounded_full()
+                            .when(self.tools.show, |d| d.bg(rgb(palette().selected)))
+                            .on_click(cx.listener(|s, _, w, cx| s.speakers(w, cx))),
+                        )
+                    })
+                    .child(div().flex_1().min_w_0().child(self.sheet_title(cx))),
+            )
+            .when(self.tools.edit != Edit::Closed, |d| {
+                d.child(self.picker(cx))
+            })
+            .when(
+                self.tools.edit == Edit::Closed && (self.tools.show || count > 0),
+                |d| {
+                    let row = div()
+                        .flex()
+                        .flex_row_reverse()
+                        .flex_wrap()
+                        .gap_1()
+                        .children(self.selected_tags().iter().enumerate().map(|(i, name)| {
+                            let tag = name.clone();
+                            chip(("tag-link", i))
+                                .text_color(rgb(palette().accent))
+                                .child(format!("#{name}"))
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    s.group(tag.clone(), false);
+                                    cx.notify()
+                                }))
+                        }));
+                    d.child(row.when(self.tools.show, |r| {
+                        r.children(
+                            self.tools
+                                .speakers
+                                .iter()
+                                .enumerate()
+                                .map(|(i, s)| self.speaker_button(s.slot, i, cx)),
+                        )
+                        .child(
+                            button("add-speaker", "＋ افراد")
+                                .text_color(rgb(palette().accent))
+                                .on_click(cx.listener(|s, _, w, cx| s.add_speaker(w, cx))),
+                        )
+                    }))
+                },
+            )
+    }
+    fn add_speaker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let slot = self
+            .tools
+            .speakers
+            .iter()
+            .map(|s| s.slot)
+            .min()
+            .unwrap_or(0)
+            .min(0)
+            - 1;
+        self.edit(Edit::Speaker(slot), w, cx)
+    }
+    fn speakers(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.active() {
+            return;
+        }
+        self.close_edit();
+        self.tools.show = !self.tools.show;
+        if self.tools.show {
+            #[cfg(target_os = "macos")]
+            if let Some(e) = &self.current
+                && !e.archived
+                && !e.path.as_os_str().is_empty()
+                && self.tools.slots.is_empty()
+            {
+                self.detect_people(e.id, e.path.clone());
+                cx.notify();
+                return;
+            }
+            if self.tools.speakers.is_empty() {
+                self.add_speaker(w, cx)
+            }
+        }
+        cx.notify()
+    }
+    pub fn picker(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mode = self.tools.edit;
+        let raw = self.tools.query.trim().to_owned();
+        let hint = match mode {
+            Edit::Tags => "جست‌وجو یا افزودن برچسب…",
+            Edit::Speaker(_) => "نام یا جست‌وجوی مخاطب…",
+            _ => "نام…",
+        };
+        let row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                button("close-editor", "×").on_click(cx.listener(|s, _, _, cx| {
+                    s.close_edit();
+                    cx.notify()
+                })),
+            )
+            .when(!raw.is_empty(), |r| {
+                r.child(
+                    button(
+                        "submit-editor",
+                        if mode == Edit::Tags {
+                            "افزودن"
+                        } else {
+                            "ذخیره"
+                        },
+                    )
+                    .text_color(rgb(palette().accent))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        if let Err(e) = s.submit_edit() {
+                            s.state = e.to_string()
+                        }
+                        cx.notify()
+                    })),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_right()
+                    .truncate()
+                    .rounded_md()
+                    .py_1()
+                    .px_2()
+                    .bg(rgb(if self.tools.replace {
+                        palette().selected
+                    } else {
+                        palette().paper
+                    }))
+                    .text_color(rgb(if self.tools.query.is_empty() {
+                        palette().muted
+                    } else {
+                        palette().ink
+                    }))
+                    .child(if self.tools.query.is_empty() {
+                        hint.into()
+                    } else {
+                        self.tools.query.clone()
+                    })
+                    .child(
+                        div()
+                            .w(px(2.))
+                            .h(px(16.))
+                            .bg(rgb(palette().accent))
+                            .absolute()
+                            .right_0()
+                            .top_2(),
+                    ),
+            );
+        let mut box_ = div()
+            .id("edit-box")
+            .p_2()
+            .rounded_lg()
+            .bg(rgb(palette().bg))
+            .text_sm()
+            .text_right()
+            .child(row)
+            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                s.close_edit();
+                cx.notify()
+            }));
+        if mode == Edit::Tags {
+            let selected = self.selected_tags();
+            let known = self
+                .history
+                .iter()
+                .flat_map(|e| e.tags.iter())
+                .chain(selected)
+                .collect::<std::collections::BTreeSet<_>>();
+            let q = raw.trim_start_matches('#').to_lowercase();
+            let mut matching = known
+                .into_iter()
+                .filter(|t| t.contains(&q))
+                .collect::<Vec<_>>();
+            matching.sort_by_key(|t| !selected.contains(t));
+            if !matching.is_empty() {
+                box_ = box_.child(
+                    div()
+                        .id("tag-list")
+                        .max_h(px(92.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_wrap()
+                        .flex_row_reverse()
+                        .gap_1()
+                        .mt_1()
+                        .children(matching.into_iter().enumerate().map(|(i, t)| {
+                            let on = selected.contains(t);
+                            let tag = t.clone();
+                            chip(("tag-choice", i))
+                                .when(on, |d| {
+                                    d.bg(rgb(palette().selected))
+                                        .text_color(rgb(palette().accent))
+                                })
+                                .child(format!("#{tag}  {}", if on { "×" } else { "+" }))
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    if let Err(e) = s.toggle_tags(&tag, on) {
+                                        s.state = e.to_string()
+                                    }
+                                    cx.notify()
+                                }))
+                        })),
+                );
+            }
+        }
+        if let Edit::Speaker(slot) = mode {
+            let current = self.tools.speakers.iter().find(|s| s.slot == slot);
+            let linked = current.and_then(|s| s.person);
+            let suggested = current.and_then(|s| s.suggestion);
+            let q = raw.to_lowercase();
+            if let Some(id) = suggested
+                && let Some(p) = self.tools.contacts.iter().find(|p| p.id == id)
+            {
+                let name = p.name.clone();
+                box_ = box_.child(
+                    div()
+                        .flex()
+                        .flex_row_reverse()
+                        .items_center()
+                        .gap_2()
+                        .child(format!("صدای {name} است؟"))
+                        .child(
+                            button("accept", "بله").on_click(cx.listener(move |s, _, _, cx| {
+                                if let Err(e) = s.assign_speaker(slot, &name, false) {
+                                    s.state = e.to_string()
+                                }
+                                cx.notify()
+                            })),
+                        )
+                        .child(button("reject", "خیر").on_click(cx.listener(
+                            move |s, _, _, cx| {
+                                if let Some(e) = &s.current
+                                    && let Err(err) =
+                                        s.db.reject(e.id, slot, id).and_then(|_| s.reload_people())
+                                {
+                                    s.state = err.to_string()
+                                }
+                                cx.notify()
+                            },
+                        ))),
+                );
+            }
+            let choices = self.tools.contacts.iter().filter(|p| {
+                p.name.to_lowercase().contains(&q) || p.tag.to_lowercase().contains(&q)
+            });
+            box_ = box_.child(
+                div()
+                    .id("contacts")
+                    .max_h(px(112.))
+                    .overflow_y_scroll()
+                    .children(choices.map(|p| {
+                        let name = p.name.clone();
+                        chip(("link", p.id as usize))
+                            .flex_row_reverse()
+                            .child(avatar(&name, p.id))
+                            .child(name.clone())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette().muted))
+                                    .child(p.tag.clone()),
+                            )
+                            .when(linked == Some(p.id), |d| d.child("✓"))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                if let Err(e) = s.assign_speaker(slot, &name, false) {
+                                    s.state = e.to_string()
+                                }
+                                cx.notify()
+                            }))
+                    })),
+            );
+            if !raw.is_empty()
+                && !self
+                    .tools
+                    .contacts
+                    .iter()
+                    .any(|p| p.name.to_lowercase() == q)
+            {
+                box_ = box_.child(
+                    div()
+                        .flex()
+                        .flex_row_reverse()
+                        .child(
+                            button("new-contact", format!("افزودن «{raw}» به مخاطبان"))
+                                .text_color(rgb(palette().accent))
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    if let Err(e) = s.submit_edit() {
+                                        s.state = e.to_string()
+                                    }
+                                    cx.notify()
+                                })),
+                        )
+                        .child(
+                            button("local-name", "فقط در این برگه").on_click(cx.listener(
+                                move |s, _, _, cx| {
+                                    if let Err(e) = s.assign_speaker(slot, &raw, true) {
+                                        s.state = e.to_string()
+                                    }
+                                    cx.notify()
+                                },
+                            )),
+                        ),
+                );
+            }
+            if let Some(current) = current
+                && !current.name.is_empty()
+            {
+                let name = current.name.clone();
+                box_ = box_.child(
+                    div()
+                        .flex()
+                        .flex_row_reverse()
+                        .when(linked.is_some(), |d| {
+                            d.child(button("open-profile", "نمایهٔ مخاطب").on_click(cx.listener(
+                                move |s, _, _, cx| {
+                                    s.close_edit();
+                                    s.group(name.clone(), true);
+                                    cx.notify()
+                                },
+                            )))
+                        })
+                        .child(
+                            button("unlink", "برداشتن نام")
+                                .text_color(rgb(palette().warning))
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    if let Err(e) = s.assign_speaker(slot, "", false) {
+                                        s.state = e.to_string()
+                                    }
+                                    cx.notify()
+                                })),
+                        ),
+                );
+            }
+        }
+        box_
+    }
+}
+impl Desktop {
+    pub fn profile(&self, name: &str, cx: &mut Context<Self>) -> Div {
+        let Some(p) = self.tools.contacts.iter().find(|p| p.name == name) else {
+            return div();
+        };
+        let id = p.id;
+        let stats = self.db.stats(id).unwrap_or_default();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_row_reverse()
+                    .items_center()
+                    .gap_2()
+                    .child(avatar(name, id))
+                    .child(div().text_xl().child(name.to_string()))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(palette().muted))
+                            .child(p.tag.clone()),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        action("rename", "تغییر نام", "edit").on_click(
+                            cx.listener(move |s, _, w, cx| s.edit(Edit::Rename(id), w, cx)),
+                        ),
+                    )
+                    .child(
+                        button(
+                            "delete-contact",
+                            if self.org.confirming == Some(id) {
+                                "تأیید حذف مخاطب"
+                            } else {
+                                "حذف مخاطب"
+                            },
+                        )
+                        .text_color(rgb(palette().warning))
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            if s.org.confirming == Some(id) {
+                                if let Err(e) = s.db.delete_contact(id).and_then(|_| s.refresh()) {
+                                    s.state = e.to_string()
+                                } else {
+                                    s.panel(Pane::People)
+                                }
+                            } else {
+                                s.org.confirming = Some(id)
+                            }
+                            cx.notify()
+                        })),
+                    ),
+            )
+            .when(self.org.confirming == Some(id), |d| {
+                d.child("فقط مخاطب حذف می‌شود. برگه‌ها و صداها باقی می‌مانند.")
+            })
+            .when(self.tools.edit == Edit::Rename(id), |d| {
+                d.child(self.picker(cx))
+            })
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(palette().muted))
+                    .child(if p.learned > 0 {
+                        format!("صدا از {} ضبط آموخته شده است", digits(p.learned))
+                    } else {
+                        "صدا هنوز آموخته نشده است".into()
+                    }),
+            )
+            .when(stats.words > 0, |d| {
+                d.child(format!(
+                    "{} واژه  ·  {} زمان گفتار  ·  {} واژه در دقیقه",
+                    digits(stats.words),
+                    time(stats.seconds as f32),
+                    digits((stats.words as f64 * 60. / stats.seconds.max(1.)).round())
+                ))
+            })
+            .when(!stats.frequent.is_empty(), |d| {
+                d.child(format!(
+                    "واژه‌های پرتکرار     {}",
+                    stats
+                        .frequent
+                        .into_iter()
+                        .map(|(w, _)| w)
+                        .collect::<Vec<_>>()
+                        .join("   ·   ")
+                ))
+            })
+            .when(!stats.together.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_row_reverse()
+                        .items_center()
+                        .child("همراه با")
+                        .children(
+                            stats
+                                .together
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (other, n))| {
+                                    chip(("co", i))
+                                        .child(format!("{other} ({})", digits(n)))
+                                        .on_click(cx.listener(move |s, _, _, cx| {
+                                            s.group(other.clone(), true);
+                                            cx.notify()
+                                        }))
+                                }),
+                        ),
+                )
+            })
+    }
+    pub fn contact_list(&self, cx: &mut Context<Self>) -> Div {
+        div().children(self.tools.contacts.iter().map(|p| {
+            let name = p.name.clone();
+            let count = self
+                .history
+                .iter()
+                .filter(|e| e.sheet == e.id && e.people.contains(&name))
+                .count();
+            chip(("contact", p.id as usize))
+                .flex_row_reverse()
+                .py_2()
+                .child(avatar(&name, p.id))
+                .child(name.clone())
+                .child(div().text_color(rgb(palette().muted)).child(p.tag.clone()))
+                .when(p.learned > 0, |d| d.child(icon("wave")))
+                .child(div().flex_1())
+                .child(digits(count))
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    s.group(name.clone(), true);
+                    cx.notify()
+                }))
+        }))
+    }
+    #[cfg(target_os = "macos")]
+    fn detect_people(&mut self, clip: i64, path: PathBuf) {
+        self.busy = true;
+        self.state = "در حال شناسایی گویندگان…".into();
+        let tx = self.events.clone();
+        let root = self.root.join("speakers");
+        std::thread::spawn(move || {
+            let result = detect(&path, &root);
+            let _ = tx.send_blocking(Event::Detected(clip, result));
+        });
+    }
+}
+#[cfg(target_os = "macos")]
+fn detect(
+    path: &std::path::Path,
+    base: &std::path::Path,
+) -> Result<bobnevis_core::people::Detection> {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let mut child = Command::new(std::env::current_exe()?.with_file_name("Voices"))
+        .arg(base)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take().unwrap();
+    let mut failure = None;
+    let decoded = audio::decode(path, |block| {
+        let bytes = block
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>();
+        failure = input.write_all(&bytes).err();
+        failure.is_none()
+    });
+    drop(input);
+    let output = child.wait_with_output()?;
+    decoded?;
+    if let Some(e) = failure {
+        return Err(e.into());
+    }
+    anyhow::ensure!(
+        output.status.success(),
+        "شناسایی گویندگان انجام نشد. دریافت مدل را بررسی کنید."
+    );
+    let mut d = bobnevis_core::people::Detection::default();
+    for line in std::str::from_utf8(&output.stdout)?.lines() {
+        let mut fields = line.split_whitespace();
+        match (fields.next(), fields.next()) {
+            (Some("turn"), Some(n)) => d.turns.push((
+                n.parse()?,
+                fields.next().context("missing start")?.parse()?,
+                fields.next().context("missing end")?.parse()?,
+            )),
+            (Some("voice"), Some(n)) => {
+                d.voices.insert(
+                    n.parse()?,
+                    fields.map(str::parse).collect::<Result<Vec<_>, _>>()?,
+                );
+            }
+            _ => {}
+        }
+    }
+    Ok(d)
+}

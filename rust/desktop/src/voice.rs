@@ -93,7 +93,7 @@ impl Desktop {
         cx.notify();
     }
     pub fn dictate(&mut self, shortcut: bool, cx: &mut Context<Self>) {
-        if self.busy || self.stop.is_some() || self.org.pane == Pane::Details {
+        if self.busy || self.stop.is_some() || self.tools.edit != Edit::Closed {
             return;
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_some() {

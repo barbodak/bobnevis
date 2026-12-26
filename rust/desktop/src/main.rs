@@ -7,6 +7,9 @@ mod icons;
 mod windows;
 use bobnevis_core::document::Document;
 mod organize;
+mod people;
+mod timeline;
+use people::Edit;
 mod platform;
 mod settings;
 mod sound;
@@ -61,6 +64,8 @@ impl Mode {
     }
 }
 enum Event {
+    #[cfg(target_os = "macos")]
+    Detected(i64, Result<bobnevis_core::people::Detection>),
     Menu(i32, String, String),
     Edited(i64, String),
     #[cfg(target_os = "macos")]
@@ -75,7 +80,8 @@ enum Event {
     Saved(Result<PathBuf>),
     Loaded(Result<(Entry, Transcript)>),
     Dictated(u64, i32, Result<String>),
-    Audio(Result<Vec<f32>>, f32),
+    Audio(Result<sound::Playback>, f32),
+    Progress(f64, String, Option<f64>),
 }
 struct Desktop {
     appearance: Appearance,
@@ -84,6 +90,9 @@ struct Desktop {
     #[cfg(target_os = "macos")]
     editor: Option<editor::Editor>,
     org: Organize,
+    tools: people::Tools,
+    progress: Option<timeline::Progress>,
+    queue: std::collections::VecDeque<PathBuf>,
     retry_owned: bool,
     root: PathBuf,
     db: Library,
@@ -208,6 +217,9 @@ impl Desktop {
         let pending = db.pending().unwrap_or_default();
         let history_empty = history.is_empty();
         let mut app = Self {
+            tools: people::Tools::default(),
+            progress: None,
+            queue: Default::default(),
             appearance: Appearance::from_pref(db.preference("appearance").ok().flatten()),
             doc: Document::default(),
             generation: 0,
@@ -248,6 +260,7 @@ impl Desktop {
         if history_empty {
             app.draft_title = app.date_hint.clone();
         }
+        let _ = app.reload_people();
         if let Some(entry) = app.history.first().cloned() {
             if let Ok(t) = app.db.load(&entry) {
                 app.show(entry, t);
@@ -301,11 +314,14 @@ impl Desktop {
                 }
                 if let Some(entry) = &mut self.current {
                     if entry.title != title {
-                        self.db.rename(entry.id, &title)?;
+                        self.db.rename(entry.sheet, &title)?;
                         entry.title = title.clone();
-                        if let Some(item) = self.history.iter_mut().find(|item| item.id == entry.id)
+                        for item in self
+                            .history
+                            .iter_mut()
+                            .filter(|item| item.sheet == entry.sheet)
                         {
-                            item.title = title;
+                            item.title = title.clone();
                         }
                     }
                 } else {
@@ -335,9 +351,10 @@ impl Desktop {
                         self.history = self.db.recent()?;
                     }
                 } else if !self.doc.body.trim().is_empty() {
-                    let entry = self
+                    let mut entry = self
                         .db
                         .create_note_named(&self.doc.body, &self.draft_title)?;
+                    self.commit_draft_tags(&mut entry)?;
                     self.draft_title.clear();
                     self.transcript = Some(self.db.load(&entry)?);
                     self.current = Some(entry);
@@ -360,6 +377,13 @@ impl Desktop {
                 }
             }
             Event::Shortcut(pressed) => self.shortcut(pressed, cx),
+            #[cfg(target_os = "macos")]
+            Event::Detected(id, result) => {
+                self.busy = false;
+                self.state.clear();
+                self.db.save_detection(id, result?)?;
+                self.reload_people()?;
+            }
             Event::Recording => {
                 self.busy = false;
                 self.state = format!("در حال ضبط از {}", self.source_name());
@@ -370,9 +394,22 @@ impl Desktop {
                 self.pending = self.db.pending()?;
                 self.start_file(result?, true);
             }
+            Event::Progress(seconds, tail, total) => {
+                if let Some(p) = &mut self.progress {
+                    p.update(seconds, tail, total);
+                }
+            }
             Event::Loaded(result) => {
+                self.progress = None;
                 self.busy = false;
-                let (entry, t) = result?;
+                let (mut entry, t) = match result {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.queue.clear();
+                        return Err(e);
+                    }
+                };
+                self.commit_draft_tags(&mut entry)?;
                 self.retry = None;
                 self.state.clear();
                 self.pending = self.db.pending()?;
@@ -380,6 +417,7 @@ impl Desktop {
                 self.org.pane = Pane::Project;
                 self.org.group = None;
                 self.show(entry, t);
+                self.next_file();
             }
             Event::Dictated(token, pid, result) => self.deliver(token, pid, result, cx),
             Event::Audio(result, start) => {
@@ -395,6 +433,11 @@ impl Desktop {
         self.busy || self.mic.is_some() || self.stop.is_some()
     }
     fn reset_editor(&mut self) {
+        self.close_edit();
+        self.tools.show = false;
+        self.tools.draft_tags.clear();
+        self.tools.slots.clear();
+        self.tools.speakers.clear();
         self.generation += 1;
         self.focus_editor = false;
         self.focus_title = false;
@@ -448,6 +491,9 @@ impl Desktop {
 
         self.draft_title.clear();
         self.current = Some(e);
+        if let Err(e) = self.reload_people() {
+            self.state = e.to_string()
+        }
         self.transcript = Some(t);
     }
     fn select(&mut self, e: Entry) {
@@ -470,36 +516,43 @@ impl Desktop {
         let result = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
+            multiple: true,
             prompt: Some("افزودن فایل".into()),
         });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(mut items))) = result.await {
-                if let Some(path) = items.pop() {
-                    let _ = this.update(cx, |s, cx| {
-                        s.import(path);
-                        cx.notify()
-                    });
-                }
+            if let Ok(Ok(Some(items))) = result.await {
+                let _ = this.update(cx, |s, cx| {
+                    s.drop_files(&items);
+                    cx.notify()
+                });
             }
         })
         .detach();
     }
     fn drop_files(&mut self, paths: &[PathBuf]) {
-        if self.active() {
+        if self.active() && self.progress.is_none() {
             self.state = "پس از پایان کار جاری، فایل را دوباره رها کنید.".into();
-        } else if let [path] = paths
-            && path.is_file()
-        {
-            self.import(path.clone());
+        } else if paths.is_empty() || paths.iter().any(|p| !p.is_file()) {
+            self.state = "فایل صوتی یا ویدیویی را رها کنید.".into();
         } else {
-            self.state = "یک فایل صوتی یا ویدیویی را رها کنید.".into();
+            self.queue.extend(paths.iter().cloned());
+            self.next_file();
+        }
+    }
+    fn next_file(&mut self) {
+        if !self.active()
+            && let Some(path) = self.queue.pop_front()
+        {
+            self.import(path)
         }
     }
     fn import(&mut self, path: PathBuf) {
         self.start_file(path, false)
     }
     fn start_file(&mut self, path: PathBuf, owned: bool) {
+        self.process_file(path, owned, None);
+    }
+    fn process_file(&mut self, path: PathBuf, owned: bool, replace: Option<Entry>) {
         if self.active() {
             return;
         }
@@ -511,7 +564,10 @@ impl Desktop {
             "در حال تبدیل صدا به متن…   {}",
             path.file_name().unwrap_or_default().to_string_lossy()
         );
-        self.retry = Some(path.clone());
+        self.close_edit();
+        let parent = self.current.as_ref().map(|e| e.sheet);
+        self.progress = Some(timeline::Progress::new(&path, owned));
+        self.retry = replace.is_none().then(|| path.clone());
         self.retry_owned = owned;
         let draft_title = self.draft_title.clone();
         let (tx, engine, db) = (
@@ -525,10 +581,25 @@ impl Desktop {
                     platform::recover(&db.parent().unwrap().join("captures"), &path)?;
                 }
                 let path = path.canonicalize()?;
-                let t = recognize(engine, |e| e.file(&path))?;
+                let total = audio::duration(&path);
+                let mut last = None;
+                let t = recognize(engine, |e| {
+                    e.file_progress(&path, |seconds, words| {
+                        if last.is_some_and(|time: std::time::Instant| {
+                            time.elapsed() < Duration::from_millis(100)
+                        }) {
+                            return;
+                        }
+                        last = Some(std::time::Instant::now());
+                        let _ = tx.try_send(Event::Progress(seconds, timeline::tail(words), total));
+                    })
+                })?;
                 let mut library = Library::open(&db)?;
+                if let Some(original) = replace {
+                    return Ok((library.replace_transcript(&original, &t)?, t));
+                }
                 let mut entry = if owned {
-                    let entry = library.save_recording(&path, &t)?;
+                    let entry = library.store(&path, &t, true, parent)?;
                     if let Err(e) =
                         library.enforce_cap(&db.parent().unwrap().join("captures"), platform::trash)
                     {
@@ -536,9 +607,9 @@ impl Desktop {
                     }
                     entry
                 } else {
-                    library.save(&path, &t)?
+                    library.store(&path, &t, false, parent)?
                 };
-                if !draft_title.is_empty() {
+                if parent.is_none() && !draft_title.is_empty() {
                     library.rename(entry.id, &draft_title)?;
                     entry.title = draft_title;
                 }
@@ -621,12 +692,7 @@ impl Desktop {
             self.state = "در حال آماده‌سازی پخش…".into();
             let (path, tx) = (entry.path.clone(), self.events.clone());
             std::thread::spawn(move || {
-                let mut samples = vec![];
-                let r = audio::decode(&path, |chunk| {
-                    samples.extend_from_slice(chunk);
-                    true
-                })
-                .map(|_| samples);
+                let r = sound::open(&path);
                 let _ = tx.send_blocking(Event::Audio(r, at.unwrap_or(0.)));
             });
         }

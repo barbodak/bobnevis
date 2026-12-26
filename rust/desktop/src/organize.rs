@@ -10,17 +10,13 @@ pub enum Pane {
     Tags,
     People,
     Dictations,
-    Details,
     Storage,
     Recovery,
 }
 pub struct Organize {
     pub pane: Pane,
     pub group: Option<(bool, String)>,
-    pub fields: [String; 3],
-    pub field: usize,
     pub focus: FocusHandle,
-    pub replace: bool,
     pub limit: Option<u64>,
     pub usage: u64,
     pub history_offset: usize,
@@ -42,15 +38,15 @@ impl Organize {
             limit,
             group: None,
             focus: cx.focus_handle(),
-            field: 0,
-            fields: Default::default(),
-            replace: false,
             history_offset: 0,
             confirming: None,
             usage: db.usage().unwrap_or(0),
         }
     }
     pub fn visible(&self, e: &Entry) -> bool {
+        if e.sheet != e.id {
+            return false;
+        }
         match &self.group {
             None => true,
             Some((true, n)) => e.people.contains(n),
@@ -72,6 +68,7 @@ impl Desktop {
 
         self.player = None;
         self.state.clear();
+        self.close_edit();
         self.org.pane = pane;
         self.org.history_offset = 0;
         self.org.confirming = None;
@@ -87,93 +84,12 @@ impl Desktop {
             self.org.usage = self.db.usage().unwrap_or(0)
         }
     }
-    fn refresh(&mut self) -> Result<()> {
+    pub fn refresh(&mut self) -> Result<()> {
         self.history = self.db.recent()?;
         if let Some(selected) = self.current.as_ref() {
             self.current = self.history.iter().find(|e| e.id == selected.id).cloned();
         }
-        Ok(())
-    }
-    pub fn edit_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active() {
-            return;
-        }
-        if let Some(e) = &self.current {
-            self.org.fields = [
-                e.title.clone(),
-                e.tags
-                    .iter()
-                    .map(|t| format!("#{t}"))
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                e.people.join(", "),
-            ];
-            self.org.field = 0;
-            self.org.replace = true;
-            self.org.pane = Pane::Details;
-            window.focus(&self.org.focus, cx);
-        }
-    }
-    pub fn save_details(&mut self) -> Result<()> {
-        let id = self.current.as_ref().context("یک برگه را انتخاب کنید")?.id;
-        let [title, tags, people] = &self.org.fields;
-        self.db.edit(id, title, tags, people)?;
-        #[cfg(target_os = "macos")]
-        if let Some(editor) = &self.editor {
-            editor.set_title(title.trim())?;
-        }
-        self.refresh()?;
-        self.org.pane = Pane::Project;
-        self.org.group = None;
-        self.state.clear();
-        Ok(())
-    }
-    pub fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.org.pane != Pane::Details {
-            return;
-        }
-        let k = &event.keystroke;
-        let cmd = k.modifiers.platform || k.modifiers.control;
-        let idx = self.org.field;
-        match k.key.as_str() {
-            "escape" => self.org.pane = Pane::Project,
-            "enter" => {
-                if let Err(err) = self.save_details() {
-                    self.state = err.to_string()
-                }
-            }
-            "tab" => {
-                self.org.field = (idx + if k.modifiers.shift { 2 } else { 1 }) % 3;
-                self.org.replace = true;
-            }
-            "a" if cmd => self.org.replace = true,
-            "backspace" | "delete" => {
-                if self.org.replace {
-                    self.org.fields[idx].clear()
-                } else {
-                    self.org.fields[idx].pop();
-                }
-                self.org.replace = false;
-            }
-            _ => {
-                let text = if k.key == "v" && cmd {
-                    cx.read_from_clipboard().and_then(|v| v.text())
-                } else if cmd {
-                    None
-                } else {
-                    k.key_char.clone()
-                };
-                if let Some(text) = text {
-                    if self.org.replace {
-                        self.org.fields[idx].clear();
-                        self.org.replace = false;
-                    }
-                    self.org.fields[idx].extend(text.chars().filter(|c| !c.is_control()).take(500));
-                }
-            }
-        }
-        cx.stop_propagation();
-        cx.notify();
+        self.reload_people()
     }
     pub fn nav(&self, cx: &mut Context<Self>) -> Div {
         div()
@@ -225,10 +141,12 @@ impl Desktop {
                 }),
             )
     }
-    fn group(&mut self, name: String, person: bool) {
+    pub fn group(&mut self, name: String, person: bool) {
         if self.active() {
             return;
         }
+        self.close_edit();
+        self.org.confirming = None;
         self.org.group = Some((person, name));
         self.org.pane = if person { Pane::People } else { Pane::Tags };
     }
@@ -468,80 +386,6 @@ impl Desktop {
                     )
                     .into_any_element()
             }
-            Pane::Details => panel
-                .child(heading("مشخصات برگه"))
-                .children(
-                    [
-                        "عنوان",
-                        "برچسب‌ها   ·   #دانشگاه/آب   #امتحان",
-                        "افراد   ·   نام‌ها را با ویرگول جدا کنید",
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, label)| {
-                        let selected = i == self.org.field;
-                        div()
-                            .mb_4()
-                            .child(
-                                div()
-                                    .mb_1()
-                                    .text_sm()
-                                    .text_color(rgb(palette().muted))
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .id(("field", i))
-                                    .cursor_text()
-                                    .p_3()
-                                    .border_1()
-                                    .rounded_md()
-                                    .border_color(rgb(if selected {
-                                        palette().accent
-                                    } else {
-                                        palette().line
-                                    }))
-                                    .min_h(px(46.))
-                                    .when(selected && self.org.replace, |v| {
-                                        v.bg(rgb(palette().selected))
-                                    })
-                                    .child(format!(
-                                        "{}{}",
-                                        self.org.fields[i],
-                                        if selected { "│" } else { "" }
-                                    ))
-                                    .on_click(cx.listener(move |s, _, w, cx| {
-                                        s.org.field = i;
-                                        s.org.replace = false;
-                                        w.focus(&s.org.focus, cx);
-                                        cx.notify()
-                                    })),
-                            )
-                    }),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .child(
-                            button("save", "ذخیرهٔ تغییرات")
-                                .text_color(rgb(palette().accent))
-                                .bg(rgb(palette().selected))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    if let Err(e) = s.save_details() {
-                                        s.state = e.to_string()
-                                    }
-                                    cx.notify()
-                                })),
-                        )
-                        .child(
-                            button("cancel", "انصراف").on_click(cx.listener(|s, _, _, cx| {
-                                s.org.pane = Pane::Project;
-                                cx.notify()
-                            })),
-                        ),
-                )
-                .into_any_element(),
             Pane::People | Pane::Tags => {
                 let person = self.org.pane == Pane::People;
                 if let Some((_, name)) = &self.org.group {
@@ -563,15 +407,13 @@ impl Desktop {
                             )
                             .text_color(rgb(palette().accent))
                             .on_click(cx.listener(|s, _, _, cx| {
+                                s.close_edit();
                                 s.org.group = None;
                                 cx.notify()
                             })),
                         )
-                        .child(heading(&if person {
-                            name.clone()
-                        } else {
-                            format!("#{name}")
-                        }))
+                        .when(person, |d| d.child(self.profile(name, cx)))
+                        .when(!person, |d| d.child(heading(&format!("#{name}"))))
                         .child(note(&format!(
                             "{} برگه   ·   {} صدا",
                             entries.len(),
@@ -594,8 +436,19 @@ impl Desktop {
                         }))
                         .into_any_element();
                 }
+                if person {
+                    return panel
+                        .child(heading("افراد"))
+                        .when(self.tools.contacts.is_empty(), |d| {
+                            d.child(note(
+                                "روی نام گوینده در برگه بزنید و او را به مخاطبان اضافه کنید.",
+                            ))
+                        })
+                        .child(self.contact_list(cx))
+                        .into_any_element();
+                }
                 let mut names = BTreeMap::<String, usize>::new();
-                for e in &self.history {
+                for e in self.history.iter().filter(|e| e.sheet == e.id) {
                     let mut unique = std::collections::BTreeSet::new();
                     if person {
                         unique.extend(e.people.iter().cloned())
@@ -611,81 +464,137 @@ impl Desktop {
                         *names.entry(n).or_default() += 1;
                     }
                 }
-                panel.child(heading(if person{"افراد"}else{"برچسب‌ها"}))
-                    .child(note(if person{"نام افراد را در مشخصات برگه بنویسید تا برگه‌های هر نفر را اینجا ببینید."}else{"در مشخصات برگه برچسب اضافه کنید. هر برچسب، زیربرچسب‌هایش را هم در بر می‌گیرد."}))
-                    .children(names.into_iter().enumerate().map(|(i,(name,count))|{
-                        let level=if person{0}else{name.matches('/').count()};
-                        div().id(("group",i)).flex_row_reverse().py_3().pr(px((level.min(6)*16) as f32)).flex().justify_between().border_b_1().border_color(rgb(palette().line)).cursor_pointer().hover(|v|v.text_color(rgb(palette().accent)))
-                            .child(if person{name.clone()}else{format!("#{name}")}).child(view::digits(count))
-                            .on_click(cx.listener(move |s,_,_,cx|{s.group(name.clone(),person);cx.notify()}))
-                    })).into_any_element()
+                panel
+                    .child(heading(if person {
+                        "افراد"
+                    } else {
+                        "برچسب‌ها"
+                    }))
+                    .child(note("برای افزودن برچسب، دکمهٔ کنار عنوان برگه را بزنید."))
+                    .children(names.into_iter().enumerate().map(|(i, (name, count))| {
+                        let level = if person { 0 } else { name.matches('/').count() };
+                        div()
+                            .id(("group", i))
+                            .flex_row_reverse()
+                            .py_3()
+                            .pr(px((level.min(6) * 16) as f32))
+                            .flex()
+                            .justify_between()
+                            .border_b_1()
+                            .border_color(rgb(palette().line))
+                            .cursor_pointer()
+                            .hover(|v| v.text_color(rgb(palette().accent)))
+                            .child(if person {
+                                name.clone()
+                            } else {
+                                format!("#{name}")
+                            })
+                            .child(view::digits(count))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.group(name.clone(), person);
+                                cx.notify()
+                            }))
+                    }))
+                    .into_any_element()
             }
             _ => div().into_any_element(),
         }
     }
 
     pub fn project_actions(&self, e: &Entry, cx: &mut Context<Self>) -> Div {
-        let tags = e
-            .tags
-            .iter()
-            .map(|t| format!("#{t}"))
-            .chain(e.people.iter().cloned())
-            .collect::<Vec<_>>()
-            .join("   ");
+        let mut items = vec![
+            ("copy", "کپی متن"),
+            ("timed", "کپی با زمان و گوینده"),
+            ("restore", "بازگردانی متن اصلی"),
+        ];
+        if !e.archived {
+            items.extend([("retry", "رونویسی دوباره"), ("show", "نمایش فایل")]);
+            if e.recording {
+                items.push((
+                    "pin",
+                    if e.pinned {
+                        "برداشتن سنجاق"
+                    } else {
+                        "سنجاق صدا"
+                    },
+                ));
+                if cfg!(target_os = "macos") {
+                    items.push(("trash", "حذف صدا و حفظ متن"));
+                }
+            }
+        }
+        items.push(("remove", "حذف بخش و حفظ فایل"));
         div()
             .flex()
-            .flex_col()
+            .flex_wrap()
             .gap_1()
-            .when(!tags.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_sm()
-                        .text_right()
-                        .text_color(rgb(palette().accent))
-                        .truncate()
-                        .child(tags),
+            .flex_row_reverse()
+            .bg(rgb(palette().bg))
+            .rounded_lg()
+            .children(items.into_iter().map(|(id, label)| {
+                let confirm = self.tools.confirm == Some(id);
+                button(
+                    id,
+                    if confirm {
+                        format!("تأیید {label}")
+                    } else {
+                        label.into()
+                    },
                 )
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .flex_row_reverse()
-                    .child(
-                        view::action("details", "مشخصات", "edit").on_click(cx.listener(
-                            |s, _, w, cx| {
-                                s.edit_details(w, cx);
-                                cx.notify()
-                            },
-                        )),
-                    )
-                    .when(e.recording && !e.archived, |v| {
-                        v.child(
-                            button(
-                                "pin",
-                                if e.pinned {
-                                    "برداشتن سنجاق"
-                                } else {
-                                    "سنجاق صدا"
-                                },
-                            )
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                if let Some(e) = &s.current {
-                                    if let Err(err) =
-                                        s.db.pin(e.id, !e.pinned).and_then(|_| s.refresh())
-                                    {
-                                        s.state = err.to_string()
-                                    }
-                                }
-                                cx.notify()
-                            })),
-                        )
-                    })
-                    .child(div().flex_1()),
-            )
+                .when(confirm || id == "remove" || id == "trash", |d| {
+                    d.text_color(rgb(palette().warning))
+                })
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    if let Err(e) = s.section_action(id, cx) {
+                        s.state = e.to_string()
+                    }
+                    cx.notify()
+                }))
+            }))
     }
-    pub fn export(&self, cx: &mut Context<Self>) {
+    fn section_action(&mut self, id: &'static str, cx: &mut Context<Self>) -> Result<()> {
+        if self.active() {
+            return Ok(());
+        }
+        let Some(e) = self.current.clone() else {
+            return Ok(());
+        };
+        if matches!(id, "remove" | "restore" | "trash" | "retry") && self.tools.confirm != Some(id)
+        {
+            self.tools.confirm = Some(id);
+            return Ok(());
+        }
+        self.close_edit();
+        match id {
+            "copy" => cx.write_to_clipboard(ClipboardItem::new_string(self.doc.body.clone())),
+            "timed" => cx.write_to_clipboard(ClipboardItem::new_string(self.timed_text())),
+            "show" => cx.reveal_path(&e.path),
+            "restore" => self.restore_transcript()?,
+            "retry" => self.process_file(e.path.clone(), false, Some(e)),
+            "pin" => {
+                self.db.pin(e.id, !e.pinned)?;
+                self.refresh()?;
+            }
+            "trash" => {
+                self.player = None;
+                self.db
+                    .archive_recording(e.id, &self.root.join("captures"), platform::trash)?;
+                self.refresh()?;
+            }
+            "remove" => {
+                let next = self.db.remove_section(&e)?;
+                self.history = self.db.recent()?;
+                if let Some(e) = self.history.iter().find(|e| Some(e.id) == next).cloned() {
+                    self.select(e)
+                } else {
+                    self.new_sheet()
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    pub fn export(&mut self, cx: &mut Context<Self>) {
         let Some(e) = &self.current else {
             return;
         };
@@ -695,7 +604,13 @@ impl Desktop {
             .chars()
             .take(64)
             .collect::<String>();
-        let text = e.markdown(&self.doc.body);
+        let text = match self.db.sheet_markdown(e.sheet) {
+            Ok(md) => md,
+            Err(err) => {
+                self.state = err.to_string();
+                return;
+            }
+        };
         let prompt = cx.prompt_for_new_path(
             &std::env::home_dir().unwrap_or_default(),
             Some(&format!("{name}.md")),

@@ -89,3 +89,53 @@ fn persian_edit_keeps_following_word() {
     doc.replace("روز".into());
     assert_eq!(doc.word_at(0), Some(2));
 }
+impl Document {
+    /// A short phrase keeps highlight changes local even on an hour-long page.
+    /// Respect pauses, punctuation and edits that no longer have a time mapping.
+    pub fn progress(&self, t: &Transcript, index: usize) -> Option<(u32, u32, u32)> {
+        let &(a, b) = self.spans.get(index)?;
+        if b <= a || index >= t.words.len() {
+            return None;
+        }
+        let mut first = index - index % 24;
+        let mut last = (first + 24).min(t.words.len()).min(self.spans.len());
+        for i in first + 1..last {
+            let prev = &t.words[i - 1];
+            if t.words[i].start - prev.end > 0.85
+                || prev.text.ends_with(['.', '؟', '?', '!', '؛'])
+                || self.spans[i - 1].1 == 0
+                || self.spans[i].1 == 0
+            {
+                if i <= index {
+                    first = i;
+                } else {
+                    last = i;
+                    break;
+                }
+            }
+        }
+        Some((self.spans[first].0, self.spans[last - 1].1, b))
+    }
+}
+#[test]
+fn fill_respects_utf16_and_pauses() {
+    use crate::Word;
+    let t = Transcript {
+        language: "fa".into(),
+        duration: 4.,
+        words: ["سلام", "دنیا", "باز"]
+            .into_iter()
+            .zip([0., 0.4, 3.])
+            .map(|(text, start)| Word {
+                text: text.into(),
+                start,
+                end: start + 0.3,
+                join: false,
+            })
+            .collect(),
+    };
+    let d = Document::from_transcript(&t);
+    assert_eq!(d.progress(&t, 0), Some((0, 9, 4)));
+    assert_eq!(d.progress(&t, 1), Some((0, 9, 9)));
+    assert_eq!(d.progress(&t, 2), Some((11, 14, 14)));
+}

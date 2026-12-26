@@ -14,6 +14,10 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
 fi
 app="dist/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/models"
+swift build --package-path speakers -c release -j 2 --disable-automatic-resolution
+cp speakers/.build/release/Voices "$app/Contents/MacOS/"
+codesign --force --sign - "$app/Contents/MacOS/Voices"
+install -m 644 speakers/.build/checkouts/WhisperKit/LICENSE "$app/Contents/Resources/SpeakerKit-LICENSE"
 cp desktop/Info.plist "$app/Contents/"
 if [ "$mode" = debug ]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.bobnevis.rust.dev' "$app/Contents/Info.plist"
