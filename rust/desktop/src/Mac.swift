@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ServiceManagement
 import AVFoundation
 import ScreenCaptureKit
@@ -43,6 +44,7 @@ private func restoreWorkspace(){
 private var statusTarget: ChoiceTarget?
 private var statusItem: NSStatusItem?
 @_cdecl("bn_status") public func installStatus(_ choice:@escaping MenuChoice) -> Bool {
+    NSLog("Bobnevis dictation accessibility at startup: %@", AXIsProcessTrusted() ? "allowed" : "not allowed")
     let target = ChoiceTarget(choice)
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     guard let button = item.button else {return false}
@@ -149,11 +151,24 @@ private func attribute(_ field:AXUIElement,_ key:String) -> CFTypeRef? {
     guard AXUIElementCopyAttributeValue(field,key as CFString,&value) == .success else {return nil}
     return value
 }
+// Herdr's GPUI editor exposes the window as the focused element and provides
+// Edit > Paste. Only accept that opaque target in the app we know supports it.
+private func herdrWindow(_ bundle:String?, _ role:String) -> Bool {
+    bundle == "dev.herdr.app" && role == kAXWindowRole
+}
+private func isHerdrWindow(_ pid:Int32,_ element:AXUIElement) -> Bool {
+    herdrWindow(NSRunningApplication(processIdentifier:pid)?.bundleIdentifier,
+                attribute(element,kAXRoleAttribute) as? String ?? "")
+}
 private func focused(_ pid:Int32) -> AXUIElement? {
     guard pid>0,AXIsProcessTrusted(),focus()==pid else{return nil}
     let app=AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app,0.12)
-    guard let value=attribute(app,kAXFocusedUIElementAttribute),CFGetTypeID(value)==AXUIElementGetTypeID() else{return nil}
+    var candidate=attribute(app,kAXFocusedUIElementAttribute)
+    if candidate == nil,NSRunningApplication(processIdentifier:pid)?.bundleIdentifier=="dev.herdr.app" {
+        candidate=attribute(app,kAXFocusedWindowAttribute)
+    }
+    guard let value=candidate,CFGetTypeID(value)==AXUIElementGetTypeID() else{return nil}
     let element=value as! AXUIElement
     AXUIElementSetMessagingTimeout(element,0.12)
     let role=attribute(element,kAXRoleAttribute) as? String ?? ""
@@ -161,6 +176,9 @@ private func focused(_ pid:Int32) -> AXUIElement? {
     guard !subrole.lowercased().contains("secure"), !role.lowercased().contains("secure"),
           (attribute(element,"AXProtectedContent") as? Bool) != true,
           (attribute(element,kAXEnabledAttribute) as? Bool) != false else{return nil}
+    if role==kAXWindowRole {
+        return isHerdrWindow(pid,element) && !IsSecureEventInputEnabled() ? element : nil
+    }
     guard [kAXTextFieldRole,kAXTextAreaRole,kAXComboBoxRole].contains(role)
         || (attribute(element,"AXEditable") as? Bool)==true
         || attribute(element,kAXSelectedTextRangeAttribute) != nil else{return nil}
@@ -199,6 +217,39 @@ private func insertLocal(_ text:String, _ responder:NSResponder?) -> Bool {
     originalSelection=original.flatMap(selection)
     return original==nil ? 0 : pid
 }
+// Prefer Paste in a custom editor. A simulated series of space key events
+// carrying Unicode can be interpreted as physical keys by a GPU text view.
+// Leave a copy available for Cmd-V because opaque controls cannot confirm edits.
+private func pastePayload(_ text:String, into board:NSPasteboard, validate:()->Bool, send:()->Bool) -> Bool {
+    guard !text.isEmpty,validate() else{return false}
+    board.clearContents()
+    guard board.setString(text,forType:.string) else{return false}
+    let change=board.changeCount
+    guard validate(),board.changeCount==change else{return false}
+    return send()
+}
+private func paste(_ text:String,_ pid:Int32,_ field:AXUIElement) -> Bool {
+    guard CGPreflightPostEventAccess(),
+          let source=CGEventSource(stateID:.privateState),
+          let down=CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
+          let up=CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false)
+          else{return false}
+    // Never submit a line to Herdr's terminal as a side effect of dictation.
+    let payload=isHerdrWindow(pid,field)
+        ? text.components(separatedBy:.controlCharacters.union(.newlines)).joined(separator:" ")
+        : text
+    return pastePayload(payload,into:.general,validate:{
+        guard let current=focused(pid),CFEqual(current,field),unchangedSelection(current),
+              !IsSecureEventInputEnabled(),focus()==pid else{return false}
+        return true
+    },send:{
+        for event in [down,up] {
+            event.flags = .maskCommand
+            event.postToPid(pid)
+        }
+        return true
+    })
+}
 @_cdecl("bn_insert") public func insert(_ pid:Int32,_ raw:UnsafePointer<CChar>) -> Bool {
     defer { original=nil; localField=nil }
     guard pid>0,focus()==pid else{return false}
@@ -207,6 +258,7 @@ private func insertLocal(_ text:String, _ responder:NSResponder?) -> Bool {
         return insertLocal(text,NSApp.keyWindow?.firstResponder)
     }
     guard let original,let current=focused(pid),CFEqual(original,current),unchangedSelection(current),focus()==pid else{return false}
+    if isHerdrWindow(pid,current) {return paste(text,pid,current)}
     // An editable control can support keyboard input but reject AXSelectedText.
     var writable: DarwinBoolean=false
     if AXUIElementIsAttributeSettable(current,kAXSelectedTextAttribute as CFString,&writable) == .success && writable.boolValue {
@@ -215,24 +267,7 @@ private func insertLocal(_ text:String, _ responder:NSResponder?) -> Bool {
         // A timeout may already have applied the write. Never replay it.
         if result == .cannotComplete{return false}
     }
-    guard let fresh=focused(pid),CFEqual(original,fresh),unchangedSelection(fresh) else{return false}
-    let units=Array(text.utf16)
-    var start=0
-    while start<units.count {
-        var end=min(start+20,units.count)
-        if end<units.count && UTF16.isLeadSurrogate(units[end-1]) {end -= 1}
-        var piece=Array(units[start..<end])
-        guard focus()==pid,
-            let down=CGEvent(keyboardEventSource:nil,virtualKey:0x31,keyDown:true),
-            let up=CGEvent(keyboardEventSource:nil,virtualKey:0x31,keyDown:false) else{return false}
-        for event in [down,up] {
-            event.flags=[]
-            event.keyboardSetUnicodeString(stringLength:piece.count,unicodeString:&piece)
-            event.postToPid(pid)
-        }
-        start=end
-    }
-    return true
+    return paste(text,pid,current)
 }
 
 private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
@@ -850,7 +885,28 @@ func testDestination() {
     speech.insertText("new ",replacementRange:NSRange(location:at,length:0))
     speech.refreshBadges()
     precondition(speech.plainText=="hello new world","\(speech.string) / \(speech.plainText) / \(speech.badges)")
-    print("Local destination and protected speaker checks passed")
+    precondition(herdrWindow("dev.herdr.app",kAXWindowRole))
+    precondition(!herdrWindow("dev.herdr.app",kAXButtonRole))
+    precondition(!herdrWindow("com.apple.finder",kAXWindowRole))
+    let pasteboard=NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    let input=NSTextView(frame:a.frame)
+    input.string="before  after"
+    input.setSelectedRange(NSRange(location:7,length:0))
+    let mixed="سلام 🐧 Bobnevis"
+    var count=0
+    precondition(pastePayload(mixed,into:pasteboard,validate:{true},send:{
+        count += 1
+        return input.readSelection(from:pasteboard,type:.string)
+    }))
+    precondition(count==1 && input.string=="before \(mixed) after")
+    var checks=0
+    precondition(!pastePayload("changed",into:pasteboard,validate:{
+        checks += 1
+        return checks==1
+    },send:{fatalError("sent after focus changed")}))
+    precondition(checks==2)
+    print("Local destination, window-only paste, focus change and protected speaker checks passed")
 }
 #endif
 
@@ -1065,7 +1121,10 @@ private extension SheetText {
         if AVCaptureDevice.authorizationStatus(for:.audio) == .notDetermined{AVCaptureDevice.requestAccess(for:.audio){_ in}}
         else if AVCaptureDevice.authorizationStatus(for:.audio) != .authorized{openPrivacy("Microphone")}
     case 2:
-        if !AXIsProcessTrusted(){ _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) }
+        if !AXIsProcessTrusted(){
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
+            openPrivacy("Accessibility")
+        }
     default:
         if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess(){openPrivacy("ScreenCapture")}
     }

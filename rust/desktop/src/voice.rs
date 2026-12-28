@@ -10,6 +10,7 @@ enum Stage {
     Error,
     Preview,
     Notice,
+    Access,
 }
 pub struct Voice {
     pub trigger: String,
@@ -153,7 +154,9 @@ impl Desktop {
         let token = self.voice.token;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(if stage == Stage::Error {
+                .timer(Duration::from_millis(if stage == Stage::Access {
+                    8000
+                } else if stage == Stage::Error {
                     3400
                 } else {
                     if success { 900 } else { 2600 }
@@ -391,6 +394,15 @@ impl Desktop {
             crate::i18n::tr("انجام شد")
         } else {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
+            #[cfg(target_os = "macos")]
+            if self.voice.output == "insert" && pid == 0 && !editor::accessible() {
+                self.voice_notice(
+                    Stage::Access,
+                    crate::i18n::tr("کپی شد · دسترسی درج متن لازم است").into(),
+                    cx,
+                );
+                return;
+            }
             if self.voice.output == "copy" {
                 crate::i18n::tr("کپی شد")
             } else {
@@ -502,7 +514,7 @@ impl Render for Panel {
             Stage::Listening => view::time(app.voice.started.elapsed().as_secs_f32()),
             Stage::Working => crate::i18n::tr("در حال نوشتن…").into(),
             Stage::Review => app.voice.last.clone().unwrap_or_default(),
-            Stage::Notice | Stage::Error => app.voice.message.clone(),
+            Stage::Notice | Stage::Error | Stage::Access => app.voice.message.clone(),
             Stage::Preview => crate::i18n::tr("پیش‌نمایش دیکته").into(),
             Stage::Idle => String::new(),
         };
@@ -625,9 +637,23 @@ impl Render for Panel {
                                 })),
                         )
                     })
-                    .when(!listening && stage != Stage::Review, |d| {
-                        d.child(view::icon("mic").text_color(rgb(p.accent))).pr_2()
-                    }),
+                    .when(stage == Stage::Access, |d| {
+                        d.child(
+                            view::button("allow-insertion", crate::i18n::tr("دسترسی"))
+                                .rounded_full()
+                                .bg(rgb(p.accent))
+                                .text_color(rgb(p.on_accent))
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.close(cx);
+                                    #[cfg(target_os = "macos")]
+                                    editor::permission(2);
+                                })),
+                        )
+                    })
+                    .when(
+                        !listening && stage != Stage::Review && stage != Stage::Access,
+                        |d| d.child(view::icon("mic").text_color(rgb(p.accent))).pr_2(),
+                    ),
             )
     }
 }

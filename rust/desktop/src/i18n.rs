@@ -346,6 +346,10 @@ pub fn tr(s: &str) -> &str {
             "Drop a file to transcribe it"
         }
         "انجام شد" => "Done",
+        "دسترسی" => "Allow",
+        "کپی شد · دسترسی درج متن لازم است" => {
+            "Copied · Allow typing in other apps"
+        }
         "دیکته کامل نشد." => "Dictation failed.",
         "گفتاری شنیده نشد." => "No speech heard.",
         "فقط در تاریخچه ذخیره شد" => "Saved to history only",
