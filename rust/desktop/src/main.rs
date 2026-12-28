@@ -5,6 +5,7 @@ mod commands;
 mod editor;
 mod i18n;
 mod icons;
+mod menus;
 #[cfg(windows)]
 mod windows;
 use bobnevis_core::document::Document;
@@ -41,6 +42,16 @@ use std::{
 };
 
 const PAGE: usize = 66;
+fn is_video(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "mp4" | "mov" | "m4v" | "webm" | "mkv" | "avi"
+            )
+        })
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 enum Mode {
@@ -97,6 +108,7 @@ enum Event {
     Progress(f64, String, Option<f64>),
 }
 struct Desktop {
+    menu: Option<Entity<menus::Popup>>,
     appearance: Appearance,
     doc: Document,
     generation: i64,
@@ -267,6 +279,7 @@ impl Desktop {
             appearance: Appearance::from_pref(db.preference("appearance").ok().flatten()),
             doc: Document::default(),
             generation: 0,
+            menu: None,
             #[cfg(target_os = "macos")]
             editor: None,
             org: Organize::new(&db, cx),
@@ -491,6 +504,13 @@ impl Desktop {
                         }
                     });
                 }
+                9 => {
+                    if let Some(e) = &self.current {
+                        let text = self.sheet_timed(e.sheet)?;
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        self.state = i18n::tr("متن کپی شد").into();
+                    }
+                }
                 4 => self.export(cx),
                 6 => self.save_file("srt", false, cx),
                 8 => self.save_file("ass", false, cx),
@@ -558,6 +578,9 @@ impl Desktop {
                     }
                     let doc = &mut self.other.as_mut().unwrap().1;
                     doc.replace(data);
+                    if let Some(editor) = &mut self.editor {
+                        editor.edited(id, doc);
+                    }
                     self.db.write_document(id, doc)?;
                     if let Some(item) = self.history.iter_mut().find(|it| it.id == e.sheet) {
                         item.age = 0;
@@ -573,6 +596,12 @@ impl Desktop {
                 if self.active() {
                     return Ok(());
                 }
+                if action == -8 {
+                    if let Some((x, y)) = data.split_once(',') {
+                        self.section_menu(id, point(px(x.parse()?), px(y.parse()?)), cx)
+                    }
+                    return Ok(());
+                }
                 if self.current.as_ref().is_none_or(|c| c.id != id) {
                     let t = self.db.load(&e)?;
                     self.doc = self.db.document(id, &t)?;
@@ -584,11 +613,6 @@ impl Desktop {
                 }
                 match action {
                     -7 => self.play(None, cx)?,
-                    -8 => {
-                        let opened = self.tools.actions;
-                        self.close_edit();
-                        self.tools.actions = !opened;
-                    }
                     -9 => {
                         let slot = data.parse()?;
                         self.close_edit();
@@ -606,6 +630,10 @@ impl Desktop {
                 }
                 self.doc.replace(text);
                 if let Some(e) = &mut self.current {
+                    #[cfg(target_os = "macos")]
+                    if let Some(editor) = &mut self.editor {
+                        editor.edited(e.id, &self.doc);
+                    }
                     if let Some(title) = self.db.write_document(e.id, &self.doc)? {
                         #[cfg(target_os = "macos")]
                         if let Some(editor) = &self.editor {
@@ -681,21 +709,29 @@ impl Desktop {
             #[cfg(target_os = "macos")]
             Event::Detected(id, result) => {
                 self.tools.detecting = None;
-                if self.state == crate::i18n::tr("در حال شناسایی گویندگان…") {
-                    self.state.clear()
-                }
-                if self.history.iter().any(|e| e.id == id) && self.db.word_slots(id)?.is_empty() {
+                if self.history.iter().any(|e| e.id == id) && !self.db.section_features(id)?.1 {
                     self.db.save_detection(id, result?)?;
                     self.reload_people()?;
-                    if self.tools.show
-                        && self.current.as_ref().is_some_and(|active| {
-                            self.history
-                                .iter()
-                                .any(|e| e.id == id && e.sheet == active.sheet)
-                        })
+                    if let Some(editor) = &mut self.editor
+                        && let Some(active) = &self.current
+                        && let Some(e) = self
+                            .history
+                            .iter()
+                            .find(|e| e.id == id && e.sheet == active.sheet)
                     {
-                        self.scroll_y = self.editor.as_ref().and_then(|e| e.body.read_position());
-                        self.editor = None;
+                        if active.id == id {
+                            editor.detected(id, &self.tools.slots, &self.doc)
+                        } else {
+                            let t = self.db.load(e)?;
+                            editor.detected(
+                                id,
+                                &self.db.word_slots(id)?,
+                                &self.db.document(id, &t)?,
+                            );
+                        }
+                        if self.tools.show {
+                            self.refresh_badges(Some(id))?;
+                        }
                     }
                 }
             }
@@ -1098,15 +1134,7 @@ impl Desktop {
                 }
                 if !owned
                     && library.preference("auto_srt")?.as_deref() == Some("on")
-                    && path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|ext| {
-                            matches!(
-                                ext.to_ascii_lowercase().as_str(),
-                                "mp4" | "mov" | "m4v" | "webm" | "mkv" | "avi"
-                            )
-                        })
+                    && is_video(&path)
                 {
                     use std::io::Write;
                     if let Ok(srt) = library.subtitles(entry.sheet, Some(entry.id))
@@ -1162,7 +1190,7 @@ impl Desktop {
         }
         let mode = self.mode;
         if mode == Mode::Unset || (mode != Mode::Microphone && self.source.is_none()) {
-            self.popup(false, cx);
+            self.sources(None, cx);
             return;
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_some() {

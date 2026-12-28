@@ -7,66 +7,6 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
-pub fn popup(share: bool, current: Mode) -> i32 {
-    use windows_sys::Win32::UI::{
-        Input::KeyboardAndMouse::GetActiveWindow, WindowsAndMessaging::*,
-    };
-    let entries: &[(usize, &str)] = if share {
-        &[
-            (
-                8,
-                if crate::i18n::english() {
-                    "Word highlights (ASS)"
-                } else {
-                    "زیرنویس واژه‌به‌واژه (ASS)"
-                },
-            ),
-            (5, crate::i18n::tr("کپی متن")),
-            (4, crate::i18n::tr("خروجی مارک‌داون")),
-            (6, crate::i18n::tr("زیرنویس برگه (SRT)")),
-        ]
-    } else {
-        &[
-            (1, crate::i18n::tr("میکروفون")),
-            (2, crate::i18n::tr("صدای سیستم (همهٔ برنامه‌ها)")),
-            (3, crate::i18n::tr("میکروفون و صدای سیستم (همهٔ برنامه‌ها)")),
-        ]
-    };
-    // TrackPopupMenu runs on the owner thread. The OS copies each string during AppendMenuW.
-    unsafe {
-        let owner = GetActiveWindow();
-        let mut pt = std::mem::zeroed();
-        if owner.is_null() || GetCursorPos(&mut pt) == 0 {
-            return 0;
-        }
-        let menu = CreatePopupMenu();
-        if menu.is_null() {
-            return 0;
-        }
-        for &(id, label) in entries {
-            let text: Vec<_> = label.encode_utf16().chain([0]).collect();
-            let flags = MF_STRING
-                | if id == current as usize {
-                    MF_CHECKED
-                } else {
-                    0
-                };
-            AppendMenuW(menu, flags, id, text.as_ptr());
-        }
-        let result = TrackPopupMenu(
-            menu,
-            TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_LAYOUTRTL,
-            pt.x,
-            pt.y,
-            0,
-            owner,
-            std::ptr::null(),
-        );
-        DestroyMenu(menu);
-        result
-    }
-}
-
 struct Block {
     track: usize,
     end: u64,

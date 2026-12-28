@@ -9,6 +9,7 @@ enum Tab {
 }
 
 struct Settings {
+    menu: Option<Entity<menus::Popup>>,
     owner: WeakEntity<Desktop>,
     focus: FocusHandle,
     tab: Tab,
@@ -75,6 +76,7 @@ impl Desktop {
                     .detach();
                     cx.observe(&watcher, |_, _, cx| cx.notify()).detach();
                     Settings {
+                        menu: None,
                         owner,
                         focus,
                         tab: Tab::General,
@@ -285,7 +287,10 @@ impl Settings {
             &[("system",crate::i18n::tr("سیستم")),("light",if i18n::english(){"Light"}else{"روشن"}),("dark",crate::i18n::tr("تیره"))],cx))
             .when(cfg!(any(windows,target_os="macos")),|d|d.child(div().flex().items_center().justify_between()
                 .child(action("change-source",&app.source_name(),app.mode.icon()).bg(rgb(palette().bg))
-                    .on_click(cx.listener(|s,_,_,cx|{let _=s.owner.update(cx,|app,cx|app.popup(false,cx));})))
+                    .on_click(cx.listener(|s,ev:&ClickEvent,_,cx|{
+                       let _=s.owner.update(cx,|app,cx|if !app.in_progress(){s.menu=Some(menus::Popup::sources(app,cx.weak_entity(),Some(ev.position()),cx))});
+                       cx.notify()
+                    })))
                 .child(crate::i18n::tr("منبع ضبط")))))
         .when(cfg!(target_os="macos"),|d|d.child(group().child(self.choices("limit",crate::i18n::tr("فضای ضبط‌ها"),&app.org.limit.unwrap_or(0).to_string(),
             &[("0",crate::i18n::tr("نامحدود")),("1000000000",crate::i18n::tr("۱ گیگ")),("5000000000",crate::i18n::tr("۵ گیگ")),("10000000000",crate::i18n::tr("۱۰ گیگ"))],cx))
@@ -618,6 +623,7 @@ impl Render for Settings {
                     .p_5()
                     .child(content),
             )
+            .children(self.menu.clone())
     }
 }
 

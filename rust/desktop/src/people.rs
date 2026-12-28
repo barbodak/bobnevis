@@ -9,11 +9,13 @@ pub enum Edit {
     Tags,
     Speaker(i64),
     Rename(i64),
+    Sheet(i64),
     Title,
 }
 #[derive(Default)]
 pub struct Tools {
     pub edit: Edit,
+    pub picker_at: Option<Point<Pixels>>,
     #[cfg(target_os = "macos")]
     pub field: Option<NativeView>,
     #[cfg(target_os = "macos")]
@@ -30,8 +32,6 @@ pub struct Tools {
     pub slots: Vec<i64>,
     pub count: usize,
     pub show: bool,
-    pub actions: bool,
-    pub confirm: Option<&'static str>,
 }
 fn avatar(name: &str, id: i64) -> Div {
     let colors = [0x4267cb, 0xa54d88, 0x208679, 0xbb5a2a, 0x7955ca, 0x2d7197];
@@ -80,9 +80,9 @@ impl Desktop {
             self.tools.field = None;
             self.tools.serial += 1;
         }
-        self.tools.actions = false;
-        self.tools.confirm = None;
+        self.menu = None;
         self.tools.edit = Edit::Closed;
+        self.tools.picker_at = None;
         self.tools.query.clear();
         self.tools.replace = false;
     }
@@ -94,6 +94,7 @@ impl Desktop {
         self.close_edit();
         if mode != old {
             self.tools.edit = mode;
+            self.tools.picker_at = Some(w.mouse_position());
             match mode {
                 Edit::Title => {
                     self.tools.query = self
@@ -101,6 +102,14 @@ impl Desktop {
                         .as_ref()
                         .map(|e| e.title.clone())
                         .unwrap_or_else(|| self.draft_title.clone())
+                }
+                Edit::Sheet(id) => {
+                    self.tools.query = self
+                        .history
+                        .iter()
+                        .find(|e| e.id == id)
+                        .map(|e| e.title.clone())
+                        .unwrap_or_default()
                 }
                 Edit::Rename(id) => {
                     self.tools.query = self
@@ -172,11 +181,9 @@ impl Desktop {
             .context(crate::i18n::tr("یک برگه را انتخاب کنید"))?
             .id;
         self.db.assign(id, slot, name, local)?;
-        #[cfg(target_os = "macos")]
-        {
-            self.editor = None;
-        }
         self.refresh()?;
+        #[cfg(target_os = "macos")]
+        self.refresh_badges(Some(id))?;
         self.close_edit();
         self.state.clear();
         Ok(())
@@ -190,12 +197,20 @@ impl Desktop {
         match self.tools.edit {
             Edit::Tags => return self.toggle_tags(&name, false),
             Edit::Speaker(slot) => return self.assign_speaker(slot, &name, false),
+            Edit::Sheet(id) => {
+                self.db.rename(id, &name)?;
+                self.refresh()?;
+                #[cfg(target_os = "macos")]
+                if self.current.as_ref().is_some_and(|e| e.sheet == id)
+                    && let Some(editor) = &self.editor
+                {
+                    editor.set_title(&name)?;
+                }
+            }
             Edit::Rename(id) => {
                 self.db.rename_contact(id, &name)?;
                 #[cfg(target_os = "macos")]
-                {
-                    self.editor = None;
-                }
+                self.refresh_badges(None)?;
                 self.org.group = Some((true, name));
                 self.refresh()?;
             }
@@ -336,10 +351,70 @@ impl Desktop {
                     )
                     .when(self.current.is_some(), |d| {
                         d.child(
-                            action("speakers", &speakers, "people")
+                            div()
+                                .flex()
+                                .gap_1()
+                                .items_center()
+                                .h(px(34.))
                                 .rounded_full()
-                                .when(self.tools.show, |d| d.bg(rgb(palette().selected)))
-                                .on_click(cx.listener(|s, _, w, cx| s.speakers(w, cx))),
+                                .bg(rgb(if self.tools.show {
+                                    palette().accent
+                                } else {
+                                    palette().bg
+                                }))
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|s, e: &MouseDownEvent, _, cx| {
+                                        s.speaker_menu(e.position, cx)
+                                    }),
+                                )
+                                .child(
+                                    div()
+                                        .id("speaker-menu")
+                                        .size(px(26.))
+                                        .rounded_full()
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .hover(|d| d.bg(rgba(0xffffff22)))
+                                        .child(icon("down").size(px(14.)).text_color(rgb(
+                                            if self.tools.show {
+                                                0xffffff
+                                            } else {
+                                                palette().muted
+                                            },
+                                        )))
+                                        .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
+                                            s.speaker_menu(e.position(), cx)
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("speakers")
+                                        .h_full()
+                                        .w(px(100.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_end()
+                                        .pr_2()
+                                        .gap_1()
+                                        .cursor_pointer()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(if self.tools.show {
+                                            0xffffff
+                                        } else {
+                                            palette().ink
+                                        }))
+                                        .child(speakers)
+                                        .child(icon("people").text_color(rgb(if self.tools.show {
+                                            0xffffff
+                                        } else {
+                                            palette().ink
+                                        })))
+                                        .on_click(cx.listener(|s, _, w, cx| s.speakers(w, cx))),
+                                ),
                         )
                     })
                     .child(div().flex_1().min_w_0().child(self.sheet_title(cx))),
@@ -369,45 +444,26 @@ impl Desktop {
                         )),
                 )
             })
-            .when(self.tools.edit != Edit::Closed, |d| {
-                d.child(self.picker(cx))
+            .when(count > 0, |d| {
+                let row = div()
+                    .flex()
+                    .flex_row_reverse()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(self.selected_tags().iter().enumerate().map(|(i, name)| {
+                        let tag = name.clone();
+                        chip(("tag-link", i))
+                            .text_color(rgb(palette().accent))
+                            .child(format!("#{name}"))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.group(tag.clone(), false);
+                                cx.notify()
+                            }))
+                    }));
+                d.child(row)
             })
-            .when(
-                self.tools.edit == Edit::Closed && (self.tools.show || count > 0),
-                |d| {
-                    let row = div()
-                        .flex()
-                        .flex_row_reverse()
-                        .flex_wrap()
-                        .gap_1()
-                        .children(self.selected_tags().iter().enumerate().map(|(i, name)| {
-                            let tag = name.clone();
-                            chip(("tag-link", i))
-                                .text_color(rgb(palette().accent))
-                                .child(format!("#{name}"))
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    s.group(tag.clone(), false);
-                                    cx.notify()
-                                }))
-                        }));
-                    d.child(row.when(self.tools.show, |r| {
-                        r.children(
-                            self.tools
-                                .speakers
-                                .iter()
-                                .enumerate()
-                                .map(|(i, s)| self.speaker_button(s.slot, i, cx)),
-                        )
-                        .child(
-                            button("add-speaker", crate::i18n::tr("＋ افراد"))
-                                .text_color(rgb(palette().accent))
-                                .on_click(cx.listener(|s, _, w, cx| s.add_speaker(w, cx))),
-                        )
-                    }))
-                },
-            )
     }
-    fn add_speaker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub fn add_speaker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let slot = self
             .tools
             .speakers
@@ -427,8 +483,9 @@ impl Desktop {
         self.tools.show = !self.tools.show;
         #[cfg(target_os = "macos")]
         {
-            self.scroll_y = self.editor.as_ref().and_then(|e| e.body.read_position());
-            self.editor = None;
+            if let Err(err) = self.refresh_badges(None) {
+                self.state = err.to_string()
+            }
             if !self.tools.show {
                 self.tools.pending.clear();
             }
@@ -772,42 +829,18 @@ impl Desktop {
                     )
                     .child(div().flex_1())
                     .child(
-                        action("rename", crate::i18n::tr("تغییر نام"), "edit").on_click(
-                            cx.listener(move |s, _, w, cx| s.edit(Edit::Rename(id), w, cx)),
-                        ),
-                    )
-                    .child(
-                        button(
-                            "delete-contact",
-                            if self.org.confirming == Some(id) {
-                                crate::i18n::tr("تأیید حذف مخاطب")
-                            } else {
-                                crate::i18n::tr("حذف مخاطب")
-                            },
-                        )
-                        .text_color(rgb(palette().warning))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            if s.org.confirming == Some(id) {
-                                if let Err(e) = s.db.delete_contact(id).and_then(|_| s.refresh()) {
-                                    s.state = e.to_string()
-                                } else {
-                                    s.panel(Pane::People)
-                                }
-                            } else {
-                                s.org.confirming = Some(id)
-                            }
-                            cx.notify()
-                        })),
+                        div()
+                            .id("contact-options")
+                            .cursor_pointer()
+                            .p_1p5()
+                            .rounded_md()
+                            .hover(|d| d.bg(rgb(palette().hover)))
+                            .child(icon("more").text_color(rgb(palette().accent)))
+                            .on_click(cx.listener(move |s, ev: &ClickEvent, _, cx| {
+                                s.contact_menu(id, ev.position(), cx)
+                            })),
                     ),
             )
-            .when(self.org.confirming == Some(id), |d| {
-                d.child(crate::i18n::tr(
-                    "فقط مخاطب حذف می‌شود. برگه‌ها و صداها باقی می‌مانند.",
-                ))
-            })
-            .when(self.tools.edit == Edit::Rename(id), |d| {
-                d.child(self.picker(cx))
-            })
             .child(
                 div()
                     .text_sm()
@@ -896,7 +929,14 @@ impl Desktop {
                 .iter()
                 .filter(|e| e.sheet == e.id && e.people.contains(&name))
                 .count();
+            let id = p.id;
             chip(("contact", p.id as usize))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |s, ev: &MouseDownEvent, _, cx| {
+                        s.contact_menu(id, ev.position, cx)
+                    }),
+                )
                 .flex_row_reverse()
                 .py_2()
                 .child(avatar(&name, p.id))
@@ -923,7 +963,10 @@ impl Desktop {
                         && !e.archived
                         && e.path.is_file()
                         && Some(e.id) != self.tools.detecting
-                        && self.db.word_slots(e.id).is_ok_and(|v| v.is_empty())
+                        && self
+                            .db
+                            .section_features(e.id)
+                            .is_ok_and(|(_, has_speakers, _)| !has_speakers)
                 })
                 .map(|e| (e.id, e.path.clone()))
                 .collect();
@@ -942,7 +985,7 @@ impl Desktop {
             return;
         };
         self.tools.detecting = Some(clip);
-        self.state = crate::i18n::tr("در حال شناسایی گویندگان…").into();
+        // The Speakers pill shows detection progress without moving the editor.
         let tx = self.events.clone();
         let root = self.root.join("speakers");
         std::thread::spawn(move || {

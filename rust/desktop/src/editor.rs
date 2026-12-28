@@ -15,6 +15,8 @@ unsafe extern "C" {
         labels: *const c_char,
         active: bool,
     );
+    fn bn_badges(ptr: *mut c_void, id: i64, labels: *const c_char);
+    fn bn_apply_badges(ptr: *mut c_void);
     fn bn_active_section(ptr: *mut c_void, id: i64, playing: bool);
     fn bn_editor(
         generation: i64,
@@ -77,6 +79,8 @@ pub fn today() -> String {
 pub struct Editor {
     pub title: TextSurface,
     pub body: TextSurface,
+    // Keep only turn boundaries. Never decode a lecture again on a visibility change.
+    turns: std::collections::BTreeMap<i64, Vec<(usize, i64, u32)>>,
 }
 pub struct TextSurface {
     pub view: NativeView,
@@ -112,6 +116,7 @@ impl Editor {
             window,
             cx,
         )?;
+        let mut turns = std::collections::BTreeMap::new();
         if let Some(selected) = app.current.as_ref() {
             for e in app
                 .history
@@ -122,31 +127,13 @@ impl Editor {
                 let t = app.db.load(e)?;
                 let doc = app.db.document(e.id, &t)?;
                 let edited = !t.words.is_empty() && Document::from_transcript(&t).body != doc.body;
-                let mut labels = String::new();
-                if app.tools.show {
-                    let speakers = app.db.speakers(e.id, &app.tools.contacts)?;
-                    let mut previous = None;
-                    for (i, slot) in app.db.word_slots(e.id)?.into_iter().enumerate() {
-                        if previous == Some(slot) {
-                            continue;
-                        }
-                        let Some(&(a, b)) = doc.spans.get(i) else {
-                            continue;
-                        };
-                        if b <= a {
-                            continue;
-                        }
-                        previous = Some(slot);
-                        let name = speakers
-                            .iter()
-                            .find(|p| p.slot == slot)
-                            .map(|p| p.name.clone())
-                            .filter(|n| !n.is_empty())
-                            .unwrap_or_else(|| format!("گوینده {}", view::digits(slot + 1)));
-                        labels
-                            .push_str(&format!("{a}|{slot}|{}\n", name.replace(['\r', '\n'], " ")));
-                    }
-                }
+                let starts = boundaries(&app.db.word_slots(e.id)?, &doc);
+                let labels = if app.tools.show {
+                    labels(app, e.id, &starts)?
+                } else {
+                    CString::default()
+                };
+                turns.insert(e.id, starts);
                 let media = !e.path.as_os_str().is_empty();
                 let title = CString::new(format!(
                     "{}   ·   {}{}",
@@ -165,7 +152,6 @@ impl Editor {
                     }
                 ))?;
                 let text = CString::new(doc.body)?;
-                let labels = CString::new(labels)?;
                 unsafe {
                     bn_section(
                         body.ptr.as_ptr(),
@@ -191,7 +177,18 @@ impl Editor {
                 cx,
             )?,
             body,
+            turns,
         })
+    }
+    pub fn edited(&mut self, id: i64, doc: &Document) {
+        if let Some(starts) = self.turns.get_mut(&id) {
+            for (index, _, at) in starts {
+                *at = offset(doc, *index);
+            }
+        }
+    }
+    pub fn detected(&mut self, id: i64, slots: &[i64], doc: &Document) {
+        self.turns.insert(id, boundaries(slots, doc));
     }
     pub fn refresh_theme(&mut self, cx: &mut App) {
         self.title.refresh_theme(cx);
@@ -200,6 +197,82 @@ impl Editor {
     pub fn set_title(&self, title: &str) -> Result<()> {
         let text = CString::new(title)?;
         unsafe { bn_sheet_name(self.title.ptr.as_ptr(), text.as_ptr()) };
+        Ok(())
+    }
+}
+fn offset(doc: &Document, index: usize) -> u32 {
+    doc.spans
+        .get(index)
+        .filter(|(a, b)| b > a)
+        .map_or(u32::MAX, |s| s.0)
+}
+fn boundaries(slots: &[i64], doc: &Document) -> Vec<(usize, i64, u32)> {
+    slots
+        .iter()
+        .enumerate()
+        .filter(|(i, slot)| *i == 0 || slots[*i - 1] != **slot)
+        .map(|(i, &slot)| (i, slot, offset(doc, i)))
+        .collect()
+}
+fn labels(app: &Desktop, id: i64, turns: &[(usize, i64, u32)]) -> Result<CString> {
+    if turns.is_empty() {
+        return Ok(CString::default());
+    }
+    let names = app.db.speaker_names(id)?;
+    let mut raw = String::new();
+    for &(_, slot, start) in turns {
+        if start == u32::MAX {
+            continue;
+        }
+        let name = names
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, n)| n.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| {
+                format!(
+                    "{} {}",
+                    if i18n::english() {
+                        "Speaker"
+                    } else {
+                        "گوینده"
+                    },
+                    view::digits(slot + 1)
+                )
+            });
+        raw.push_str(&format!(
+            "{start}|{slot}|{}\n",
+            name.replace(['\n', '\r'], " ")
+        ));
+    }
+    Ok(CString::new(raw)?)
+}
+impl Desktop {
+    pub fn refresh_badges(&self, only: Option<i64>) -> Result<()> {
+        let Some(editor) = &self.editor else {
+            return Ok(());
+        };
+        let ptr = editor.body.ptr.as_ptr();
+        let updates = editor
+            .turns
+            .iter()
+            .filter(|(id, _)| only.is_none_or(|v| v == **id))
+            .map(|(&id, turns)| {
+                let raw = if self.tools.show {
+                    labels(self, id, turns)?
+                } else {
+                    CString::default()
+                };
+                Ok((id, raw))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        // Each string is copied synchronously. Finish all sections in one layout pass.
+        unsafe {
+            for (id, raw) in updates {
+                bn_badges(ptr, id, raw.as_ptr())
+            }
+            bn_apply_badges(ptr)
+        }
         Ok(())
     }
 }
@@ -267,9 +340,6 @@ impl TextSurface {
 }
 
 type Choice = extern "C" fn(i32, *const c_char, *const c_char);
-unsafe extern "C" {
-    fn bn_popup(mode: i32, app: *const c_char, choice: Choice);
-}
 extern "C" fn menu_choice(mode: i32, id: *const c_char, name: *const c_char) {
     let Some(tx) = SENDER.get() else { return };
     if id.is_null() || name.is_null() {
@@ -283,24 +353,25 @@ extern "C" fn menu_choice(mode: i32, id: *const c_char, name: *const c_char) {
     };
     let _ = tx.try_send(Event::Menu(mode, copy(id), copy(name)));
 }
-pub fn popup(app: &Desktop, share: bool) {
-    let _ = SENDER.set(app.events.clone());
-    let id = app
-        .source
-        .as_ref()
-        .map(|s| s.0.as_str())
-        .unwrap_or_default();
-    if let Ok(key) = CString::new(id) {
-        unsafe {
-            bn_popup(
-                if share { -1 } else { app.mode as i32 },
-                key.as_ptr(),
-                menu_choice,
-            )
+pub fn audio_apps() -> Vec<(String, String)> {
+    unsafe extern "C" {
+        fn bn_audio_apps() -> *mut c_char;
+    }
+    unsafe {
+        let p = bn_audio_apps();
+        if p.is_null() {
+            return Vec::new();
         }
+        let rows = CStr::from_ptr(p)
+            .to_string_lossy()
+            .lines()
+            .filter_map(|s| s.split_once('\t'))
+            .map(|(id, name)| (id.to_string(), name.to_string()))
+            .collect();
+        bn_free(p);
+        rows
     }
 }
-
 pub fn accessible() -> bool {
     unsafe extern "C" {
         fn bn_accessible() -> bool;
@@ -377,12 +448,6 @@ pub fn source_running(id: &str) -> bool {
     }
     CString::new(id).is_ok_and(|value| unsafe { bn_source_running(value.as_ptr()) })
 }
-pub fn languages(language: &str) {
-    if let Ok(key) = CString::new(language) {
-        unsafe { bn_popup(-2, key.as_ptr(), menu_choice) }
-    }
-}
-
 #[cfg(target_os = "macos")]
 pub fn hide_workspace() {
     unsafe extern "C" {
@@ -392,7 +457,6 @@ pub fn hide_workspace() {
 }
 
 unsafe extern "C" {
-    fn bn_sheet_menu(sheet: i64, title: *const c_char, choice: Choice);
     fn bn_field(id: i64, value: *const c_char, hint: *const c_char, change: Change) -> *mut c_void;
     fn bn_search_release(p: *mut c_void);
     fn bn_font(name: *const c_char, size: f64, english: bool);
@@ -434,11 +498,6 @@ pub fn configure_font(db: &Library) {
                 db.preference("ui").ok().flatten().as_deref() == Some("en"),
             )
         }
-    }
-}
-pub fn sheet_menu(e: &Entry) {
-    if let Ok(title) = CString::new(e.title.as_str()) {
-        unsafe { bn_sheet_menu(e.sheet, title.as_ptr(), menu_choice) }
     }
 }
 pub fn field(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<NativeView> {

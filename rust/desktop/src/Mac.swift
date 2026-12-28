@@ -141,58 +141,15 @@ private var statusItem: NSStatusItem?
 @_cdecl("bn_source_running") public func sourceRunning(_ id:UnsafePointer<CChar>) -> Bool {
     NSRunningApplication.runningApplications(withBundleIdentifier:String(cString:id)).contains { !$0.isTerminated }
 }
-@_cdecl("bn_popup") public func popup(_ mode:Int32,_ app:UnsafePointer<CChar>,_ choice:@escaping MenuChoice) {
-    let current=String(cString:app)
-    // Let GPUI finish dispatching the click before AppKit enters menu tracking.
-    DispatchQueue.main.async {
-        guard let window=NSApp.keyWindow ?? NSApp.mainWindow, let view=window.contentView else {return}
-        let target=ChoiceTarget(choice)
-        let menu=NSMenu()
-        menu.userInterfaceLayoutDirection = englishUI ? .leftToRight : .rightToLeft
-        menu.minimumWidth=220
-        if mode == -2 {
-            menu.addItem(.sectionHeader(title:(englishUI ? "Speech language" : "زبان گفتار")))
-            for (key,title) in [("auto",(englishUI ? "Automatic" : "خودکار")),("fa",(englishUI ? "Persian" : "فارسی")),("en",(englishUI ? "English" : "انگلیسی"))] {
-                menu.addItem(target.item(title,nil,7,checked:current==key,app:key))
-            }
-        } else if mode == -1 {
-            menu.addItem(target.item((englishUI ? "Save Markdown…" : "ذخیرهٔ مارک‌داون…"),"square.and.arrow.down",4))
-            menu.addItem(target.item((englishUI ? "Sheet subtitles (SRT)…" : "زیرنویس برگه (SRT)…"),"captions.bubble",6))
-            menu.addItem(target.item(englishUI ? "Word highlights (ASS)…":"زیرنویس واژه‌به‌واژه (ASS)…","text.bubble",8))
-            menu.addItem(target.item((englishUI ? "Copy text" : "کپی متن"),"doc.on.doc",5))
-        } else {
-            menu.addItem(.sectionHeader(title:(englishUI ? "Record from" : "ضبط از")))
-            menu.addItem(target.item((englishUI ? "Microphone" : "میکروفون"),"mic",1,checked:mode==1))
-            var seen=Set<String>()
-            let apps=NSWorkspace.shared.runningApplications.compactMap { app -> (String,String)? in
-                guard app.activationPolicy == .regular, !app.isTerminated,
-                      let id=app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
-                      let name=app.localizedName, seen.insert(id).inserted else {return nil}
-                return (id,name.replacingOccurrences(of:"\t",with:" "))
-            }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
-            for (tag,title,symbol) in [(2,(englishUI ? "System audio" : "صدای سیستم"),"speaker.wave.2"),(3,(englishUI ? "Microphone and system audio" : "میکروفون و صدای سیستم"),"waveform.and.mic")] {
-                let item=target.item(title,symbol,tag,checked:Int(mode)==tag)
-                let sources=NSMenu(title:title)
-                sources.userInterfaceLayoutDirection = englishUI ? .leftToRight : .rightToLeft
-                sources.addItem(.sectionHeader(title:(englishUI ? "Audio from" : "صدا از برنامه")))
-                sources.addItem(target.item((englishUI ? "All applications" : "همهٔ برنامه‌ها"),"macwindow",tag,checked:Int(mode)==tag && current.isEmpty,app:""))
-                sources.addItem(.separator())
-                for (id,name) in apps {
-                    sources.addItem(target.item(name,nil,tag,checked:Int(mode)==tag && current==id,app:id))
-                }
-                item.submenu=sources
-                menu.addItem(item)
-            }
-        }
-        // Leave room for the RTL app list on the leading menu's left.
-        let submenuWidth = menu.items.compactMap { $0.submenu?.size.width }.max() ?? 0
-        let available = view.bounds.width - 254 - menu.size.width
-        let x:CGFloat = mode == -1 ? max(12,available) : max(12,min(available,submenuWidth+16))
-        let baseline:CGFloat = 73
-        let top=min(view.bounds.height-10, baseline+menu.size.height)
-        let point=NSPoint(x:x,y:view.isFlipped ? view.bounds.height-top : top)
-        withExtendedLifetime(target) { _ = menu.popUp(positioning:nil,at:point,in:view) }
-    }
+@_cdecl("bn_audio_apps") public func audioApps()->UnsafeMutablePointer<CChar>? {
+    var seen=Set<String>()
+    let apps=NSWorkspace.shared.runningApplications.compactMap { app -> (String,String)? in
+        guard app.activationPolicy == .regular, !app.isTerminated,
+              let id=app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+              let name=app.localizedName, seen.insert(id).inserted else {return nil}
+        return (id,name.components(separatedBy:.controlCharacters).joined(separator:" "))
+    }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+    return strdup(apps.map{"\($0.0)\t\($0.1)"}.joined(separator:"\n"))
 }
 @_cdecl("bn_focus") public func focus() -> Int32 {
     NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
@@ -551,6 +508,8 @@ private final class SheetText: NSTextView {
     }
     weak var row:SectionRow?
     var badges:[(NSRange,Int64)]=[]
+    var renderedLabels=""
+    func invalidateMarker(){lastWidth = -1}
     var pendingText:(Int,Int)?
     override func shouldChangeText(in affectedCharRange:NSRange,replacementString:String?)->Bool{
         if !badges.isEmpty {
@@ -651,6 +610,11 @@ private final class SheetText: NSTextView {
                 row.send(-6,plainText)
             } else {string.withCString { callback?(generation, $0, -1) }}
         }
+    }
+    override func rightMouseDown(with event:NSEvent) {
+        // Leave the native editing menu intact for selections.
+        if let row, selectedRange().length==0 {row.options(event.locationInWindow)}
+        else {super.rightMouseDown(with:event)}
     }
     override func mouseDown(with event:NSEvent) {
         if !badges.isEmpty {
@@ -979,6 +943,37 @@ func testDestination() {
     speech.insertText("new ",replacementRange:NSRange(location:at,length:0))
     speech.refreshBadges()
     precondition(speech.plainText=="hello new world","\(speech.string) / \(speech.plainText) / \(speech.badges)")
+    speech.setSelectedRange(NSRange(location:speech.screenIndex(10),length:5))
+    let originalStorage=speech.textStorage
+    for _ in 0..<4 {
+        speech.installSpeakers("")
+        precondition(speech.string=="hello new world" && speech.selectedRange()==NSRange(location:10,length:5))
+        speech.installSpeakers("0|1|One\n10|2|Two")
+        precondition(speech.textStorage === originalStorage && speech.plainText=="hello new world")
+        precondition(speech.originalIndex(speech.selectedRange().location)==10)
+    }
+    let root=editor(1,"",false,nil,{_,_,_ in})
+    defer {editorRelease(root)}
+    let sample=String(repeating:"نمونهٔ متن برای آزمایش پایداری جای خواندن در یک گفتگوی بلند. ",count:500)
+    let step=(sample as NSString).length/500
+    let turns=(0..<100).map{"\($0*5*step)|\($0%2)|نمونه"}.joined(separator:"\n")
+    addSection(root,1,"Sample",sample,true,true,false,"",true)
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(root).takeUnretainedValue()
+    scroll.setFrameSize(NSSize(width:650,height:410))
+    scroll.layoutSubtreeIfNeeded()
+    let page=scroll.documentView as! SectionPage
+    page.arrange()
+    let field=page.rows[0].field
+    let mid=page.frame.height*0.52
+    precondition(mid>500)
+    scroll.contentView.scroll(to:NSPoint(x:0,y:mid))
+    let reading=ReadingAnchor(page,scroll.documentVisibleRect.minY)!
+    for raw in [turns,"",turns,""] {
+        stageBadges(root,1,raw)
+        applyBadges(root)
+        precondition(page.rows[0].field === field && field.plainText==sample)
+        precondition(abs(reading.position()!-scroll.documentVisibleRect.minY)<45)
+    }
     let rtl=SheetText(frame:NSRect(x:0,y:0,width:380,height:120))
     rtl.string="سلام به شما\nدوباره"
     rtl.font=NSFont.systemFont(ofSize:17)
@@ -1040,6 +1035,7 @@ func testDestination() {
 private final class SectionPage: NSView {
     override var isFlipped: Bool {true}
     var rows = [SectionRow]()
+    var pendingLabels=[Int64:String]()
     var anchor: Int64?
     var savedY:CGFloat?
     var layingOut=false
@@ -1080,12 +1076,20 @@ private final class SectionPage: NSView {
         }
     }
 }
+private final class SectionHeader:NSView {
+    weak var row:SectionRow?
+    override func hitTest(_ p:NSPoint)->NSView? {
+        guard let hit=super.hitTest(p) else{return nil}
+        return NSApp.currentEvent?.type == .rightMouseDown ? self : hit
+    }
+    override func rightMouseDown(with event:NSEvent) {row?.options(event.locationInWindow)}
+}
 private final class SectionRow: NSObject {
     let field:SheetText
     let id:Int64
     var dirty=true
     var height:CGFloat=52
-    let header=NSView()
+    let header=SectionHeader()
     let label=NSTextField(labelWithString:"")
     let play=NSButton()
     let copyButton=NSButton()
@@ -1106,6 +1110,7 @@ private final class SectionRow: NSObject {
         self.field=field;self.id=id
         super.init()
         field.row=self
+        header.row=self
         header.frame=NSRect(x:0,y:0,width:400,height:38)
         button(NSButton(),"ellipsis",(englishUI ? "Section options" : "گزینه‌های بخش"),-8,0)
         button(copyButton,"doc.on.doc",(englishUI ? "Copy text" : "کپی متن"),-11,34)
@@ -1136,8 +1141,16 @@ private final class SectionRow: NSObject {
     func send(_ code:Int,_ value:String="") {
         "\(id)|\(value)".withCString{field.callback?(field.generation,$0,code)}
     }
+    func options(_ point:NSPoint) {
+        guard let view=field.window?.contentView else{return}
+        let p=view.convert(point,from:nil)
+        send(-8,"\(p.x),\(view.isFlipped ? p.y : view.bounds.height-p.y)")
+    }
     @objc func press(_ sender:NSButton){
-        if sender===copyButton {
+        if sender.tag == -8 {
+            let frame=sender.convert(sender.bounds,to:nil)
+            options(NSPoint(x:frame.midX,y:frame.minY-2))
+        } else if sender===copyButton {
             let text=field.plainText
             guard !text.isEmpty else{return}
             NSPasteboard.general.clearContents()
@@ -1181,22 +1194,79 @@ private extension SheetText {
         }
     }
     func installSpeakers(_ raw:String){
-        guard let storage=textStorage,!raw.isEmpty else{return}
+        guard let storage=textStorage,raw != renderedLabels else{return}
+        let old=selectedRange()
+        let start=originalIndex(old.location), end=originalIndex(NSMaxRange(old))
         let normal=typingAttributes
+        renderedLabels=raw
         storage.beginEditing()
+        for (r,_) in badges.reversed(){storage.deleteCharacters(in:r)}
+        let length=storage.length
         for line in raw.split(separator:"\n").reversed() {
             let p=line.split(separator:"|",maxSplits:2)
-            guard p.count==3,let at=Int(p[0]),let slot=Int64(p[1]),at>=0,at<=storage.length else{continue}
+            guard p.count==3,let at=Int(p[0]),let slot=Int64(p[1]),at>=0,at<=length else{continue}
             var attrs=normal
             attrs[speakerKey]=slot
             attrs[.font]=NSFont(name:"Vazirmatn-Bold",size:13) ?? .boldSystemFont(ofSize:13)
-            attrs[.foregroundColor]=NSColor.systemOrange
+            attrs[.foregroundColor]=playbackColor
             storage.insert(NSAttributedString(string:(at>0 ? "\n" : "")+"\(p[2])  ·  ",attributes:attrs),at:at)
         }
         storage.endEditing()
-        typingAttributes=normal
         refreshBadges()
+        let a=screenIndex(start),b=screenIndex(end,true)
+        if a<=storage.length {setSelectedRange(NSRange(location:a,length:max(0,min(storage.length,b)-a)))}
+        typingAttributes=normal
+        invalidateMarker()
+        row?.dirty=true
     }
+}
+// Anchor on the same visible text through changes to line wrapping above it.
+private struct ReadingAnchor {
+    let field:SheetText
+    let at:Int
+    let delta:CGFloat
+    init?(_ page:SectionPage,_ y:CGFloat){
+        guard y>1, let row=page.rows.first(where:{$0.field.frame.maxY>y}) else{return nil}
+        let f=row.field
+        guard let lm=f.layoutManager,let box=f.textContainer,lm.numberOfGlyphs>0 else{return nil}
+        let origin=f.frame.minY+f.textContainerOrigin.y
+        let point=NSPoint(x:box.containerSize.width*0.5,y:max(0,y-origin+8))
+        let glyph=min(lm.numberOfGlyphs-1,lm.glyphIndex(for:point,in:box))
+        field=f
+        at=f.originalIndex(lm.characterIndexForGlyph(at:glyph))
+        delta=y-origin-lm.lineFragmentRect(forGlyphAt:glyph,effectiveRange:nil).minY
+    }
+    func position()->CGFloat?{
+        guard let lm=field.layoutManager,lm.numberOfGlyphs>0 else{return nil}
+        let index=field.screenIndex(at)
+        guard index<(field.textStorage?.length ?? 0) else{return nil}
+        let glyph=lm.glyphIndexForCharacter(at:index)
+        return field.frame.minY+field.textContainerOrigin.y+lm.lineFragmentRect(forGlyphAt:glyph,effectiveRange:nil).minY+delta
+    }
+}
+@_cdecl("bn_badges") public func stageBadges(_ pointer:UnsafeMutableRawPointer,_ id:Int64,_ raw:UnsafePointer<CChar>){
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
+    (scroll.documentView as? SectionPage)?.pendingLabels[id]=String(cString:raw)
+}
+@_cdecl("bn_apply_badges") public func applyBadges(_ pointer:UnsafeMutableRawPointer){
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
+    guard let page=scroll.documentView as? SectionPage else{return}
+    let updates=page.rows.compactMap{row -> (SheetText,String)? in
+        guard let labels=page.pendingLabels[row.id],row.field.renderedLabels != labels else{return nil}
+        return (row.field,labels)
+    }
+    page.pendingLabels.removeAll(keepingCapacity:true)
+    guard !updates.isEmpty else{return}
+    let y=scroll.documentVisibleRect.minY
+    let anchor=ReadingAnchor(page,y)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (field,raw) in updates {field.installSpeakers(raw)}
+    page.arrange()
+    let target=max(0,min(anchor?.position() ?? y,page.frame.height-scroll.contentSize.height))
+    scroll.contentView.scroll(to:NSPoint(x:0,y:target))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    CATransaction.commit()
 }
 @_cdecl("bn_section") public func addSection(_ pointer:UnsafeMutableRawPointer,_ id:Int64,_ title:UnsafePointer<CChar>,_ body:UnsafePointer<CChar>,_ rtl:Bool,_ audio:Bool,_ edited:Bool,_ speaker:UnsafePointer<CChar>,_ active:Bool){
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
@@ -1269,42 +1339,6 @@ private func openPrivacy(_ name:String){
 @_cdecl("bn_field") public func field(_ generation:Int64,_ value:UnsafePointer<CChar>,_ hint:UnsafePointer<CChar>,_ change:TextChange)->UnsafeMutableRawPointer{
     queryBox(generation,String(cString:value),String(cString:hint),change)
 }
-@_cdecl("bn_sheet_menu") public func sheetMenu(_ sheet:Int64,_ name:UnsafePointer<CChar>,_ choice:@escaping MenuChoice){
-    let title=String(cString:name)
-    let pos=NSEvent.mouseLocation
-    DispatchQueue.main.async{
-        let menu=NSMenu()
-        menu.userInterfaceLayoutDirection=englishUI ? .leftToRight : .rightToLeft
-        let titles=englishUI ? ["Rename…","Suggest title","Delete sheet…"]:["تغییر نام…","پیشنهاد عنوان","حذف برگه…"]
-        for (i,s) in titles.enumerated(){
-            let item=NSMenuItem(title:s,action:nil,keyEquivalent:"")
-            item.image=NSImage(systemSymbolName:["pencil","sparkles","trash"][i],accessibilityDescription:s)
-            item.tag=i
-            menu.addItem(item)
-        }
-        menu.autoenablesItems=false
-        let target=ChoiceTarget({_,_,_ in})
-        for item in menu.items{item.target=target;item.action = #selector(ChoiceTarget.select(_:))}
-        guard withExtendedLifetime(target,{menu.popUp(positioning:nil,at:pos,in:nil)}),let item=menu.items.first(where:{$0.state == .on}) else{return}
-        let send:(Int32,String)->Void={code,s in String(sheet).withCString{key in s.withCString{choice(code,key,$0)}}}
-        if item.tag==1{send(21,"");return}
-        let alert=NSAlert()
-        alert.messageText=item.title
-        let input=NSTextField(string:title)
-        if item.tag==0{
-            input.frame=NSRect(x:0,y:0,width:310,height:26)
-            alert.accessoryView=input
-            alert.window.initialFirstResponder=input
-            alert.addButton(withTitle:englishUI ? "Save":"ذخیره")
-        }else{
-            alert.informativeText=title+"\n"+(englishUI ? "Delete all sections? Imported files are kept. App recordings move to Trash.":"همهٔ بخش‌ها حذف می‌شوند. فایل‌های ورودی باقی می‌مانند و ضبط‌ها به سطل زباله می‌روند.")
-            alert.addButton(withTitle:englishUI ? "Delete":"حذف").hasDestructiveAction=true
-        }
-        alert.addButton(withTitle:englishUI ? "Cancel":"لغو").keyEquivalent="\u{1b}"
-        if alert.runModal() == .alertFirstButtonReturn{send(Int32(20+item.tag),input.stringValue)}
-    }
-}
-
 @_cdecl("bn_read_position") public func readPosition(_ p:UnsafeMutableRawPointer)->Double{
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(p).takeUnretainedValue()
     guard let page=scroll.documentView as? SectionPage,scroll.contentSize.height>60 else{return -1}

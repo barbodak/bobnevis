@@ -285,6 +285,11 @@ impl Library {
         tx.commit()?;
         Ok(())
     }
+    /// Label updates should not load voice embeddings or rerun contact matching.
+    pub fn speaker_names(&self, clip: i64) -> Result<Vec<(i64, String)>> {
+        Ok(self.0.prepare("SELECT slot,coalesce(name,alias,'') FROM speakers LEFT JOIN contacts ON contacts.id=person WHERE clip=? AND slot>=0")?
+            .query_map([clip],|row|Ok((row.get(0)?,row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
     pub fn word_slots(&self, clip: i64) -> Result<Vec<i64>> {
         Ok(self
             .0

@@ -142,30 +142,6 @@ pub fn reserve(view: &NativeView) {
 }
 
 impl Desktop {
-    pub fn popup(&mut self, share: bool, cx: &mut Context<Self>) {
-        if self.active() {
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        editor::popup(self, share);
-        #[cfg(windows)]
-        {
-            let code = windows::popup(share, self.mode);
-            if code != 0 {
-                if let Err(e) = self.receive(
-                    Event::Menu(code, String::new(), crate::i18n::tr("صدای سیستم").into()),
-                    cx,
-                ) {
-                    self.state = e.to_string();
-                }
-            }
-        }
-        #[cfg(not(any(windows, target_os = "macos")))]
-        if share {
-            self.export(cx)
-        }
-        cx.notify();
-    }
     fn close_safely(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.resident {
             hide_workspace(cx)
@@ -194,7 +170,7 @@ impl Desktop {
                 s.tag_editor(w, cx);
                 cx.notify()
             }))
-            .on_action(cx.listener(|s, _: &Sources, _, cx| s.popup(false, cx)))
+            .on_action(cx.listener(|s, _: &Sources, _, cx| s.sources(None, cx)))
             .on_action(cx.listener(|s, _: &ToggleRecording, _, cx| {
                 s.record(cx);
                 cx.notify()
@@ -229,7 +205,7 @@ impl Desktop {
                 cx.notify()
             }))
             .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
-                if s.tools.edit != Edit::Closed || s.tools.actions {
+                if s.tools.edit != Edit::Closed {
                     s.close_edit();
                     cx.notify()
                 } else if !s.org.query.is_empty() {

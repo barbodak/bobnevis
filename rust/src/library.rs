@@ -151,6 +151,16 @@ impl Library {
         )?;
         Ok(())
     }
+    /// Only read the indexes when opening a section menu, even for long recordings.
+    pub fn section_features(&self, id: i64) -> Result<(bool, bool, bool)> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM words WHERE clip=?1),
+                    EXISTS(SELECT 1 FROM speaker_words WHERE clip=?1),
+                    EXISTS(SELECT 1 FROM documents WHERE clip=?1)",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?)
+    }
     pub fn document(&self, id: i64, t: &Transcript) -> Result<Document> {
         let row: Option<(String, Vec<u8>)> = self
             .0
@@ -492,12 +502,14 @@ fn round_trip() {
     };
     let e = db.save(Path::new("lecture.wav"), &t).unwrap();
     assert_eq!(e.title, "lecture");
+    assert_eq!(db.section_features(e.id).unwrap(), (true, false, false));
     assert_eq!(db.load(&db.recent().unwrap()[0]).unwrap().words, t.words);
     let mut doc = db.document(e.id, &t).unwrap();
     doc.replace("امروز می‌روم".into());
     db.write_document(e.id, &doc).unwrap();
     let edited = db.document(e.id, &t).unwrap();
     assert_eq!(edited.word_at(6), Some(0));
+    assert_eq!(db.section_features(e.id).unwrap(), (true, false, true));
     assert!(e.markdown(&edited.body).contains("امروز می‌روم"));
     assert_eq!(db.load(&e).unwrap().words, t.words);
     db.remember("source", "helium").unwrap();

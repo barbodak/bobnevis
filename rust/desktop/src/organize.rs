@@ -384,88 +384,33 @@ impl Desktop {
         }
     }
 
-    pub fn project_actions(&self, e: &Entry, cx: &mut Context<Self>) -> Div {
-        let mut items = vec![
-            ("copy", crate::i18n::tr("کپی متن")),
-            ("timed", crate::i18n::tr("کپی با زمان و گوینده")),
-            ("srt", crate::i18n::tr("زیرنویس این بخش…")),
-            ("restore", crate::i18n::tr("بازگردانی متن اصلی")),
-        ];
-        if !e.archived {
-            items.extend([
-                ("retry", crate::i18n::tr("رونویسی دوباره")),
-                ("show", crate::i18n::tr("نمایش فایل")),
-            ]);
-            if e.recording {
-                items.push((
-                    "pin",
-                    if e.pinned {
-                        crate::i18n::tr("برداشتن سنجاق")
-                    } else {
-                        crate::i18n::tr("سنجاق صدا")
-                    },
-                ));
-                if cfg!(target_os = "macos") {
-                    items.push(("trash", crate::i18n::tr("حذف صدا و حفظ متن")));
-                }
-            }
-        }
-        if e.path.as_os_str().is_empty() {
-            items.retain(|(id, _)| *id == "copy");
-        }
-        items.push((
-            "remove",
-            if e.recording && !e.archived {
-                crate::i18n::tr("حذف بخش و انتقال صدا به سطل زباله")
-            } else {
-                crate::i18n::tr("حذف بخش")
-            },
-        ));
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .flex_row_reverse()
-            .bg(rgb(palette().bg))
-            .rounded_lg()
-            .children(items.into_iter().map(|(id, label)| {
-                let confirm = self.tools.confirm == Some(id);
-                button(
-                    id,
-                    if confirm {
-                        format!("تأیید {label}")
-                    } else {
-                        label.into()
-                    },
-                )
-                .when(confirm || id == "remove" || id == "trash", |d| {
-                    d.text_color(rgb(palette().warning))
-                })
-                .on_click(cx.listener(move |s, _, _, cx| {
-                    if let Err(e) = s.section_action(id, cx) {
-                        s.state = e.to_string()
-                    }
-                    cx.notify()
-                }))
-            }))
-    }
-    fn section_action(&mut self, id: &'static str, cx: &mut Context<Self>) -> Result<()> {
+    pub fn section_action(&mut self, id: &'static str, cx: &mut Context<Self>) -> Result<()> {
         if self.active() {
             return Ok(());
         }
         let Some(e) = self.current.clone() else {
             return Ok(());
         };
-        if matches!(id, "remove" | "restore" | "trash" | "retry") && self.tools.confirm != Some(id)
-        {
-            self.tools.confirm = Some(id);
-            return Ok(());
-        }
         self.close_edit();
         match id {
             "copy" => cx.write_to_clipboard(ClipboardItem::new_string(self.doc.body.clone())),
             "srt" => self.save_file("srt", true, cx),
-            "timed" => cx.write_to_clipboard(ClipboardItem::new_string(self.timed_text())),
+            "sidecar" if !e.recording && !e.archived && is_video(&e.path) => {
+                let contents = self.db.subtitles(e.sheet, Some(e.id))?;
+                match std::fs::File::create_new(e.path.with_extension("srt")) {
+                    Ok(mut file) => {
+                        file.write_all(contents.as_bytes())?;
+                        self.state = i18n::tr("فایل ذخیره شد.").into()
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                        self.save_file("srt", true, cx)
+                    }
+                    Err(err) => return Err(err.into()),
+                }
+            }
+            "timed" | "named" => {
+                cx.write_to_clipboard(ClipboardItem::new_string(self.timed_text(id == "named")))
+            }
             "show" => cx.reveal_path(&e.path),
             "restore" => self.restore_transcript()?,
             "retry" => self.process_file(e.path.clone(), false, Some(e)),

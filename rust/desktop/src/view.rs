@@ -229,24 +229,9 @@ impl Desktop {
                         .rounded_full()
                         .text_color(rgb(palette().muted))
                         .when(!compact, |d| d.child(icon("down")))
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            if s.in_progress() {
-                                return;
-                            }
-                            #[cfg(target_os = "macos")]
-                            editor::languages(&s.language);
-                            #[cfg(not(target_os = "macos"))]
-                            {
-                                s.language = match s.language.as_str() {
-                                    "auto" => "fa",
-                                    "fa" => "en",
-                                    _ => "auto",
-                                }
-                                .into();
-                                let _ = s.db.remember("language", &s.language);
-                            }
-                            cx.notify()
-                        })),
+                        .on_click(cx.listener(
+                            |s, ev: &ClickEvent, w, cx| s.languages(toolbar_anchor(ev, w), cx),
+                        )),
                     )
                     .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
                     .when(cfg!(any(windows, target_os = "macos")), |d| {
@@ -283,11 +268,8 @@ impl Desktop {
                                                     .size(px(15.))
                                                     .text_color(rgb(0xffffff)),
                                             )
-                                            .on_click(cx.listener(|s, _, _, cx| {
-                                                if !s.active() {
-                                                    s.popup(false, cx);
-                                                    cx.notify()
-                                                }
+                                            .on_click(cx.listener(|s, ev: &ClickEvent, w, cx| {
+                                                s.sources(Some(toolbar_anchor(ev, w)), cx)
                                             })),
                                     )
                                     .child(div().w(px(1.)).h(px(16.)).bg(rgba(0xffffff59)))
@@ -366,7 +348,9 @@ impl Desktop {
                             d.cursor_pointer()
                                 .hover(|v| v.bg(rgb(palette().hover)))
                                 .active(|v| v.bg(rgb(palette().selected)))
-                                .on_click(cx.listener(|s, _, _, cx| s.popup(true, cx)))
+                                .on_click(cx.listener(|s, ev: &ClickEvent, w, cx| {
+                                    s.share_menu(toolbar_anchor(ev, w), cx)
+                                }))
                         }),
                 )
             })
@@ -388,10 +372,28 @@ impl Desktop {
                     }
                 }))
                 .child(editor.title.view.clone())
+                .child(div().absolute().inset_0().on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|s, ev: &MouseDownEvent, w, cx| {
+                        if let Some(e) = &s.current {
+                            s.sheet_menu(e.sheet, ev.position, cx);
+                            w.prevent_default();
+                            cx.stop_propagation()
+                        }
+                    }),
+                ))
                 .into_any_element();
         }
         div()
             .id("edit-title")
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, ev: &MouseDownEvent, _, cx| {
+                    if let Some(e) = &s.current {
+                        s.sheet_menu(e.sheet, ev.position, cx)
+                    }
+                }),
+            )
             .cursor_pointer()
             .on_click(cx.listener(|s, _, w, cx| s.edit(Edit::Title, w, cx)))
             .text_right()
@@ -583,6 +585,14 @@ impl Desktop {
                         ));
                 div()
                     .id(("paragraph", first))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|s, ev: &MouseDownEvent, _, cx| {
+                            if let Some(e) = &s.current {
+                                s.section_menu(e.id, ev.position, cx)
+                            }
+                        }),
+                    )
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -608,7 +618,6 @@ impl Desktop {
             .when(audio && (paginated || self.player.is_some()), |d| {
                 d.child(self.transport(e, pos, playing, cx))
             })
-            .when(self.tools.actions, |d| d.child(self.project_actions(e, cx)))
             .child(area)
             .when(paginated, |d| d.child(self.sections(e, false, cx)))
             .when(paginated && pages > 1, |d| {
@@ -637,6 +646,7 @@ impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.appearance.apply(window.appearance());
         if std::mem::take(&mut self.focus_picker) {
+            self.tools.picker_at = Some(window.mouse_position());
             window.focus(&self.org.focus, cx)
         }
         #[cfg(target_os = "macos")]
@@ -760,8 +770,7 @@ impl Render for Desktop {
                 .unwrap_or(&entry.excerpt)
                 .clone();
             let selected = self.org.pane == Pane::Project && current == Some(entry.id);
-            #[cfg(target_os = "macos")]
-            let menu_entry = entry.clone();
+            let menu_sheet = entry.sheet;
             items.push(
                 div()
                     .id(("item", entry.id as usize))
@@ -778,11 +787,8 @@ impl Render for Desktop {
                     .active(|s| s.bg(rgb(palette().selected)))
                     .on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(move |s, _, _, cx| {
-                            #[cfg(target_os = "macos")]
-                            if !s.in_progress() {
-                                editor::sheet_menu(&menu_entry)
-                            }
+                        cx.listener(move |s, ev: &MouseDownEvent, _, cx| {
+                            s.sheet_menu(menu_sheet, ev.position, cx);
                             cx.stop_propagation();
                         }),
                     )
@@ -1143,9 +1149,9 @@ impl Render for Desktop {
                                     )
                                     .child(
                                         button("choose-other", crate::i18n::tr("انتخاب منبع"))
-                                            .on_click(
-                                                cx.listener(|s, _, _, cx| s.popup(false, cx)),
-                                            ),
+                                            .on_click(cx.listener(|s, ev: &ClickEvent, _, cx| {
+                                                s.sources(Some(ev.position()), cx)
+                                            })),
                                     )
                                 })
                                 .when(self.retry.is_some() && !self.active(), |d| {
@@ -1177,6 +1183,41 @@ impl Render for Desktop {
                     )
                     .child(self.toolbar(compact, cx)),
             )
+            .when(self.tools.edit != Edit::Closed, |d| {
+                let viewport = window.viewport_size();
+                let width = px(370.);
+                let max_h = px(if matches!(self.tools.edit, Edit::Speaker(_)) {
+                    318.
+                } else if self.tools.edit == Edit::Tags {
+                    172.
+                } else {
+                    65.
+                });
+                let at = self
+                    .tools
+                    .picker_at
+                    .unwrap_or(point(viewport.width / 2., viewport.height / 2.));
+                let x = (at.x - px(26.))
+                    .max(px(12.))
+                    .min(viewport.width - width - px(12.));
+                let y = (at.y + px(20.))
+                    .max(px(12.))
+                    .min(viewport.height - max_h - px(12.));
+                d.child(
+                    div()
+                        .absolute()
+                        .left(x)
+                        .top(y)
+                        .w(width)
+                        .border_1()
+                        .border_color(rgb(palette().line))
+                        .rounded_lg()
+                        .shadow_lg()
+                        .occlude()
+                        .child(self.picker(cx)),
+                )
+            })
+            .children(self.menu.clone())
             .when(cx.has_active_drag(), |d| {
                 d.child(
                     div().absolute().inset_0().occlude().p_3().child(
@@ -1201,4 +1242,8 @@ impl Render for Desktop {
                 )
             })
     }
+}
+
+fn toolbar_anchor(event: &ClickEvent, window: &Window) -> Point<Pixels> {
+    point(event.position().x, window.viewport_size().height - px(65.))
 }

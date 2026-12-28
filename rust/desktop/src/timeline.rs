@@ -194,8 +194,15 @@ impl Desktop {
             .children(rows.into_iter().map(|entry| {
                 let e = entry.clone();
                 let play = e.clone();
+                let section_id = e.id;
                 div()
                     .id(("section", e.id as usize))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |s, ev: &MouseDownEvent, _, cx| {
+                            s.section_menu(section_id, ev.position, cx)
+                        }),
+                    )
                     .flex()
                     .items_center()
                     .gap_3()
@@ -262,12 +269,9 @@ impl Desktop {
                     .hover(|d| d.bg(rgb(palette().hover)))
                     .text_color(accent)
                     .child("•••")
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        if !s.active() {
-                            let open = !s.tools.actions;
-                            s.close_edit();
-                            s.tools.actions = open;
-                            cx.notify()
+                    .on_click(cx.listener(|s, ev: &ClickEvent, _, cx| {
+                        if let Some(e) = &s.current {
+                            s.section_menu(e.id, ev.position(), cx)
                         }
                     })),
             )
@@ -363,15 +367,48 @@ mod tests {
     }
 }
 impl Desktop {
-    pub fn timed_text(&self) -> String {
+    pub fn sheet_timed(&self, sheet: i64) -> Result<String> {
+        let mut out = Vec::new();
+        let mut offset = 0.;
+        for e in self.history.iter().rev().filter(|e| e.sheet == sheet) {
+            let t = self.db.load(e)?;
+            if t.words.is_empty() {
+                out.push(self.db.document(e.id, &t)?.body)
+            } else {
+                out.push(self.format_timed(
+                    &t,
+                    &self.db.word_slots(e.id)?,
+                    &self.db.speakers(e.id, &self.tools.contacts)?,
+                    offset,
+                ));
+            }
+            offset += e.duration as f32;
+        }
+        Ok(out.join("\n\n"))
+    }
+    pub fn timed_text(&self, names: bool) -> String {
         let Some(t) = &self.transcript else {
             return String::new();
         };
+        self.format_timed(
+            t,
+            if names { &self.tools.slots } else { &[] },
+            &self.tools.speakers,
+            0.,
+        )
+    }
+    fn format_timed(
+        &self,
+        t: &Transcript,
+        slots: &[i64],
+        speakers: &[bobnevis_core::people::Speaker],
+        offset: f32,
+    ) -> String {
         let mut result = String::new();
         let mut last_time = -100.;
         let mut previous = None;
         for (i, w) in t.words.iter().enumerate() {
-            let slot = self.tools.slots.get(i).copied();
+            let slot = slots.get(i).copied();
             if i == 0
                 || slot != previous
                 || w.start - last_time >= 15.
@@ -380,7 +417,7 @@ impl Desktop {
                 if i > 0 {
                     result.push('\n')
                 }
-                let seconds = w.start as u32;
+                let seconds = (offset + w.start) as u32;
                 result.push_str(&format!(
                     "[{:02}:{:02}:{:02}] ",
                     seconds / 3600,
@@ -388,14 +425,25 @@ impl Desktop {
                     seconds % 60
                 ));
                 if let Some(slot) = slot {
-                    let contact = self
-                        .tools
-                        .speakers
-                        .iter()
-                        .find(|s| s.slot == slot)
+                    let speaker = speakers.iter().find(|s| s.slot == slot);
+                    let contact = speaker
                         .and_then(|s| s.person)
                         .and_then(|id| self.tools.contacts.iter().find(|p| p.id == id));
-                    result.push_str(&self.speaker_label(slot));
+                    let name = speaker
+                        .map(|s| s.name.clone())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "{} {}",
+                                if i18n::english() {
+                                    "Speaker"
+                                } else {
+                                    "گویندهٔ"
+                                },
+                                digits(slot + 1)
+                            )
+                        });
+                    result.push_str(&name);
                     if let Some(p) = contact {
                         result.push(' ');
                         result.push_str(&p.tag);
