@@ -10,6 +10,7 @@ private final class ChoiceTarget: NSObject {
     let choice: MenuChoice
     init(_ choice: @escaping MenuChoice) { self.choice = choice }
     @objc func select(_ sender: NSMenuItem) {
+        if [10,12,13].contains(sender.tag) {restoreWorkspace()}
         let id = (sender.representedObject as? String) ?? ""
         id.withCString { key in sender.title.withCString { choice(Int32(sender.tag),key,$0) } }
     }
@@ -23,6 +24,49 @@ private final class ChoiceTarget: NSObject {
         return item
     }
 }
+// AppKit keeps menu targets weak. Keep this one for the life of the app.
+private weak var workspaceWindow:NSWindow?
+private func restoreWorkspace(){
+    NSApp.setActivationPolicy(.regular)
+    workspaceWindow?.makeKeyAndOrderFront(nil)
+}
+@_cdecl("bn_hide_workspace") public func hideWorkspace(){
+    guard statusItem != nil else {return}
+    for window in NSApp.windows where window.styleMask.contains(.titled) && window.isVisible {
+        if window.title == "باب‌نویس" { workspaceWindow = window }
+        window.orderOut(nil)
+    }
+    NSApp.setActivationPolicy(.accessory)
+}
+private var statusTarget: ChoiceTarget?
+private var statusItem: NSStatusItem?
+@_cdecl("bn_status") public func installStatus(_ choice:@escaping MenuChoice) -> Bool {
+    let target = ChoiceTarget(choice)
+    let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    guard let button = item.button else {return false}
+    statusTarget = target
+    statusItem = item
+    button.image = NSImage(systemSymbolName:"waveform",accessibilityDescription:"باب‌نویس")
+    if button.image == nil {button.title = "باب‌نویس"}
+    button.toolTip = "باب‌نویس"
+    let menu = NSMenu()
+    menu.userInterfaceLayoutDirection = .rightToLeft
+    menu.addItem(target.item("نمایش باب‌نویس","macwindow",10))
+    menu.addItem(target.item("شروع دیکته","mic",11))
+    menu.addItem(target.item("تنظیمات…","gearshape",12))
+    menu.addItem(.separator())
+    menu.addItem(target.item("خروج کامل","power",13))
+    item.menu = menu
+    return true
+}
+@_cdecl("bn_status_state") public func statusState(_ recording:Bool, _ speaking:Bool, _ busy:Bool) {
+    guard let item = statusItem else {return}
+    item.button?.title = recording || speaking ? " ●" : (busy ? " …" : "")
+    item.menu?.item(withTag:11)?.title = speaking ? "پایان دیکته" : "شروع دیکته"
+}
+@_cdecl("bn_source_running") public func sourceRunning(_ id:UnsafePointer<CChar>) -> Bool {
+    NSRunningApplication.runningApplications(withBundleIdentifier:String(cString:id)).contains { !$0.isTerminated }
+}
 @_cdecl("bn_popup") public func popup(_ mode:Int32,_ app:UnsafePointer<CChar>,_ choice:@escaping MenuChoice) {
     let current=String(cString:app)
     // Let GPUI finish dispatching the click before AppKit enters menu tracking.
@@ -32,8 +76,14 @@ private final class ChoiceTarget: NSObject {
         let menu=NSMenu()
         menu.userInterfaceLayoutDirection = .rightToLeft
         menu.minimumWidth=220
-        if mode == -1 {
+        if mode == -2 {
+            menu.addItem(.sectionHeader(title:"زبان گفتار"))
+            for (key,title) in [("auto","خودکار"),("fa","فارسی"),("en","انگلیسی")] {
+                menu.addItem(target.item(title,nil,7,checked:current==key,app:key))
+            }
+        } else if mode == -1 {
             menu.addItem(target.item("ذخیرهٔ مارک‌داون…","square.and.arrow.down",4))
+            menu.addItem(target.item("زیرنویس برگه (SRT)…","captions.bubble",6))
             menu.addItem(target.item("کپی متن","doc.on.doc",5))
         } else {
             menu.addItem(.sectionHeader(title:"ضبط از"))
@@ -72,24 +122,113 @@ private final class ChoiceTarget: NSObject {
 @_cdecl("bn_focus") public func focus() -> Int32 {
     NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
 }
-// Refuse to type into a different app or a different focused control.
+// Take the destination snapshot at Finish. Recheck it after the decoder drains.
+// No keystrokes or clipboard changes take place during the live preview.
 private var original: AXUIElement?
-private func focused(_ pid: Int32) -> AXUIElement? {
-    guard pid > 0, AXIsProcessTrusted(), focus() == pid else { return nil }
+private var originalSelection: CFRange?
+private func selection(_ element: AXUIElement) -> CFRange? {
+    guard let value = attribute(element, kAXSelectedTextRangeAttribute),
+          CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+    var range = CFRange()
+    guard AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+    return range
+}
+private func unchangedSelection(_ field: AXUIElement) -> Bool {
+    let now = selection(field)
+    return (now?.length ?? 0) == 0 && originalSelection?.location == now?.location
+        && originalSelection?.length == now?.length
+}
+private weak var localField: SheetText?
+private var localRange = NSRange(location:0,length:0)
+private func attribute(_ field:AXUIElement,_ key:String) -> CFTypeRef? {
     var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &value) == .success,
-          let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-    return (value as! AXUIElement)
+    guard AXUIElementCopyAttributeValue(field,key as CFString,&value) == .success else {return nil}
+    return value
+}
+private func focused(_ pid:Int32) -> AXUIElement? {
+    guard pid>0,AXIsProcessTrusted(),focus()==pid else{return nil}
+    let app=AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app,0.12)
+    guard let value=attribute(app,kAXFocusedUIElementAttribute),CFGetTypeID(value)==AXUIElementGetTypeID() else{return nil}
+    let element=value as! AXUIElement
+    AXUIElementSetMessagingTimeout(element,0.12)
+    let role=attribute(element,kAXRoleAttribute) as? String ?? ""
+    let subrole=attribute(element,kAXSubroleAttribute) as? String ?? ""
+    guard !subrole.lowercased().contains("secure"), !role.lowercased().contains("secure"),
+          (attribute(element,"AXProtectedContent") as? Bool) != true,
+          (attribute(element,kAXEnabledAttribute) as? Bool) != false else{return nil}
+    guard [kAXTextFieldRole,kAXTextAreaRole,kAXComboBoxRole].contains(role)
+        || (attribute(element,"AXEditable") as? Bool)==true
+        || attribute(element,kAXSelectedTextRangeAttribute) != nil else{return nil}
+    return element
+}
+@_cdecl("bn_tone") public func tone(_ start:Bool){
+    NSSound(named:NSSound.Name(start ? "Tink" : "Pop"))?.play()
+}
+@_cdecl("bn_app_name") public func destinationName()->UnsafeMutablePointer<CChar>? {
+    guard let name=NSWorkspace.shared.frontmostApplication?.localizedName else{return nil}
+    return strdup(name)
+}
+private func snapshotLocal(_ responder:NSResponder?) -> Bool {
+    localField=nil
+    guard let field=responder as? SheetText,field.isEditable else{return false}
+    localField=field
+    localRange=field.selectedRange()
+    return true
+}
+private func insertLocal(_ text:String, _ responder:NSResponder?) -> Bool {
+    defer { localField=nil }
+    guard let field=localField,responder === field,field.isEditable,
+          !field.isHiddenOrHasHiddenAncestor,!field.hasMarkedText(),
+          localRange==field.selectedRange(),localRange.length==0 else{return false}
+    field.insertText(text,replacementRange:localRange)
+    return true
 }
 @_cdecl("bn_target") public func target() -> Int32 {
-    let pid = focus()
-    original = focused(pid)
-    return pid
+    original=nil
+    localField=nil
+    let pid=focus()
+    if pid==getpid(){
+        return snapshotLocal(NSApp.keyWindow?.firstResponder) ? pid : 0
+    }
+    original=focused(pid)
+    originalSelection=original.flatMap(selection)
+    return original==nil ? 0 : pid
 }
-@_cdecl("bn_insert") public func insert(_ pid: Int32, _ raw: UnsafePointer<CChar>) -> Bool {
-    defer { original = nil }
-    guard let original, let current = focused(pid), CFEqual(original,current) else { return false }
-    return AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, String(cString:raw) as CFString) == .success
+@_cdecl("bn_insert") public func insert(_ pid:Int32,_ raw:UnsafePointer<CChar>) -> Bool {
+    defer { original=nil; localField=nil }
+    guard pid>0,focus()==pid else{return false}
+    let text=String(cString:raw)
+    if pid==getpid(){
+        return insertLocal(text,NSApp.keyWindow?.firstResponder)
+    }
+    guard let original,let current=focused(pid),CFEqual(original,current),unchangedSelection(current),focus()==pid else{return false}
+    // An editable control can support keyboard input but reject AXSelectedText.
+    var writable: DarwinBoolean=false
+    if AXUIElementIsAttributeSettable(current,kAXSelectedTextAttribute as CFString,&writable) == .success && writable.boolValue {
+        let result=AXUIElementSetAttributeValue(current,kAXSelectedTextAttribute as CFString,text as CFString)
+        if result == .success{return true}
+        // A timeout may already have applied the write. Never replay it.
+        if result == .cannotComplete{return false}
+    }
+    guard let fresh=focused(pid),CFEqual(original,fresh),unchangedSelection(fresh) else{return false}
+    let units=Array(text.utf16)
+    var start=0
+    while start<units.count {
+        var end=min(start+20,units.count)
+        if end<units.count && UTF16.isLeadSurrogate(units[end-1]) {end -= 1}
+        var piece=Array(units[start..<end])
+        guard focus()==pid,
+            let down=CGEvent(keyboardEventSource:nil,virtualKey:0x31,keyDown:true),
+            let up=CGEvent(keyboardEventSource:nil,virtualKey:0x31,keyDown:false) else{return false}
+        for event in [down,up] {
+            event.flags=[]
+            event.keyboardSetUnicodeString(stringLength:piece.count,unicodeString:&piece)
+            event.postToPid(pid)
+        }
+        start=end
+    }
+    return true
 }
 
 private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
@@ -345,11 +484,12 @@ private final class SheetText: NSTextView {
     var generation: Int64 = 0
     var callback: TextChange?
     var highlighted: NSRange?
-    var spokenEnd = 0
+
     var playbackColor=NSColor.selectedTextBackgroundColor
     var playing = false
     override func didChangeText() {
         super.didChangeText()
+        mark(nil,follow:false)
         if hasMarkedText() { return }
         needsDisplay = true
         if let dateHint {
@@ -359,13 +499,56 @@ private final class SheetText: NSTextView {
             string.withCString { callback?(generation, $0, -1) }
         }
     }
-    override func mouseDown(with event: NSEvent) {
-        if dateHint == nil && (event.modifierFlags.contains(.command) || (playing && event.clickCount == 1)) {
-            let at = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-            callback?(generation,nil,at)
-        } else {
-            super.mouseDown(with:event)
+    override func mouseDown(with event:NSEvent) {
+        guard dateHint==nil,event.clickCount==1,
+              !event.modifierFlags.contains(.shift),playing || event.modifierFlags.contains(.command)
+        else {super.mouseDown(with:event);return}
+        let at=characterIndexForInsertion(at:convert(event.locationInWindow,from:nil))
+        // AppKit runs its native selection tracking loop here. A drag must never seek.
+        super.mouseDown(with:event)
+        if selectedRange().length==0 {callback?(generation,nil,at)}
+    }
+    private let marker=CALayer()
+    private var lastWidth:CGFloat=0
+    func mark(_ range:NSRange?,follow:Bool) {
+        if highlighted==range && lastWidth==bounds.width {return}
+        let old=highlighted
+        highlighted=range
+        lastWidth=bounds.width
+        guard let range,let layout=layoutManager,let container=textContainer else{
+            marker.removeAllAnimations()
+            marker.removeFromSuperlayer()
+            return
         }
+        if follow {scrollRangeToVisible(range)}
+        let glyphs=layout.glyphRange(forCharacterRange:range,actualCharacterRange:nil)
+        let origin=textContainerOrigin
+        let box=layout.boundingRect(forGlyphRange:glyphs,in:container)
+            .offsetBy(dx:origin.x,dy:origin.y).insetBy(dx:-2,dy:0).integral
+        guard box.width>0,box.height>0 else{return}
+        if layer==nil{wantsLayer=true}
+        let prior=marker.presentation()?.frame ?? marker.frame
+        let slide=old != nil && marker.superlayer != nil && abs(box.midY-prior.midY)<8 &&
+                  abs(box.midX-prior.midX)<max(115,box.width+prior.width)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if marker.superlayer==nil {layer?.addSublayer(marker)}
+        marker.frame=box
+        marker.cornerRadius=min(6,box.height/4)
+        marker.backgroundColor=playbackColor.withAlphaComponent(0.26).cgColor
+        marker.removeAllAnimations()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            for key in slide ? ["position","bounds"] : ["opacity"] {
+                let anim=CABasicAnimation(keyPath:key)
+                if key=="position" {anim.fromValue=NSValue(point:CGPoint(x:prior.midX,y:prior.midY))}
+                else if key=="bounds" {anim.fromValue=NSValue(rect:CGRect(origin:.zero,size:prior.size))}
+                else {anim.fromValue=0.1}
+                anim.duration=0.115
+                anim.timingFunction=CAMediaTimingFunction(name:.easeOut)
+                marker.add(anim,forKey:key)
+            }
+        }
+        CATransaction.commit()
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command,.option,.control]) == .command else {
@@ -456,26 +639,12 @@ private final class DocumentScroll: NSScrollView {
 @_cdecl("bn_editor_release") public func editorRelease(_ pointer:UnsafeMutableRawPointer) {
     Unmanaged<DocumentScroll>.fromOpaque(pointer).release()
 }
-@_cdecl("bn_highlight") public func highlight(_ pointer:UnsafeMutableRawPointer, _ start:Int, _ end:Int, _ spoken:Int, _ playing:Bool) {
+@_cdecl("bn_highlight") public func highlight(_ pointer:UnsafeMutableRawPointer, _ start:Int, _ end:Int, _ playing:Bool) {
     let field=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue().editor
     field.playing = playing
-    guard let layout = field.layoutManager else {return}
-    let count = field.textStorage?.length ?? 0
+    let count=field.textStorage?.length ?? 0
     let range = end>start && end<=count ? NSRange(location:start,length:end-start) : nil
-    if field.highlighted == range && field.spokenEnd == spoken {return}
-    field.spokenEnd = spoken
-    if let previous=field.highlighted, NSMaxRange(previous)<=count {
-        layout.removeTemporaryAttribute(.backgroundColor,forCharacterRange:previous)
-    }
-    field.highlighted=range
-    if let range {
-        layout.addTemporaryAttribute(.backgroundColor,value:field.playbackColor.withAlphaComponent(0.35),forCharacterRange:range)
-        let limit=min(end,max(start,spoken))
-        if limit>start {
-            layout.addTemporaryAttribute(.backgroundColor,value:field.playbackColor,forCharacterRange:NSRange(location:start,length:limit-start))
-            if playing {field.scrollRangeToVisible(NSRange(location:limit-1,length:1))}
-        }
-    }
+    field.mark(range,follow:playing)
 }
 
 private func inkColor(_ rgb:UInt32) -> NSColor {
@@ -494,7 +663,7 @@ private func inkColor(_ rgb:UInt32) -> NSColor {
     field.insertionPointColor=inkColor(accent)
     field.typingAttributes[.foregroundColor]=inkColor(ink)
     field.selectedTextAttributes=[.backgroundColor:inkColor(dark ? 0x384975 : 0xdfe7ff),.foregroundColor:inkColor(ink)]
-    field.playbackColor=inkColor(dark ? 0x784022 : 0xd2e0ff)
+    field.playbackColor=inkColor(accent)
 }
 
 @_cdecl("bn_type_in_sheet") public func typeInSheet(_ pointer:UnsafeMutableRawPointer, _ text:UnsafePointer<CChar>) -> Bool {
@@ -506,3 +675,50 @@ private func inkColor(_ rgb:UInt32) -> NSColor {
     return true
 }
 @_cdecl("bn_accessible") public func accessible() -> Bool { AXIsProcessTrusted() }
+
+private final class SheetSearch: NSSearchField {
+    var changed: TextChange?
+    @objc func updateQuery(_ sender: Any?) {
+        stringValue.withCString {changed?(0,$0,-5)}
+    }
+}
+@_cdecl("bn_search") public func search(_ change:TextChange)->UnsafeMutableRawPointer {
+    let field=SheetSearch(frame:NSRect(x:0,y:0,width:190,height:28))
+    field.placeholderString="جست‌وجو در برگه‌ها"
+    field.alignment = .right
+    field.sendsSearchStringImmediately=true
+    field.sendsWholeSearchString=false
+    field.target=field
+    field.changed=change
+    field.action = #selector(SheetSearch.updateQuery(_:))
+    return Unmanaged.passRetained(field).toOpaque()
+}
+@_cdecl("bn_search_release") public func releaseSearch(_ p:UnsafeMutableRawPointer){
+    Unmanaged<SheetSearch>.fromOpaque(p).release()
+}
+
+#if TEST_DESTINATION
+// In-memory AppKit controls only. Never read or modify another application's focus.
+func testDestination() {
+    _ = NSApplication.shared
+    let a = SheetText(frame:NSRect(x:0,y:0,width:400,height:100))
+    let b = SheetText(frame:a.frame)
+    a.string="A"
+    b.string="B"
+    b.setSelectedRange(NSRange(location:1,length:0))
+    precondition(snapshotLocal(b))
+    precondition(insertLocal(" سلام 🌍",b))
+    precondition(a.string=="A" && b.string=="B سلام 🌍")
+    precondition(!insertLocal("duplicate",b))
+    precondition(snapshotLocal(a) && !insertLocal("wrong field",b))
+    a.setSelectedRange(NSRange(location:0,length:0))
+    precondition(snapshotLocal(a))
+    a.setSelectedRange(NSRange(location:1,length:0))
+    precondition(!insertLocal("moved",a))
+    a.setSelectedRange(NSRange(location:0,length:1))
+    precondition(snapshotLocal(a) && !insertLocal("overwrite",a))
+    precondition(a.string=="A")
+    precondition(!snapshotLocal(NSSecureTextField()))
+    print("Local destination checks passed")
+}
+#endif

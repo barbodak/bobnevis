@@ -12,10 +12,9 @@ pub(super) fn button(id: &'static str, text: impl Into<SharedString>) -> Statefu
         .cursor_pointer()
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
-        .when(
-            id != "import" && id != "record" && id != "apps" && id != "apply-limit",
-            |d| d.hover(|s| s.bg(rgb(palette().hover))),
-        )
+        .when(id != "import" && id != "record" && id != "apps", |d| {
+            d.hover(|s| s.bg(rgb(palette().hover)))
+        })
         .child(text.into())
 }
 pub use crate::icons::icon;
@@ -165,6 +164,30 @@ impl Desktop {
                             .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
                     ),
             )
+            .when(!compact && cfg!(target_os = "macos"), |d| {
+                d.child(
+                    button(
+                        "language",
+                        match self.language.as_str() {
+                            "en" => "English",
+                            "fa" => "فارسی",
+                            _ => "خودکار",
+                        },
+                    )
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .rounded_full()
+                    .text_color(rgb(palette().muted))
+                    .child(icon("down"))
+                    .on_click(cx.listener(|_s, _, _, _| {
+                        #[cfg(target_os = "macos")]
+                        if !_s.in_progress() {
+                            editor::languages(&_s.language)
+                        }
+                    })),
+                )
+            })
             .child(div().flex_1())
             .when(self.org.pane == Pane::Project, |d| {
                 d.child(
@@ -174,8 +197,8 @@ impl Desktop {
                         .flex()
                         .gap_2()
                         .items_center()
-                        .py_3()
-                        .px_4()
+                        .py_2()
+                        .px_3()
                         .rounded_full()
                         .bg(rgb(palette().raised))
                         .border_1()
@@ -188,7 +211,7 @@ impl Desktop {
                         } else {
                             palette().muted
                         }))
-                        .when(!compact, |d| d.child("اشتراک‌گذاری"))
+                        .when(!compact, |d| d.child("خروجی"))
                         .child(icon("share").text_color(rgb(if can_share {
                             palette().accent
                         } else {
@@ -242,7 +265,7 @@ impl Desktop {
             )
             .into_any_element()
     }
-    fn content(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn content(&self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
         if let Some(p) = &self.progress {
             return div()
                 .flex()
@@ -258,7 +281,7 @@ impl Desktop {
                             .child(e.title.clone()),
                     )
                 })
-                .child(div().flex_1().min_h_0().child(p.render()))
+                .child(div().flex_1().min_h_0().child(p.render(width)))
                 .into_any_element();
         }
         if self.org.pane != Pane::Project {
@@ -282,12 +305,8 @@ impl Desktop {
             }
             return paper.into_any_element();
         };
-        let playing = self.player.as_ref().is_some_and(|p| !p.sink.is_paused());
-        let pos = self
-            .player
-            .as_ref()
-            .map(|p| p.sink.get_pos().as_secs_f32())
-            .unwrap_or_default();
+        let playing = self.player.as_ref().is_some_and(|p| !p.paused);
+        let pos = self.player.as_ref().map(|p| p.pos).unwrap_or_default();
         let active = self
             .player
             .as_ref()
@@ -296,7 +315,7 @@ impl Desktop {
         #[cfg(target_os = "macos")]
         let native = self.editor.as_ref().map(|editor| {
             editor.body.highlight(
-                active.and_then(|i| self.doc.progress(t, i)),
+                active.and_then(|i| self.doc.playback_span(i)),
                 self.player.is_some(),
             );
             div()
@@ -468,6 +487,123 @@ impl Render for Desktop {
             .detach();
         }
         let current = self.current.as_ref().map(|e| e.sheet);
+        let mut recent = self
+            .history
+            .iter()
+            .filter(|e| self.org.visible(e))
+            .collect::<Vec<_>>();
+        recent.sort_by_key(|e| std::cmp::Reverse((e.modified, e.id)));
+        let mut previous = "";
+        let mut items = Vec::new();
+        if self.org.searching || (!self.org.query.is_empty() && recent.is_empty()) {
+            items.push(
+                div()
+                    .text_sm()
+                    .text_color(rgb(palette().muted))
+                    .p_3()
+                    .child(if self.org.searching {
+                        "در حال جست‌وجو…"
+                    } else {
+                        "برگه‌ای پیدا نشد."
+                    })
+                    .into_any_element(),
+            );
+        }
+        let searching = !self.org.query.is_empty();
+        for entry in recent {
+            let period = match entry.age {
+                ..=0 => "امروز",
+                1 => "دیروز",
+                2..=7 => "هفت روز گذشته",
+                8..=30 => "ماه گذشته",
+                _ => "قدیمی‌تر",
+            };
+            if !searching && previous != period {
+                previous = period;
+                items.push(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette().muted))
+                        .px_2()
+                        .pt_2()
+                        .pb_1()
+                        .child(period)
+                        .into_any_element(),
+                );
+            }
+            let hit = self.org.matches.get(&entry.id);
+            let e = hit
+                .and_then(|(id, _)| self.history.iter().find(|v| v.id == *id))
+                .unwrap_or(entry)
+                .clone();
+            let preview = hit
+                .map(|(_, v)| v)
+                .filter(|v| !v.is_empty())
+                .unwrap_or(&entry.excerpt)
+                .clone();
+            let selected = current == Some(entry.id);
+            items.push(
+                div()
+                    .id(("item", entry.id as usize))
+                    .rounded_md()
+                    .mb_1()
+                    .p_2()
+                    .cursor_pointer()
+                    .when(selected, |d| {
+                        d.bg(rgb(palette().selected))
+                            .text_color(rgb(palette().accent))
+                    })
+                    .hover(|d| d.bg(rgb(palette().hover)))
+                    .child(div().text_sm().truncate().child(entry.title.clone()))
+                    .when(!preview.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .mt_1()
+                                .text_color(rgb(palette().muted))
+                                .truncate()
+                                .child(preview),
+                        )
+                    })
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.select(e.clone());
+                        cx.notify()
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let controls = div().flex().gap_1().items_center().child(
+            button("sidebar", "")
+                .p_2()
+                .child(icon("sidebar"))
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.org.hidden = !s.org.hidden;
+                    if s.org.hidden {
+                        s.clear_search();
+                    }
+                    cx.notify()
+                })),
+        );
+        #[cfg(target_os = "macos")]
+        let controls = controls.child(
+            button("search", "")
+                .p_2()
+                .child(icon("search"))
+                .on_click(cx.listener(|s, _, w, cx| s.toggle_search(w, cx))),
+        );
+        let mut search_view = None::<AnyElement>;
+        #[cfg(target_os = "macos")]
+        if let Some(view) = &self.org.search {
+            search_view = Some(
+                div()
+                    .w_full()
+                    .h(px(30.))
+                    .mb_2()
+                    .flex_none()
+                    .child(view.clone())
+                    .into_any_element(),
+            );
+        }
         self.commands(cx)
             .size_full()
             .flex()
@@ -516,133 +652,83 @@ impl Render for Desktop {
                 .absolute()
                 .size_0()
             })
-            .child(
-                div()
-                    .w(px(230.))
-                    .text_right()
-                    .flex_none()
-                    .h_full()
-                    .bg(rgb(palette().sidebar))
-                    .border_l_1()
-                    .border_color(rgb(palette().line))
-                    .flex()
-                    .flex_col()
-                    .p_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .px_2()
-                            .py_4()
-                            .gap_2()
-                            .flex_row_reverse()
-                            .child(icon("wave").size(px(24.)).text_color(rgb(palette().accent)))
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("باب‌نویس"),
-                            ),
-                    )
-                    .child(self.nav(cx))
-                    .when(!self.pending.is_empty(), |d| {
-                        d.child(
-                            button(
-                                "recovery",
-                                digits(format!("بازیابی  ·  {}", self.pending.len())),
-                            )
+            .when(self.org.hidden, |d| {
+                d.child(
+                    div().pt_2().pr_2().child(
+                        button("show-sidebar", "")
+                            .p_2()
+                            .child(icon("sidebar"))
                             .on_click(cx.listener(|s, _, _, cx| {
-                                s.panel(Pane::Recovery);
+                                s.org.hidden = false;
                                 cx.notify()
                             })),
-                        )
-                    })
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette().muted))
-                            .p_2()
-                            .truncate()
-                            .child(
-                                self.org
-                                    .group
-                                    .as_ref()
-                                    .map(|(_, n)| n.clone())
-                                    .unwrap_or("برگه‌های اخیر".into()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("recent")
-                            .overflow_y_scroll()
-                            .flex_1()
-                            .min_h_0()
-                            .children(
-                                self.history
-                                    .iter()
-                                    .filter(|e| self.org.visible(e))
-                                    .cloned()
-                                    .map(|e| {
-                                        let selected = current == Some(e.id);
-                                        div()
-                                            .id(("item", e.id as usize))
-                                            .rounded_md()
-                                            .mb_1()
-                                            .p_3()
-                                            .cursor_pointer()
-                                            .when(selected, |d| {
-                                                d.bg(rgb(palette().selected))
-                                                    .text_color(rgb(palette().accent))
-                                            })
-                                            .hover(|s| s.bg(rgb(palette().hover)))
-                                            .child(
-                                                div().text_sm().truncate().child(e.title.clone()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(palette().muted))
-                                                    .mt_1()
-                                                    .child(format!(
-                                                        "{}  ·  {}",
-                                                        if e.path.as_os_str().is_empty() {
-                                                            "یادداشت"
-                                                        } else if e.language == "fa" {
-                                                            "فارسی"
-                                                        } else {
-                                                            "انگلیسی"
-                                                        },
-                                                        time(e.duration as f32)
-                                                    )),
-                                            )
-                                            .on_click(cx.listener(move |s, _, _, cx| {
-                                                s.select(e.clone());
-                                                cx.notify()
-                                            }))
-                                    }),
-                            ),
-                    )
-                    .child(
-                        action("settings", "تنظیمات", "settings")
-                            .justify_end()
-                            .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette().muted))
-                            .p_2()
-                            .child(if self.hotkeys.is_some() {
-                                if cfg!(target_os = "macos") {
-                                    "دیکته   ⌥ ⇧ D"
-                                } else {
-                                    "دیکته    Alt Shift D"
-                                }
-                            } else {
-                                "پردازش روی این دستگاه"
-                            }),
                     ),
-            )
+                )
+            })
+            .when(!self.org.hidden, |d| {
+                d.child(
+                    div()
+                        .w(px(248.))
+                        .text_right()
+                        .flex_none()
+                        .h_full()
+                        .bg(rgb(palette().sidebar))
+                        .border_l_1()
+                        .border_color(rgb(palette().line))
+                        .flex()
+                        .flex_col()
+                        .p_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .mb_2()
+                                .child("باب‌نویس")
+                                .child(controls),
+                        )
+                        .children(search_view)
+                        .child(self.nav(cx))
+                        .when(!self.pending.is_empty(), |d| {
+                            d.child(
+                                button(
+                                    "recovery",
+                                    digits(format!("بازیابی  ·  {}", self.pending.len())),
+                                )
+                                .on_click(cx.listener(
+                                    |s, _, _, cx| {
+                                        s.panel(Pane::Recovery);
+                                        cx.notify()
+                                    },
+                                )),
+                            )
+                        })
+                        .child(
+                            div()
+                                .id("recent")
+                                .overflow_y_scroll()
+                                .flex_1()
+                                .min_h_0()
+                                .children(items),
+                        )
+                        .child(
+                            action("settings", "تنظیمات", "settings")
+                                .justify_end()
+                                .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(palette().muted))
+                                .p_2()
+                                .child(if self.hotkeys.is_some() {
+                                    format!("دیکته   {}", binding::label(self.binding))
+                                } else {
+                                    "پردازش روی این دستگاه".to_owned()
+                                }),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -673,6 +759,20 @@ impl Render for Desktop {
                                 .text_color(rgb(palette().accent))
                                 .text_sm()
                                 .child(div().flex_1().text_right().child(self.state.clone()))
+                                .when(self.missing_source && !self.active(), |d| {
+                                    d.child(button("use-mic", "ضبط با میکروفون").on_click(
+                                        cx.listener(|s, _, _, cx| {
+                                            s.mode = Mode::Microphone;
+                                            s.record(cx);
+                                            cx.notify();
+                                        }),
+                                    ))
+                                    .child(
+                                        button("choose-other", "انتخاب منبع").on_click(
+                                            cx.listener(|s, _, _, cx| s.popup(false, cx)),
+                                        ),
+                                    )
+                                })
                                 .when(self.retry.is_some() && !self.active(), |d| {
                                     d.child(button("retry", "تلاش دوباره").on_click(cx.listener(
                                         |s, _, _, cx| {
@@ -696,7 +796,11 @@ impl Render for Desktop {
                             .border_1()
                             .border_color(rgb(palette().line))
                             .overflow_hidden()
-                            .child(self.content(cx)),
+                            .child(self.content(
+                                window.viewport_size().width
+                                    - px(if self.org.hidden { 160. } else { 365. }),
+                                cx,
+                            )),
                     )
                     .child(self.toolbar(window.viewport_size().width < px(940.), cx)),
             )

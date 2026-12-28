@@ -9,20 +9,30 @@ enum Stage {
     Review,
     Error,
     Preview,
+    Notice,
 }
 pub struct Voice {
     pub trigger: String,
     pub output: String,
     pub silence: u64,
+    pub sounds: bool,
     pub last: Option<String>,
     stage: Stage,
-    down: bool,
+    down: Option<Instant>,
     token: u64,
     started: Instant,
+    worker: Arc<Mutex<Option<Engine>>>,
+    stream: Option<mpsc::Sender<Vec<f32>>>,
+    target: i32,
+    app: String,
+    preview: String,
+    message: String,
+    cancelled: bool,
+    escape: bool,
 }
 impl Voice {
     pub fn reset_key(&mut self) {
-        self.down = false;
+        self.down = None;
     }
     pub fn new(db: &Library) -> Self {
         let pref = |key, default: &str| {
@@ -32,205 +42,327 @@ impl Voice {
                 .unwrap_or_else(|| default.into())
         };
         Self {
-            trigger: pref("trigger", "hold"),
+            trigger: pref("trigger", "hybrid"),
             output: pref("output", "insert"),
             silence: pref("silence", "0").parse().unwrap_or(0),
+            sounds: pref("sounds", "on") == "on",
             last: None,
             stage: Stage::Idle,
-            down: false,
+            down: None,
             token: 0,
             started: Instant::now(),
+            worker: Default::default(),
+            stream: None,
+            target: 0,
+            app: String::new(),
+            preview: String::new(),
+            message: String::new(),
+            cancelled: false,
+            escape: false,
         }
     }
     pub fn visible(&self) -> bool {
         self.stage != Stage::Idle
     }
-    fn transition(&mut self, pressed: bool, shortcut_listening: bool, idle: bool) -> bool {
-        if self.down == pressed {
-            return false;
-        }
-        self.down = pressed;
-        match self.trigger.as_str() {
-            "hold" => {
-                if pressed {
-                    idle
-                } else {
-                    shortcut_listening
-                }
+    pub fn working(&self) -> bool {
+        self.stage == Stage::Working
+    }
+    // Timestamp at key dispatch. Device startup and a busy UI must not turn a tap into a hold.
+    fn transition(&mut self, pressed: bool, listening: bool, idle: bool, now: Instant) -> bool {
+        if pressed {
+            if self.down.is_some() {
+                return false;
             }
-            "toggle" => pressed && (idle || shortcut_listening),
-            _ => false,
+            self.down = Some(now);
+            match self.trigger.as_str() {
+                "hybrid" | "toggle" => idle || listening,
+                "hold" => idle,
+                _ => false,
+            }
+        } else {
+            let Some(down) = self.down.take() else {
+                return false;
+            };
+            listening
+                && (self.trigger == "hold"
+                    || (self.trigger == "hybrid"
+                        && now.saturating_duration_since(down) > Duration::from_millis(600)))
         }
     }
 }
+pub fn escape_key() -> HotKey {
+    HotKey::new(None, Code::Escape)
+}
 impl Desktop {
-    pub fn shortcut(&mut self, pressed: bool, cx: &mut Context<Self>) {
+    pub fn shortcut(&mut self, pressed: bool, now: Instant, cx: &mut Context<Self>) {
         if self.voice.transition(
             pressed,
             self.mic.as_ref().is_some_and(|m| m.shortcut),
-            !self.active(),
+            self.mic.is_none() && !self.voice.working(),
+            now,
         ) {
             self.dictate(true, cx)
         }
     }
     pub fn preview_voice(&mut self, cx: &mut Context<Self>) {
-        if !self.active() {
+        if self.mic.is_none() && !self.voice.working() {
+            self.voice.token += 1;
             self.voice.stage = Stage::Preview;
             open(cx);
             cx.notify();
         }
     }
+    fn release_escape(&mut self) {
+        if std::mem::take(&mut self.voice.escape)
+            && let Some(h) = &self.hotkeys
+        {
+            let _ = h.unregister(escape_key());
+        }
+    }
     pub fn cancel_voice(&mut self, cx: &mut Context<Self>) {
-        if !self.voice.visible() {
-            return;
+        self.release_escape();
+        if self.mic.is_some() {
+            self.finish_voice(true, cx)
+        } else if self.voice.working() {
+            self.voice.cancelled = true;
+        } else {
+            self.voice.stage = Stage::Idle;
         }
-        self.mic.take();
-        if self.voice.stage == Stage::Working {
-            self.busy = false;
+        cx.notify();
+    }
+    fn voice_notice(&mut self, stage: Stage, message: String, cx: &mut Context<Self>) {
+        self.voice.stage = stage;
+        self.voice.message = message;
+        open(cx);
+        let token = self.voice.token;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(if stage == Stage::Error {
+                    3400
+                } else {
+                    1750
+                }))
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if s.voice.token == token && s.voice.stage == stage {
+                    s.voice.stage = Stage::Idle;
+                    cx.notify()
+                }
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+    fn finish_voice(&mut self, cancel: bool, cx: &mut Context<Self>) {
+        let Some(mic) = self.mic.take() else { return };
+        self.voice.cancelled = cancel;
+        self.voice.stage = Stage::Working;
+        self.voice.target = 0;
+        if !cancel {
+            self.voice.app = platform::destination_name();
+            if self.voice.output == "insert" {
+                self.voice.target = platform::target();
+                #[cfg(not(target_os = "macos"))]
+                if !mic.shortcut {
+                    self.voice.target = -1;
+                }
+            }
         }
-        self.voice.token += 1;
-        self.voice.stage = Stage::Idle;
+        let tail = mic.finish();
+        if self.voice.sounds {
+            platform::tone(false)
+        }
+        if let Some(sender) = self.voice.stream.take() {
+            match tail {
+                Ok(data) => {
+                    if !data.is_empty() {
+                        let _ = sender.send(data);
+                    }
+                }
+                Err(e) => {
+                    self.voice.cancelled = true;
+                    self.voice.message = e.to_string();
+                }
+            }
+        }
         cx.notify();
     }
     pub fn dictate(&mut self, shortcut: bool, cx: &mut Context<Self>) {
-        if self.busy || self.stop.is_some() || self.tools.edit != Edit::Closed {
+        if self.mic.is_some() {
+            self.finish_voice(false, cx);
+            return;
+        }
+        if self.voice.working() {
             return;
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_some() {
             self.preview_voice(cx);
             return;
         }
-        if let Some(mic) = self.mic.take() {
-            let pid = mic.target;
-            let data = match mic.finish() {
-                Ok(samples) => samples,
-                Err(err) => {
-                    self.voice_error(err, cx);
-                    return;
-                }
-            };
-            self.busy = true;
-            self.voice.stage = Stage::Working;
-            let (events, engine, token) =
-                (self.events.clone(), self.engine.clone(), self.voice.token);
-            std::thread::spawn(move || {
-                let r = recognize(engine, |e| Ok(e.dictation(&data)?.text()));
-                let _ = events.send_blocking(Event::Dictated(token, pid, r));
-            });
-        } else {
-            self.player = None;
-            self.voice.token += 1;
-            let pid = if shortcut && self.voice.output == "insert" {
-                platform::target()
-            } else if shortcut {
-                0
-            } else {
-                -1
-            };
-            match Microphone::start(pid, shortcut) {
-                Ok(mic) => self.mic = Some(mic),
-                Err(err) => {
-                    self.voice_error(err, cx);
-                    return;
+        self.player = None;
+        self.voice.token += 1;
+        self.voice.cancelled = false;
+        self.voice.app.clear();
+        self.voice.message.clear();
+        self.voice.preview.clear();
+        let token = self.voice.token;
+        let mic = match Microphone::start(shortcut) {
+            Ok(m) => m,
+            Err(e) => {
+                self.voice_notice(Stage::Error, e.to_string(), cx);
+                return;
+            }
+        };
+        if self.voice.sounds {
+            platform::tone(true)
+        }
+        self.voice.escape = self
+            .hotkeys
+            .as_ref()
+            .is_some_and(|h| h.register(escape_key()).is_ok());
+        self.mic = Some(mic);
+        let (sender, blocks) = mpsc::channel();
+        self.voice.stream = Some(sender);
+        self.voice.stage = Stage::Listening;
+        self.voice.started = Instant::now();
+        let engine = self.voice.worker.clone();
+        let events = self.events.clone();
+        let language = self.language.clone();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                recognize(engine, |e| {
+                    e.live(blocks, &language, |stable, partial| {
+                        let text = timeline::tail_pair(stable, partial);
+                        let _ = events.try_send(Event::VoicePreview(token, text));
+                    })
+                })
+            }))
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("دیکته کامل نشد.")));
+            let _ = events.send_blocking(Event::Dictated(token, result));
+        });
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(160))
+                    .await;
+                if !this
+                    .update(cx, |s, cx| {
+                        if s.voice.token != token {
+                            return false;
+                        }
+                        let Some(mic) = s.mic.as_ref() else {
+                            return false;
+                        };
+                        let (_, quiet, end) = mic.meter();
+                        let block = mic.drain();
+                        if !block.is_empty()
+                            && let Some(tx) = s.voice.stream.as_ref()
+                        {
+                            let _ = tx.send(block);
+                        }
+                        if end
+                            || s.voice.started.elapsed().as_secs() >= 300
+                            || (s.voice.silence > 0 && quiet >= s.voice.silence as f32)
+                        {
+                            s.finish_voice(false, cx);
+                            return false;
+                        }
+                        true
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
                 }
             }
-            self.voice.stage = Stage::Listening;
-            self.voice.started = Instant::now();
-            let token = self.voice.token;
-            // Silence and the five-minute ceiling also work when the HUD is hidden.
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(150))
-                        .await;
-                    if !this
-                        .update(cx, |s, cx| {
-                            if s.voice.token != token {
-                                return false;
-                            }
-                            let Some(mic) = s.mic.as_ref() else {
-                                return false;
-                            };
-                            let (_, quiet, end) = mic.meter();
-                            let elapsed = s.voice.started.elapsed().as_secs();
-                            if end
-                                || elapsed >= 300
-                                || (s.voice.silence > 0 && quiet >= s.voice.silence as f32)
-                            {
-                                s.dictate(mic.shortcut, cx);
-                                return false;
-                            }
-                            true
-                        })
-                        .unwrap_or(false)
-                    {
-                        break;
-                    }
-                }
-            })
-            .detach();
-            open(cx);
-        }
+        })
+        .detach();
+        open(cx);
         cx.notify()
     }
-    fn voice_error(&mut self, err: anyhow::Error, cx: &mut Context<Self>) {
-        self.state = err.to_string();
-        self.voice.stage = Stage::Error;
-        open(cx);
-        cx.notify();
+    pub fn voice_preview(&mut self, token: u64, text: String) {
+        if self.voice.token == token && self.voice.stage == Stage::Listening {
+            self.voice.preview = text
+        }
     }
-    pub fn deliver(
-        &mut self,
-        token: u64,
-        pid: i32,
-        result: Result<String>,
-        cx: &mut Context<Self>,
-    ) {
-        if token != self.voice.token || self.voice.stage != Stage::Working {
+    pub fn deliver(&mut self, token: u64, result: Result<String>, cx: &mut Context<Self>) {
+        if self.voice.token != token {
             return;
         }
-        self.busy = false;
+        self.release_escape();
+        self.mic.take();
+        self.voice.stream.take();
         let text = match result {
-            Ok(text) if !text.trim().is_empty() => text,
+            Ok(s) if !s.trim().is_empty() => s,
             Ok(_) => {
-                self.voice_error(anyhow::anyhow!("گفتاری شنیده نشد."), cx);
+                self.voice_notice(Stage::Error, "گفتاری شنیده نشد.".into(), cx);
                 return;
             }
-            Err(err) => {
-                self.voice_error(err, cx);
+            Err(e) => {
+                self.voice_notice(Stage::Error, e.to_string(), cx);
                 return;
             }
         };
-        let sent = match self.voice.output.as_str() {
-            "copy" => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                true
-            }
-            "insert" if pid > 0 => platform::insert(pid, &text),
-            "insert" if pid == -1 && self.org.pane == Pane::Project => {
-                #[cfg(target_os = "macos")]
-                {
-                    self.editor.as_ref().is_some_and(|e| e.insert(&text))
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    let mut body = self.doc.body.clone();
-                    if !body.is_empty() {
-                        body.push('\n');
-                    }
-                    body.push_str(&text);
-                    self.receive(Event::Edited(self.generation, body), cx)
-                        .is_ok()
-                }
-            }
-            _ => false,
-        };
-        if let Err(e) = self.db.save_dictation(&text) {
+        let saved = self.db.save_voice(&text, &self.voice.app);
+        if let Err(e) = &saved {
             self.state = format!("ذخیرهٔ دیکته انجام نشد. {e}");
         }
-        self.voice.last = Some(text);
-        self.voice.stage = if sent { Stage::Idle } else { Stage::Review };
-        cx.notify();
+        if self.voice.cancelled {
+            let message = if !self.voice.message.is_empty() {
+                self.voice.message.clone()
+            } else if saved.is_ok() && self.db.keep_dictations().unwrap_or(false) {
+                "فقط در تاریخچه ذخیره شد".into()
+            } else {
+                "دیکته لغو شد".into()
+            };
+            self.voice_notice(Stage::Notice, message, cx);
+            return;
+        }
+        self.voice.last = Some(text.clone());
+        if self.voice.output == "review" {
+            self.voice.stage = Stage::Review;
+            cx.notify();
+            return;
+        }
+        let pid = self.voice.target;
+        let inserted = if self.voice.output != "insert" {
+            false
+        } else if pid > 0 {
+            platform::insert(pid, &text)
+        } else if pid == -1
+            && self.org.pane == Pane::Project
+            && !self.busy
+            && self.tools.edit == Edit::Closed
+        {
+            #[cfg(target_os = "macos")]
+            {
+                self.editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.insert(&text))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let mut body = self.doc.body.clone();
+                if !body.is_empty() {
+                    body.push('\n')
+                }
+                body.push_str(&text);
+                self.receive(Event::Edited(self.generation, body), cx)
+                    .is_ok()
+            }
+        } else {
+            false
+        };
+        let message = if inserted {
+            "انجام شد"
+        } else {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            if self.voice.output == "copy" {
+                "کپی شد"
+            } else {
+                "کپی شد · برای درج، جای‌گذاری کنید"
+            }
+        };
+        self.voice_notice(Stage::Notice, message.into(), cx);
     }
 }
 
@@ -247,7 +379,7 @@ fn open(cx: &mut Context<Desktop>) {
         {
             return;
         }
-        let size = size(px(323.), px(56.));
+        let size = size(px(408.), px(85.));
         let mut bounds = Bounds::centered(None, size, cx);
         if let Some(display) = cx.primary_display() {
             bounds.origin.y = display.visible_bounds().bottom() - size.height - px(26.);
@@ -335,7 +467,7 @@ impl Render for Panel {
             Stage::Listening => view::time(app.voice.started.elapsed().as_secs_f32()),
             Stage::Working => "در حال نوشتن…".into(),
             Stage::Review => app.voice.last.clone().unwrap_or_default(),
-            Stage::Error => app.state.clone(),
+            Stage::Notice | Stage::Error => app.voice.message.clone(),
             Stage::Preview => "پیش‌نمایش دیکته".into(),
             Stage::Idle => String::new(),
         };
@@ -351,7 +483,7 @@ impl Render for Panel {
             .child(
                 div()
                     .size_full()
-                    .rounded_full()
+                    .rounded_xl()
                     .bg(rgb(p.raised))
                     .text_color(rgb(p.ink))
                     .border_1()
@@ -371,8 +503,32 @@ impl Render for Panel {
                             .min_w_0()
                             .text_sm()
                             .text_center()
-                            .truncate()
-                            .child(label),
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .child(div().truncate().child(label))
+                            .when(listening && !app.voice.preview.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_color(rgb(p.muted))
+                                        .text_right()
+                                        .line_height(px(19.))
+                                        .max_h(px(39.))
+                                        .overflow_hidden()
+                                        .flex()
+                                        .flex_col()
+                                        .items_end()
+                                        .children({
+                                            let lines =
+                                                timeline::preview_lines(&app.voice.preview, 23);
+                                            let skip = lines.len().saturating_sub(2);
+                                            lines
+                                                .into_iter()
+                                                .skip(skip)
+                                                .map(|line| div().truncate().child(line))
+                                        }),
+                                )
+                            }),
                     )
                     .when(listening || stage == Stage::Preview, |d| {
                         d.child(div().flex().gap_1().items_center().children(
@@ -422,22 +578,29 @@ impl Render for Panel {
 }
 #[cfg(test)]
 mod tests {
-    use super::{Library, Voice};
+    use super::{Duration, Instant, Library, Voice};
     #[test]
-    fn shortcut_edges_ignore_repeats_and_manual_sessions() {
+    fn tap_hold_and_repeat_edges() {
         let db = Library::open(std::path::Path::new(":memory:")).unwrap();
         let mut v = Voice::new(&db);
-        assert!(v.transition(true, false, true));
-        assert!(!v.transition(true, true, false));
-        assert!(v.transition(false, true, false));
-        assert!(!v.transition(true, false, false));
-        assert!(!v.transition(false, false, false));
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        assert!(v.transition(true, false, true, at(0)));
+        assert!(!v.transition(true, true, false, at(50)));
+        assert!(!v.transition(false, true, false, at(90)));
+        assert!(v.transition(true, true, false, at(800)));
+        assert!(!v.transition(false, false, false, at(830)));
+        for ms in [599, 600, 601, 1500] {
+            assert!(v.transition(true, false, true, now));
+            assert_eq!(v.transition(false, true, false, at(ms)), ms > 600);
+        }
         v.trigger = "toggle".into();
-        assert!(v.transition(true, false, true));
-        assert!(!v.transition(false, true, false));
-        assert!(v.transition(true, true, false));
-        assert!(!v.transition(false, false, true));
+        assert!(v.transition(true, false, true, now));
+        assert!(!v.transition(false, true, false, at(1800)));
+        v.trigger = "hold".into();
+        assert!(v.transition(true, false, true, now));
+        assert!(v.transition(false, true, false, at(20)));
         v.trigger = "off".into();
-        assert!(!v.transition(true, false, true));
+        assert!(!v.transition(true, false, true, now));
     }
 }

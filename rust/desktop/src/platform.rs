@@ -277,3 +277,32 @@ fn two_routes_mix_once_and_preserve_tail() -> Result<()> {
     std::fs::remove_dir(dir)?;
     Ok(())
 }
+
+pub fn tone(start: bool) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        unsafe extern "C" {
+            fn bn_tone(start: bool);
+        }
+        bn_tone(start);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = start;
+}
+pub fn destination_name() -> String {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use std::ffi::{CStr, c_char};
+        unsafe extern "C" {
+            fn bn_app_name() -> *mut c_char;
+            fn bn_free(s: *mut c_char);
+        }
+        let ptr = bn_app_name();
+        if !ptr.is_null() {
+            let name = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            bn_free(ptr);
+            return name;
+        }
+    }
+    String::new()
+}

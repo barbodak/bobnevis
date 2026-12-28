@@ -1,4 +1,5 @@
 pub mod audio;
+mod captions;
 pub mod document;
 pub mod library;
 pub mod people;
@@ -115,7 +116,96 @@ impl Engine {
         path: &Path,
         progress: impl FnMut(f64, &[Word]),
     ) -> Result<Transcript> {
-        self.run(|emit| audio::decode(path, emit), progress)
+        self.file_language(path, "auto", progress)
+    }
+    pub fn file_language(
+        &mut self,
+        path: &Path,
+        language: &str,
+        progress: impl FnMut(f64, &[Word]),
+    ) -> Result<Transcript> {
+        self.run(|emit| audio::decode(path, emit), progress, language)
+    }
+    /// Accept 16 kHz microphone blocks. The caller ends the session by closing
+    /// the iterator. Partial hypotheses belong to the HUD only.
+    pub fn live(
+        &mut self,
+        blocks: impl IntoIterator<Item = Vec<f32>>,
+        language: &str,
+        mut preview: impl FnMut(&[Word], &[Word]),
+    ) -> Result<String> {
+        use tinyasr::{Event, Session};
+        let mut blocks = blocks.into_iter();
+        let mut lead = Vec::new();
+        let mut next_probe = 24000;
+        let lang = if matches!(language, "fa" | "en") {
+            language.to_owned()
+        } else {
+            loop {
+                let more = if let Some(chunk) = blocks.next() {
+                    lead.extend(chunk);
+                    true
+                } else {
+                    false
+                };
+                if more && lead.len() < next_probe {
+                    continue;
+                }
+                if lead.is_empty() {
+                    return Ok(String::new());
+                }
+                let recent = &lead[lead.len().saturating_sub(80000)..];
+                if let Some((code, _)) = self.detector.detect(recent, &["fa", "en"]) {
+                    break code;
+                }
+                if !more {
+                    break "fa".to_owned();
+                }
+                if lead.len() > 80000 {
+                    lead.drain(..lead.len() - 80000);
+                }
+                next_probe = lead.len() + 16000;
+            }
+        };
+        let model = self.model(&lang)?;
+        let mut session = Session::new(model, &lang, Default::default()).map_err(|e| anyhow!(e))?;
+        let mut final_words = Vec::new();
+        let mut partial = Vec::new();
+        let mut accept = |batch: Vec<Event>| {
+            if batch.is_empty() {
+                return;
+            }
+            for event in batch {
+                match event {
+                    Event::Commit(words) => {
+                        final_words.extend(words);
+                        partial.clear();
+                    }
+                    Event::Replace(words) => {
+                        final_words = words;
+                        partial.clear();
+                    }
+                    Event::Partial { mut open, tail } => {
+                        open.extend(tail);
+                        partial = open;
+                    }
+                    Event::Eou { .. } => {}
+                }
+            }
+            preview(&final_words, &partial);
+        };
+        for block in std::iter::once(lead).chain(blocks) {
+            for chunk in block.chunks(4000) {
+                accept(session.push(chunk))
+            }
+        }
+        accept(session.finish());
+        Ok(Transcript {
+            language: lang,
+            words: final_words,
+            duration: 0.,
+        }
+        .text())
     }
     pub fn dictation(&mut self, audio: &[f32]) -> Result<Transcript> {
         self.run(
@@ -128,6 +218,7 @@ impl Engine {
                 Ok(audio.len())
             },
             |_, _| {},
+            "auto",
         )
     }
     // A replayable source keeps memory bounded for long classes. The detection
@@ -136,6 +227,7 @@ impl Engine {
         &mut self,
         source: impl Fn(&mut dyn FnMut(&[f32]) -> bool) -> Result<usize>,
         mut progress: impl FnMut(f64, &[Word]),
+        language_hint: &str,
     ) -> Result<Transcript> {
         let mut detected = None;
         let mut peak = 0f32;
@@ -151,7 +243,11 @@ impl Engine {
             "The recording is silent. Check the selected audio source."
         );
         let voiced = detected.is_some();
-        let language = detected.map(|v| v.0).unwrap_or_else(|| "fa".into());
+        let language = if matches!(language_hint, "fa" | "en") {
+            language_hint.to_owned()
+        } else {
+            detected.map(|v| v.0).unwrap_or_else(|| "fa".into())
+        };
         let models = self.model(&language)?;
         for beam in [tinyasr::DEFAULT_BEAM, 1] {
             let mut decoder =
@@ -189,6 +285,34 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires staged speech models and the local fixture"]
+    fn dictated_words_are_finalized_once() {
+        let path = Path::new("../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav");
+        let mut engine = Engine::load(models_dir()).unwrap();
+        let mut blocks = Vec::new();
+        audio::decode(path, |samples| {
+            blocks.extend(samples.chunks(2400).map(|p| p.to_vec()));
+            true
+        })
+        .unwrap();
+        let mut saw_preview = false;
+        let text = engine
+            .live(blocks, "auto", |stable, partial| {
+                saw_preview |= !stable.is_empty() || !partial.is_empty()
+            })
+            .unwrap();
+        assert!(
+            saw_preview && text.to_lowercase().contains("hello"),
+            "{text}"
+        );
+        assert!(
+            engine
+                .live([vec![0.; 32000]], "fa", |_, _| {})
+                .unwrap()
+                .is_empty()
+        );
+    }
     #[test]
     fn timing() {
         let t = Transcript {

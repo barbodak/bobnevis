@@ -12,7 +12,11 @@ pub fn popup(share: bool, current: Mode) -> i32 {
         Input::KeyboardAndMouse::GetActiveWindow, WindowsAndMessaging::*,
     };
     let entries: &[(usize, &str)] = if share {
-        &[(5, "کپی متن"), (4, "خروجی مارک‌داون")]
+        &[
+            (5, "کپی متن"),
+            (4, "خروجی مارک‌داون"),
+            (6, "زیرنویس برگه (SRT)"),
+        ]
     } else {
         &[
             (1, "میکروفون"),

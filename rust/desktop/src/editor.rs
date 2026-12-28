@@ -16,7 +16,7 @@ unsafe extern "C" {
     fn bn_free(s: *mut c_char);
     fn bn_sheet_name(ptr: *mut c_void, text: *const c_char);
     fn bn_editor_release(ptr: *mut c_void);
-    fn bn_highlight(ptr: *mut c_void, start: usize, end: usize, spoken: usize, playing: bool);
+    fn bn_highlight(ptr: *mut c_void, start: usize, end: usize, playing: bool);
 }
 static SENDER: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
 extern "C" fn change(generation: i64, text: *const c_char, offset: isize) {
@@ -30,7 +30,9 @@ extern "C" fn change(generation: i64, text: *const c_char, offset: isize) {
         let value = unsafe { CStr::from_ptr(text) }
             .to_string_lossy()
             .into_owned();
-        if offset == -4 {
+        if offset == -5 {
+            Event::Search(value)
+        } else if offset == -4 {
             Event::Dropped(generation, PathBuf::from(value))
         } else if offset == -2 {
             Event::Title(generation, value)
@@ -126,18 +128,10 @@ impl TextSurface {
         self.view.set_background(rgb(p.paper), cx);
         unsafe { bn_editor_palette(self.ptr.as_ptr(), p.paper, p.ink, p.accent, p.muted) }
     }
-    pub fn highlight(&self, range: Option<(u32, u32, u32)>, playing: bool) {
-        let (a, b, c) = range.unwrap_or_default();
+    pub fn highlight(&self, range: Option<(u32, u32)>, playing: bool) {
+        let (a, b) = range.unwrap_or_default();
         // self.view retains the AppKit view on the UI thread.
-        unsafe {
-            bn_highlight(
-                self.ptr.as_ptr(),
-                a as usize,
-                b as usize,
-                c as usize,
-                playing,
-            )
-        }
+        unsafe { bn_highlight(self.ptr.as_ptr(), a as usize, b as usize, playing) }
     }
 }
 
@@ -190,4 +184,53 @@ impl Editor {
         CString::new(value)
             .is_ok_and(|s| unsafe { bn_type_in_sheet(self.body.ptr.as_ptr(), s.as_ptr()) })
     }
+}
+
+pub fn search(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<NativeView> {
+    unsafe extern "C" {
+        fn bn_search(change: Change) -> *mut c_void;
+        fn bn_search_release(p: *mut c_void);
+    }
+    let _ = SENDER.set(app.events.clone());
+    unsafe {
+        let ptr = NonNull::new(bn_search(change)).context("Search unavailable")?;
+        let native = NativeView::new(ptr, window, cx);
+        bn_search_release(ptr.as_ptr());
+        let view = native?;
+        commands::reserve(&view);
+        Ok(view)
+    }
+}
+
+pub fn install_status(events: async_channel::Sender<Event>) -> bool {
+    unsafe extern "C" {
+        fn bn_status(choice: Choice) -> bool;
+    }
+    let _ = SENDER.set(events);
+    unsafe { bn_status(menu_choice) }
+}
+pub fn status_state(recording: bool, speaking: bool, busy: bool) {
+    unsafe extern "C" {
+        fn bn_status_state(recording: bool, speaking: bool, busy: bool);
+    }
+    unsafe { bn_status_state(recording, speaking, busy) }
+}
+pub fn source_running(id: &str) -> bool {
+    unsafe extern "C" {
+        fn bn_source_running(id: *const c_char) -> bool;
+    }
+    CString::new(id).is_ok_and(|value| unsafe { bn_source_running(value.as_ptr()) })
+}
+pub fn languages(language: &str) {
+    if let Ok(key) = CString::new(language) {
+        unsafe { bn_popup(-2, key.as_ptr(), menu_choice) }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn hide_workspace() {
+    unsafe extern "C" {
+        fn bn_hide_workspace();
+    }
+    unsafe { bn_hide_workspace() }
 }

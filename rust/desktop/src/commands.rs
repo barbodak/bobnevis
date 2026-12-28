@@ -4,6 +4,7 @@ actions!(
     bobnevis,
     [
         NewPage,
+        FindSheet,
         OpenAudio,
         ExportPage,
         Preferences,
@@ -38,6 +39,8 @@ pub fn install(cx: &mut App) {
         };
     }
     cx.bind_keys([
+        #[cfg(target_os = "macos")]
+        KeyBinding::new(key!("f"), FindSheet, None),
         KeyBinding::new(key!("n"), NewPage, None),
         KeyBinding::new(key!("o"), OpenAudio, None),
         KeyBinding::new(key!("e"), ExportPage, None),
@@ -74,7 +77,14 @@ pub fn install(cx: &mut App) {
         Menu::new("باب‌نویس").items([
             MenuItem::action("تنظیمات…", Preferences),
             MenuItem::separator(),
-            MenuItem::action("خروج از باب‌نویس", Quit),
+            MenuItem::action(
+                if cfg!(target_os = "macos") && std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
+                    "پنهان کردن باب‌نویس"
+                } else {
+                    "خروج از باب‌نویس"
+                },
+                Quit,
+            ),
         ]),
         Menu::new("پرونده").items([
             MenuItem::action("برگه جدید", NewPage),
@@ -111,6 +121,7 @@ pub fn install(cx: &mut App) {
 #[cfg(target_os = "macos")]
 pub fn reserve(view: &NativeView) {
     view.reserve_action::<NewPage>();
+    view.reserve_action::<FindSheet>();
     view.reserve_action::<Dismiss>();
     view.reserve_action::<OpenAudio>();
     view.reserve_action::<ExportPage>();
@@ -151,7 +162,9 @@ impl Desktop {
         cx.notify();
     }
     fn close_safely(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active() {
+        if self.resident {
+            hide_workspace(cx)
+        } else if self.in_progress() {
             self.state = "پیش از بستن برنامه، کار جاری را تمام کنید.".into();
             cx.notify()
         } else {
@@ -160,6 +173,10 @@ impl Desktop {
     }
     pub fn commands(&self, cx: &mut Context<Self>) -> Div {
         div()
+            .on_action(cx.listener(|_s, _: &FindSheet, _w, _cx| {
+                #[cfg(target_os = "macos")]
+                _s.toggle_search(_w, _cx);
+            }))
             .on_action(cx.listener(|s, _: &NewPage, w, cx| {
                 s.new_sheet();
                 w.focus(&s.org.focus, cx);
@@ -195,8 +212,6 @@ impl Desktop {
                 }
                 let result = if s.tools.edit != Edit::Closed {
                     s.submit_edit()
-                } else if s.org.pane == Pane::Storage {
-                    s.save_limit()
                 } else if let Some(entry) = &s.current {
                     s.db.write_document(entry.id, &s.doc).map(|_| ())
                 } else {
@@ -211,6 +226,9 @@ impl Desktop {
             .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
                 if s.tools.edit != Edit::Closed || s.tools.actions {
                     s.close_edit();
+                    cx.notify()
+                } else if !s.org.query.is_empty() {
+                    s.clear_search();
                     cx.notify()
                 } else if s.voice.visible() {
                     s.cancel_voice(cx);

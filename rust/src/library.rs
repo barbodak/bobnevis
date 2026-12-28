@@ -9,6 +9,9 @@ pub struct Library(pub(crate) Connection);
 pub struct Entry {
     pub sheet: i64,
     pub created: String,
+    pub modified: i64,
+    pub age: i64,
+    pub excerpt: String,
     pub id: i64,
     pub path: PathBuf,
     pub title: String,
@@ -31,9 +34,17 @@ impl Library {
             CREATE TABLE IF NOT EXISTS labels(clip INTEGER REFERENCES clips ON DELETE CASCADE,kind TEXT,value TEXT,PRIMARY KEY(clip,kind,value)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS recordings(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE, bytes INTEGER, pinned INTEGER DEFAULT 0, archived INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS documents(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE,body TEXT NOT NULL,spans BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS activity(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE, at INTEGER);
+            CREATE TRIGGER IF NOT EXISTS edited_document AFTER INSERT ON documents BEGIN
+                INSERT OR REPLACE INTO activity(clip,at) VALUES(new.clip,unixepoch());
+            END;
+            CREATE TRIGGER IF NOT EXISTS renamed_note AFTER UPDATE OF title ON clips WHEN old.title IS NOT new.title BEGIN
+                INSERT OR REPLACE INTO activity(clip,at) VALUES(new.id,unixepoch());
+            END;
             CREATE TABLE IF NOT EXISTS automatic_titles(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS pending(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS dictations(id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT(unixepoch()), body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS dictation_apps(id INTEGER PRIMARY KEY REFERENCES dictations ON DELETE CASCADE, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);")?;
         Self::prepare_people(&db)?;
         Ok(Self(db))
@@ -57,14 +68,23 @@ impl Library {
         Ok(self.preference("history")?.as_deref() != Some("off"))
     }
     pub fn save_dictation(&self, text: &str) -> Result<()> {
+        self.save_voice(text, "")
+    }
+    pub fn save_voice(&self, text: &str, app: &str) -> Result<()> {
         if !text.trim().is_empty() && self.keep_dictations()? {
             self.0
                 .execute("INSERT INTO dictations(body) VALUES(?)", [text])?;
+            if !app.is_empty() {
+                self.0.execute(
+                    "INSERT INTO dictation_apps(id,name) VALUES(last_insert_rowid(),?)",
+                    [app],
+                )?;
+            }
         }
         Ok(())
     }
     pub fn dictations(&self, offset: usize) -> Result<Vec<(i64, String, String)>> {
-        let mut stmt=self.0.prepare("SELECT id,strftime('%Y-%m-%d   %H:%M',created,'unixepoch','localtime'),body FROM dictations ORDER BY id DESC LIMIT 31 OFFSET ?")?;
+        let mut stmt=self.0.prepare("SELECT id,strftime('%Y-%m-%d   %H:%M',created,'unixepoch','localtime') || COALESCE('   ·   ' || name,''),body FROM dictations LEFT JOIN dictation_apps USING(id) ORDER BY id DESC LIMIT 31 OFFSET ?")?;
         Ok(stmt
             .query_map([offset], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?)
@@ -193,6 +213,42 @@ impl Library {
             .find(|e| e.id == id)
             .context("برگه ذخیره نشد")
     }
+    /// Search once per settled query on a read-only connection. Group results
+    /// by sheet, but open the section containing the hit.
+    pub fn search(
+        path: &Path,
+        query: &str,
+    ) -> Result<std::collections::HashMap<i64, (i64, String)>> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut stmt=db.prepare("SELECT coalesce(s.sheet,c.id), c.id, coalesce(root.title,c.title),
+            coalesce(d.body,(SELECT group_concat(token,' ') FROM (SELECT token FROM words WHERE clip=c.id ORDER BY n)),'')
+            FROM clips c LEFT JOIN sections s ON c.id=s.part LEFT JOIN clips root ON root.id=s.sheet LEFT JOIN documents d ON d.clip=c.id ORDER BY c.id")?;
+        let mut rows = stmt.query([])?;
+        let mut hits = std::collections::HashMap::new();
+        let needle = fold(query);
+        while let Some(row) = rows.next()? {
+            let sheet: i64 = row.get(0)?;
+            if hits.contains_key(&sheet) {
+                continue;
+            }
+            let body: String = row.get(3)?;
+            let excerpt = if let Some(at) = fold(&body).find(&needle) {
+                let normalized = fold(&body);
+                let before = normalized[..at].chars().count().saturating_sub(22);
+                body.chars()
+                    .skip(before)
+                    .take(100)
+                    .collect::<String>()
+                    .replace(['\r', '\n'], " ")
+            } else if fold(&row.get::<_, String>(2)?).contains(&needle) {
+                String::new()
+            } else {
+                continue;
+            };
+            hits.insert(sheet, (row.get(1)?, excerpt));
+        }
+        Ok(hits)
+    }
     pub fn recent(&self) -> Result<Vec<Entry>> {
         let mut labels = self
             .0
@@ -210,14 +266,24 @@ impl Library {
         }
         let mut stmt = self
             .0
-            .prepare("SELECT c.id,c.path,coalesce(root.title,c.title),c.lang,c.duration,r.clip IS NOT NULL,coalesce(pinned,0),coalesce(archived,0),coalesce(s.sheet,c.id),strftime('%Y/%m/%d  %H:%M',c.created,'unixepoch','localtime')
-                FROM clips c LEFT JOIN recordings r ON r.clip=c.id LEFT JOIN sections s ON s.part=c.id LEFT JOIN clips root ON root.id=s.sheet
+            .prepare("WITH latest AS (
+                SELECT coalesce(s.sheet,c.id) AS sheet, max(coalesce(a.at,c.created)) AS changed
+                FROM clips c LEFT JOIN sections s ON c.id=s.part LEFT JOIN activity a ON a.clip=c.id
+                GROUP BY coalesce(s.sheet,c.id)
+                ) SELECT c.id,c.path,coalesce(root.title,c.title),c.lang,c.duration,r.clip IS NOT NULL,coalesce(pinned,0),coalesce(archived,0),coalesce(s.sheet,c.id),strftime('%Y/%m/%d  %H:%M',c.created,'unixepoch','localtime'),
+                latest.changed, CAST(julianday(date('now','localtime')) - julianday(date(latest.changed,'unixepoch','localtime')) AS INTEGER),
+                CASE WHEN c.id=latest.sheet THEN coalesce((SELECT substr(body,1,100) FROM documents WHERE clip=c.id),
+                  (SELECT group_concat(token,' ') FROM (SELECT token FROM words WHERE clip=c.id ORDER BY n LIMIT 20)), '') ELSE '' END
+                FROM clips c LEFT JOIN recordings r ON r.clip=c.id LEFT JOIN sections s ON s.part=c.id LEFT JOIN clips root ON root.id=s.sheet JOIN latest ON latest.sheet=coalesce(s.sheet,c.id)
                 WHERE EXISTS(SELECT 1 FROM words WHERE words.clip=c.id) OR EXISTS(SELECT 1 FROM documents d WHERE d.clip=c.id AND length(trim(d.body))>0) OR EXISTS(SELECT 1 FROM sections WHERE sections.sheet=c.id) ORDER BY c.id DESC")?;
         Ok(stmt
             .query_map([], |r| {
                 Ok(Entry {
                     sheet: r.get(8)?,
                     created: r.get(9)?,
+                    modified: r.get(10)?,
+                    age: r.get(11)?,
+                    excerpt: r.get::<_, String>(12)?.replace(['\n', '\r'], " "),
                     id: r.get(0)?,
                     path: PathBuf::from(r.get::<_, String>(1)?),
                     title: r.get(2)?,
@@ -332,6 +398,7 @@ impl Library {
                 .context("Missing section");
         }
         Ok(Entry {
+            modified:0,age:0,excerpt:t.text().chars().take(100).collect(),
             sheet:id,created:self.0.query_row("SELECT strftime('%Y/%m/%d  %H:%M',created,'unixepoch','localtime') FROM clips WHERE id=?",[id],|r|r.get(0))?,
             id,
             title,
@@ -677,6 +744,18 @@ impl Entry {
     }
 }
 impl Library {
+    pub fn sheet_text(&self, sheet: i64) -> Result<String> {
+        let mut pieces = Vec::new();
+        for entry in self.recent()?.iter().rev().filter(|e| e.sheet == sheet) {
+            let t = self.load(entry)?;
+            let doc = self.document(entry.id, &t)?;
+            if !doc.body.trim().is_empty() {
+                pieces.push(doc.body)
+            }
+        }
+        ensure!(!pieces.is_empty(), "متنی برای کپی وجود ندارد.");
+        Ok(pieces.join("\n\n"))
+    }
     pub fn sheet_markdown(&self, sheet: i64) -> Result<String> {
         let entries = self.recent()?;
         let sections = entries
@@ -743,6 +822,7 @@ fn sections_share_identity_and_export_in_order() -> Result<()> {
             .iter()
             .all(|e| e.title == "Lecture" && e.tags == ["exam"] && e.people == ["Sara"])
     );
+    assert_eq!(db.sheet_text(root.id)?, "First note\n\nSecond");
     let md = db.sheet_markdown(root.id)?;
     assert!(md.find("First note").unwrap() < md.find("Second").unwrap());
     assert_eq!(md.matches("# Lecture").count(), 1);
@@ -853,4 +933,52 @@ impl Library {
             .execute("UPDATE recordings SET archived=1 WHERE clip=?", [id])?;
         Ok(())
     }
+}
+
+fn fold(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('ي', "ی")
+        .replace('ك', "ک")
+        .replace('‌', " ")
+        .to_lowercase()
+}
+#[test]
+fn search_uses_edited_body_and_links_to_child() -> Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "bobnevis-search-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let mut db = Library::open(&path)?;
+    let root = db.create_note_named("First paragraph", "Lecture")?;
+    let t = Transcript {
+        language: "fa".into(),
+        duration: 1.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "کلاس".into(),
+            join: false,
+        }],
+    };
+    let child = db.store(Path::new("source.wav"), &t, false, Some(root.id))?;
+    assert_eq!(Library::search(&path, "كلاس")?[&root.id].0, child.id);
+    db.write_document(
+        child.id,
+        &Document {
+            body: "Study Biology".into(),
+            spans: vec![],
+        },
+    )?;
+    assert!(Library::search(&path, "کلاس")?.is_empty());
+    assert_eq!(Library::search(&path, "BIOLOGY")?[&root.id].0, child.id);
+    assert_eq!(Library::search(&path, "lecture")?[&root.id].0, root.id);
+    drop(db);
+    std::fs::remove_file(path)?;
+    Ok(())
 }

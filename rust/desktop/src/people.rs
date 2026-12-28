@@ -718,7 +718,7 @@ impl Desktop {
                     stats
                         .frequent
                         .into_iter()
-                        .map(|(w, _)| w)
+                        .map(|(w, count)| format!("{w} ({})", digits(count)))
                         .collect::<Vec<_>>()
                         .join("   ·   ")
                 ))

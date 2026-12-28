@@ -90,52 +90,36 @@ fn persian_edit_keeps_following_word() {
     assert_eq!(doc.word_at(0), Some(2));
 }
 impl Document {
-    /// A short phrase keeps highlight changes local even on an hour-long page.
-    /// Respect pauses, punctuation and edits that no longer have a time mapping.
-    pub fn progress(&self, t: &Transcript, index: usize) -> Option<(u32, u32, u32)> {
+    /// Reuse stored UTF-16 offsets. For a replacement spanning several words,
+    /// show the edited phrase between the nearest intact anchors.
+    pub fn playback_span(&self, index: usize) -> Option<(u32, u32)> {
         let &(a, b) = self.spans.get(index)?;
-        if b <= a || index >= t.words.len() {
+        if b > a {
+            return Some((a, b));
+        }
+        let start = index.saturating_sub(40);
+        let end = (index + 41).min(self.spans.len());
+        let left = (start..index)
+            .rev()
+            .find(|&i| self.spans[i].1 > self.spans[i].0)?;
+        let right = (index + 1..end).find(|&i| self.spans[i].1 > self.spans[i].0)?;
+        let a = self.spans[left].1;
+        let b = self.spans[right].0;
+        if b <= a {
             return None;
         }
-        let mut first = index - index % 24;
-        let mut last = (first + 24).min(t.words.len()).min(self.spans.len());
-        for i in first + 1..last {
-            let prev = &t.words[i - 1];
-            if t.words[i].start - prev.end > 0.85
-                || prev.text.ends_with(['.', '؟', '?', '!', '؛'])
-                || self.spans[i - 1].1 == 0
-                || self.spans[i].1 == 0
-            {
-                if i <= index {
-                    first = i;
-                } else {
-                    last = i;
-                    break;
-                }
-            }
-        }
-        Some((self.spans[first].0, self.spans[last - 1].1, b))
+        // Never bisect a surrogate pair. Highlight the edited phrase as one unit.
+        Some((a, b))
     }
 }
 #[test]
-fn fill_respects_utf16_and_pauses() {
-    use crate::Word;
-    let t = Transcript {
-        language: "fa".into(),
-        duration: 4.,
-        words: ["سلام", "دنیا", "باز"]
-            .into_iter()
-            .zip([0., 0.4, 3.])
-            .map(|(text, start)| Word {
-                text: text.into(),
-                start,
-                end: start + 0.3,
-                join: false,
-            })
-            .collect(),
+fn active_word_after_edit() {
+    let mut d = Document {
+        body: "one two three four".into(),
+        spans: vec![(0, 3), (4, 7), (8, 13), (14, 18)],
     };
-    let d = Document::from_transcript(&t);
-    assert_eq!(d.progress(&t, 0), Some((0, 9, 4)));
-    assert_eq!(d.progress(&t, 1), Some((0, 9, 9)));
-    assert_eq!(d.progress(&t, 2), Some((11, 14, 14)));
+    assert_eq!(d.playback_span(1), Some((4, 7)));
+    d.replace("one new 🌷 four".into());
+    assert_eq!(d.playback_span(2), Some((3, 11)));
+    assert_eq!(d.playback_span(3), Some((11, 15)));
 }

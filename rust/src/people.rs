@@ -305,7 +305,40 @@ impl Library {
             if !join {
                 stats.words += 1;
             }
-            if word.chars().count() > 2 {
+            let word = word
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+                .replace('ي', "ی")
+                .replace('ك', "ک");
+            if word.chars().count() > 2
+                && !crate::title::filler(&word)
+                && !matches!(
+                    word.as_str(),
+                    "but"
+                        | "for"
+                        | "with"
+                        | "they"
+                        | "your"
+                        | "have"
+                        | "from"
+                        | "just"
+                        | "there"
+                        | "what"
+                        | "اینا"
+                        | "هست"
+                        | "های"
+                        | "اینکه"
+                        | "باید"
+                        | "بود"
+                        | "میشه"
+                        | "می‌شه"
+                        | "برای"
+                        | "نیست"
+                        | "کرد"
+                        | "می‌کنم"
+                        | "داریم"
+                )
+            {
                 *counts.entry(word).or_default() += 1;
             }
         }

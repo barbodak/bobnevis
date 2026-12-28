@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-fn filler(w: &str) -> bool {
+pub(crate) fn filler(w: &str) -> bool {
     matches!(
         w,
         "a" | "an"

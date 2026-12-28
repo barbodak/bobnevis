@@ -10,15 +10,20 @@ pub enum Pane {
     Tags,
     People,
     Dictations,
-    Storage,
     Recovery,
 }
 pub struct Organize {
     pub pane: Pane,
+    pub hidden: bool,
+    #[cfg(target_os = "macos")]
+    pub search: Option<NativeView>,
+    pub query: String,
+    pub matches: std::collections::HashMap<i64, (i64, String)>,
+    pub search_epoch: u64,
+    pub searching: bool,
     pub group: Option<(bool, String)>,
     pub focus: FocusHandle,
     pub limit: Option<u64>,
-    pub usage: u64,
     pub history_offset: usize,
     pub confirming: Option<i64>,
 }
@@ -30,21 +35,23 @@ impl Organize {
             .flatten()
             .and_then(|v| v.parse().ok());
         Self {
-            pane: if limit.is_none() && cfg!(target_os = "macos") {
-                Pane::Storage
-            } else {
-                Pane::Project
-            },
+            pane: Pane::Project,
             limit,
+            hidden: false,
+            #[cfg(target_os = "macos")]
+            search: None,
+            query: String::new(),
+            matches: Default::default(),
+            search_epoch: 0,
+            searching: false,
             group: None,
             focus: cx.focus_handle(),
             history_offset: 0,
             confirming: None,
-            usage: db.usage().unwrap_or(0),
         }
     }
     pub fn visible(&self, e: &Entry) -> bool {
-        if e.sheet != e.id {
+        if e.sheet != e.id || (!self.query.is_empty() && !self.matches.contains_key(&e.id)) {
             return false;
         }
         match &self.group {
@@ -55,17 +62,12 @@ impl Organize {
     }
 }
 impl Desktop {
-    pub fn save_limit(&mut self) -> Result<()> {
-        self.db
-            .remember("limit", &self.org.limit.unwrap_or(0).to_string())?;
-        self.org.pane = Pane::Project;
-        Ok(())
-    }
     pub fn panel(&mut self, pane: Pane) {
         if self.active() {
             return;
         }
 
+        self.clear_search();
         self.player = None;
         self.state.clear();
         self.close_edit();
@@ -74,15 +76,6 @@ impl Desktop {
         self.org.confirming = None;
         self.org.group = None;
         self.retry = None;
-        if pane == Pane::Storage {
-            self.org.limit = self
-                .db
-                .preference("limit")
-                .ok()
-                .flatten()
-                .and_then(|v| v.parse().ok());
-            self.org.usage = self.db.usage().unwrap_or(0)
-        }
     }
     pub fn refresh(&mut self) -> Result<()> {
         self.history = self.db.recent()?;
@@ -116,6 +109,12 @@ impl Desktop {
                 ]
                 .into_iter()
                 .enumerate()
+                .filter(|(i, _)| {
+                    *i != 0
+                        || self.org.pane != Pane::Project
+                        || self.org.group.is_some()
+                        || !self.org.query.is_empty()
+                })
                 .map(|(i, (pane, label))| {
                     div()
                         .id(("nav", i))
@@ -319,73 +318,6 @@ impl Desktop {
                         }))
                 }))
                 .into_any_element(),
-            Pane::Storage => {
-                let used = self.org.usage as f64 / 1e9;
-                panel
-                    .child(heading("فضای ضبط‌ها"))
-                    .child(note(
-                        "این تنظیم فقط برای صداهایی است که با این برنامه ضبط می‌کنید.",
-                    ))
-                    .child(
-                        div()
-                            .mb_4()
-                            .child(format!("فضای مصرف‌شده: {used:.2} گیگابایت")),
-                    )
-                    .children(
-                        [
-                            (0, "نگهداری همهٔ ضبط‌ها"),
-                            (1, "۱ گیگابایت  ·  حدود ۹ ساعت"),
-                            (5, "۵ گیگابایت  ·  حدود ۴۳ ساعت  ·  پیشنهادی"),
-                            (10, "۱۰ گیگابایت  ·  حدود ۸۷ ساعت"),
-                        ]
-                        .into_iter()
-                        .map(|(gb, label)| {
-                            let bytes = gb * 1_000_000_000u64;
-                            let selected = self.org.limit.unwrap_or(0) == bytes;
-                            div()
-                                .id(("storage", gb as usize))
-                                .border_1()
-                                .border_color(rgb(if selected {
-                                    palette().accent
-                                } else {
-                                    palette().line
-                                }))
-                                .rounded_md()
-                                .mb_2()
-                                .p_3()
-                                .cursor_pointer()
-                                .hover(|v| v.bg(rgb(palette().hover)))
-                                .child(format!("{}  {label}", if selected { "●" } else { "○" }))
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    s.org.limit = Some(bytes);
-                                    cx.notify()
-                                }))
-                        }),
-                    )
-                    .child(note(
-                        "آخرین ضبط، فایل‌های ورودی و ضبط‌های سنجاق‌شده یا ناتمام حفظ می‌شوند.",
-                    ))
-                    .child(note(
-                        "پس از ذخیرهٔ متن، صداهای قدیمیِ مازاد به سطل زباله می‌روند.",
-                    ))
-                    .child(
-                        button("apply-limit", "ذخیره")
-                            .bg(rgb(palette().ink))
-                            .hover(|s| s.bg(rgb(palette().inverted)))
-                            .text_color(rgb(palette().paper))
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                match s.save_limit() {
-                                    Ok(()) => {
-                                        s.org.pane = Pane::Project;
-                                        s.state = "تنظیمات ذخیره شد.".into()
-                                    }
-                                    Err(e) => s.state = e.to_string(),
-                                }
-                                cx.notify()
-                            })),
-                    )
-                    .into_any_element()
-            }
             Pane::People | Pane::Tags => {
                 let person = self.org.pane == Pane::People;
                 if let Some((_, name)) = &self.org.group {
@@ -505,6 +437,7 @@ impl Desktop {
         let mut items = vec![
             ("copy", "کپی متن"),
             ("timed", "کپی با زمان و گوینده"),
+            ("srt", "زیرنویس این بخش…"),
             ("restore", "بازگردانی متن اصلی"),
         ];
         if !e.archived {
@@ -567,6 +500,7 @@ impl Desktop {
         self.close_edit();
         match id {
             "copy" => cx.write_to_clipboard(ClipboardItem::new_string(self.doc.body.clone())),
+            "srt" => self.save_file("srt", true, cx),
             "timed" => cx.write_to_clipboard(ClipboardItem::new_string(self.timed_text())),
             "show" => cx.reveal_path(&e.path),
             "restore" => self.restore_transcript()?,
@@ -595,34 +529,57 @@ impl Desktop {
         Ok(())
     }
     pub fn export(&mut self, cx: &mut Context<Self>) {
+        self.save_file("md", false, cx)
+    }
+    pub fn save_file(&mut self, ext: &'static str, section: bool, cx: &mut Context<Self>) {
+        if self.active() {
+            return;
+        }
         let Some(e) = &self.current else {
             return;
         };
-        let name = e
-            .title
-            .replace(['/', ':', '\\'], "-")
-            .chars()
-            .take(64)
-            .collect::<String>();
-        let text = match self.db.sheet_markdown(e.sheet) {
+        let external = section && !e.recording && !e.path.as_os_str().is_empty();
+        let directory = if external {
+            e.path.parent().map(PathBuf::from)
+        } else {
+            None
+        }
+        .or_else(std::env::home_dir)
+        .unwrap_or_default();
+        let name = if external {
+            e.path
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&e.title)
+        } else {
+            &e.title
+        }
+        .replace(['/', ':', '\\'], "-")
+        .chars()
+        .take(64)
+        .collect::<String>();
+        let contents = if ext == "srt" {
+            self.db.subtitles(e.sheet, section.then_some(e.id))
+        } else {
+            self.db.sheet_markdown(e.sheet)
+        };
+        let text = match contents {
             Ok(md) => md,
             Err(err) => {
                 self.state = err.to_string();
                 return;
             }
         };
-        let prompt = cx.prompt_for_new_path(
-            &std::env::home_dir().unwrap_or_default(),
-            Some(&format!("{name}.md")),
-        );
+        let prompt = cx.prompt_for_new_path(&directory, Some(&format!("{name}.{ext}")));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = prompt.await else {
                 return;
             };
             let result = (|| -> Result<()> {
                 anyhow::ensure!(
-                    path.extension().is_some_and(|ext| ext == "md"),
-                    "پسوند فایل باید ‎.md باشد"
+                    path.extension()
+                        .is_some_and(|value| value.eq_ignore_ascii_case(ext)),
+                    "پسوند فایل باید ‎.{ext} باشد"
                 );
                 let mut file =
                     std::fs::File::create_new(&path).context("نام تازه‌ای برای فایل انتخاب کنید")?;
@@ -631,9 +588,83 @@ impl Desktop {
             })();
             let _ = this.update(cx, |s, cx| {
                 s.state = match result {
-                    Ok(()) => "فایل مارک‌داون ذخیره شد.".into(),
+                    Ok(()) => "فایل ذخیره شد.".into(),
                     Err(e) => format!("{e:#}"),
                 };
+                cx.notify()
+            });
+        })
+        .detach()
+    }
+}
+
+impl Desktop {
+    pub fn clear_search(&mut self) {
+        self.org.query.clear();
+        self.org.matches.clear();
+        self.org.searching = false;
+        self.org.search_epoch += 1;
+        #[cfg(target_os = "macos")]
+        {
+            self.org.search = None;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.org.search.is_some() {
+            self.clear_search();
+            w.focus(&self.org.focus, cx);
+        } else {
+            self.org.hidden = false;
+            self.org.group = None;
+            match editor::search(self, w, cx) {
+                Ok(view) => {
+                    w.focus(&view.focus_handle(cx), cx);
+                    self.org.search = Some(view);
+                }
+                Err(e) => self.state = e.to_string(),
+            }
+        }
+        cx.notify()
+    }
+    #[cfg(target_os = "macos")]
+    pub fn search(&mut self, value: String, cx: &mut Context<Self>) {
+        if self.org.search.is_none() {
+            return;
+        }
+        self.org.search_epoch += 1;
+        let epoch = self.org.search_epoch;
+        self.org.query = value.trim().to_owned();
+        self.org.matches.clear();
+        self.org.searching = !self.org.query.is_empty();
+        if !self.org.searching {
+            return;
+        }
+        let query = self.org.query.clone();
+        let db = self.root.join("library.sqlite");
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(170))
+                .await;
+            if !this
+                .update(cx, |s, _| s.org.search_epoch == epoch)
+                .unwrap_or(false)
+            {
+                return;
+            }
+            let result = cx
+                .background_executor()
+                .spawn(async move { Library::search(&db, &query) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if s.org.search_epoch != epoch {
+                    return;
+                }
+                s.org.searching = false;
+                match result {
+                    Ok(hits) => s.org.matches = hits,
+                    Err(e) => s.state = e.to_string(),
+                }
                 cx.notify()
             });
         })

@@ -10,17 +10,18 @@ struct Buffer {
     mono: Mono,
     samples: Vec<f32>,
     error: Option<String>,
+    total: usize,
     last_sound: usize,
     level: f32,
 }
 pub struct Microphone {
     stream: cpal::Stream,
     data: Arc<Mutex<Buffer>>,
-    pub target: i32,
+
     pub shortcut: bool,
 }
 impl Microphone {
-    pub fn start(target: i32, shortcut: bool) -> Result<Self> {
+    pub fn start(shortcut: bool) -> Result<Self> {
         let device = cpal::default_host()
             .default_input_device()
             .context("میکروفون پیدا نشد.")?;
@@ -36,7 +37,7 @@ impl Microphone {
         Ok(Self {
             stream,
             data,
-            target,
+
             shortcut,
         })
     }
@@ -44,9 +45,12 @@ impl Microphone {
         let b = self.data.lock().unwrap();
         (
             b.level,
-            (b.samples.len() - b.last_sound) as f32 / 16000.,
-            b.error.is_some() || b.samples.len() >= 16000 * 300,
+            (b.total - b.last_sound) as f32 / 16000.,
+            b.error.is_some() || b.total >= 16000 * 300,
         )
+    }
+    pub fn drain(&self) -> Vec<f32> {
+        std::mem::take(&mut self.data.lock().unwrap().samples)
     }
     pub fn finish(self) -> Result<Vec<f32>> {
         drop(self.stream);
@@ -54,7 +58,7 @@ impl Microphone {
         if let Some(message) = b.error.take() {
             bail!(message)
         }
-        ensure!(!b.samples.is_empty(), "دسترسی به میکروفون را بررسی کنید.");
+        ensure!(b.total > 0, "دسترسی به میکروفون را بررسی کنید.");
         Ok(std::mem::take(&mut b.samples))
     }
 }
@@ -74,7 +78,7 @@ where
         config,
         move |samples: &[T], _| {
             let mut b = data.lock().unwrap();
-            if b.samples.len() >= 16000 * 300 {
+            if b.total >= 16000 * 300 {
                 return;
             }
             scratch.clear();
@@ -84,8 +88,9 @@ where
             mono.push(&scratch, channels, rate, samples);
             let block = &samples[start..];
             let rms = (block.iter().map(|s| s * s).sum::<f32>() / block.len().max(1) as f32).sqrt();
+            b.total += block.len();
             if rms > 0.012 {
-                b.last_sound = b.samples.len();
+                b.last_sound = b.total;
             }
             b.level = (rms * 12.).min(1.).max(b.level * 0.8);
         },
@@ -94,40 +99,233 @@ where
     )?)
 }
 
-pub type Playback = Decoder<std::io::BufReader<std::fs::File>>;
-pub fn open(path: &std::path::Path) -> Result<Playback> {
-    Ok(Decoder::new(std::io::BufReader::new(std::fs::File::open(
-        path,
-    )?))?)
-}
-pub struct Player {
-    pub sink: Sink,
-    _device: OutputStream,
-}
-impl Player {
-    pub fn play(samples: Playback, start: f32) -> Result<Self> {
-        let (device, handle) = OutputStream::try_default()?;
-        let sink = Sink::try_new(&handle)?;
-        sink.pause();
-        sink.append(samples);
-        if start > 0. {
-            sink.try_seek(Duration::from_secs_f32(start))
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        }
-        sink.play();
-        Ok(Self {
-            sink,
-            _device: device,
-        })
+use rodio::Source;
+use std::io::{BufReader, BufWriter, Seek};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+
+type Playback = Decoder<BufReader<std::fs::File>>;
+
+// Rodio chooses the container's default track. A movie can have video first.
+// Use exactly the same track as transcription for multi-track containers.
+// A private anonymous file keeps memory bounded and vanishes on close.
+fn open(path: &Path, cancelled: &AtomicBool) -> Result<Playback> {
+    let ext = path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "3gp"
+    ) && let Ok(reader) = Decoder::new(BufReader::new(std::fs::File::open(path)?))
+    {
+        return Ok(reader);
     }
+    let mut wav = tempfile::tempfile()?;
+    let mut writer = hound::WavWriter::new(
+        BufWriter::new(&mut wav),
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 16000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    let mut failure = None;
+    bobnevis_core::audio::decode(path, |chunk| {
+        if cancelled.load(Ordering::Acquire) {
+            return false;
+        }
+        for sample in chunk {
+            if let Err(e) = writer.write_sample((sample.clamp(-1., 1.) * 32767.) as i16) {
+                failure = Some(e);
+                return false;
+            }
+        }
+        true
+    })?;
+    if let Some(e) = failure {
+        return Err(e.into());
+    }
+    ensure!(!cancelled.load(Ordering::Acquire), "Playback cancelled");
+    writer.finalize()?;
+    wav.rewind()?;
+    Ok(Decoder::new(BufReader::new(wav))?)
 }
 
+enum Command {
+    Play,
+    Pause,
+    Seek(f32),
+}
+pub struct Player {
+    commands: mpsc::Sender<Command>,
+    cancelled: Arc<AtomicBool>,
+    updates: mpsc::Receiver<Result<f32>>,
+    pub pos: f32,
+    pub paused: bool,
+    pub preparing: bool,
+}
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
+impl Player {
+    pub fn start(path: PathBuf, start: f32) -> Self {
+        let (commands, rx) = mpsc::channel();
+        let (tx, updates) = mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = cancelled.clone();
+        std::thread::spawn(move || {
+            // The UI never waits for a decoder, audio device, seek or device teardown.
+            let r = std::panic::catch_unwind(|| run(path, start, rx, &tx, &flag))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("پخش این فایل ممکن نیست.")));
+            if let Err(e) = r {
+                let _ = tx.send(Err(e));
+            }
+        });
+        Self {
+            commands,
+            updates,
+            cancelled,
+            pos: start,
+            paused: false,
+            preparing: true,
+        }
+    }
+    pub fn toggle(&mut self, at: Option<f32>) {
+        let command = if let Some(at) = at {
+            self.paused = false;
+            self.pos = at;
+            Command::Seek(at)
+        } else {
+            self.paused = !self.paused;
+            if self.paused {
+                Command::Pause
+            } else {
+                Command::Play
+            }
+        };
+        let _ = self.commands.send(command);
+    }
+    pub fn poll(&mut self) -> Result<bool> {
+        loop {
+            match self.updates.try_recv() {
+                Ok(v) => {
+                    self.pos = v?;
+                    self.preparing = false;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => return Ok(false),
+                Err(mpsc::TryRecvError::Empty) => return Ok(true),
+            }
+        }
+    }
+}
+fn run(
+    path: PathBuf,
+    start: f32,
+    rx: mpsc::Receiver<Command>,
+    tx: &mpsc::Sender<Result<f32>>,
+    cancelled: &AtomicBool,
+) -> Result<()> {
+    let mut samples = open(&path, cancelled)?;
+    if start > 0. {
+        samples
+            .try_seek(Duration::from_secs_f32(start))
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    }
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let (_device, handle) = OutputStream::try_default()?;
+    let sink = Sink::try_new(&handle)?;
+    let mut offset = start;
+    sink.pause();
+    sink.append(samples);
+    // Drain queued pauses before starting output (the user may have moved on).
+    let mut playing = true;
+    loop {
+        if cancelled.load(Ordering::Acquire) || sink.empty() {
+            break;
+        }
+        while let Ok(command) = rx.try_recv() {
+            match command {
+                Command::Pause => playing = false,
+                Command::Play => playing = true,
+                Command::Seek(at) => {
+                    sink.try_seek(Duration::from_secs_f32(at))
+                        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                    offset = 0.;
+                    playing = true;
+                }
+            }
+        }
+        if cancelled.load(Ordering::Acquire) {
+            break;
+        }
+        if playing {
+            sink.play()
+        } else {
+            sink.pause()
+        }
+        if tx.send(Ok(offset + sink.get_pos().as_secs_f32())).is_err() {
+            break;
+        }
+        if playing {
+            std::thread::sleep(Duration::from_millis(32))
+        } else {
+            // Avoid periodic wakeups while paused.
+            match rx.recv() {
+                Ok(Command::Seek(at)) => {
+                    sink.try_seek(Duration::from_secs_f32(at))
+                        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                    offset = 0.;
+                    playing = true;
+                }
+                Ok(Command::Play) => playing = true,
+                Ok(Command::Pause) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unavailable_player_recovers_without_device() {
+    let mut player = Player::start(PathBuf::from("nonexistent-test-file.wav"), 0.);
+    for _ in 0..100 {
+        if player.poll().is_err() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10))
+    }
+    panic!("media open failure was not delivered")
+}
+#[test]
+#[ignore = "set BOBNEVIS_TEST_MOVIE to a video-first MP4"]
+fn video_first_track_uses_transcription_audio() -> Result<()> {
+    let path = PathBuf::from(std::env::var("BOBNEVIS_TEST_MOVIE")?);
+    let mut reader = open(&path, &AtomicBool::new(false))?;
+    assert_eq!(reader.channels(), 1);
+    assert_eq!(reader.sample_rate(), 16000);
+    assert!(reader.by_ref().take(64000).any(|s| s != 0));
+    reader.try_seek(Duration::from_millis(250)).unwrap();
+    assert!(reader.next().is_some());
+    assert!(open(&path, &AtomicBool::new(true)).is_err());
+    Ok(())
+}
 #[test]
 fn streaming_decoder_seeks_without_audio_output() -> Result<()> {
     use rodio::Source;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav");
-    let mut reader = open(&path)?;
+    let mut reader = open(&path, &AtomicBool::new(false))?;
     assert!(reader.next().is_some());
     reader
         .try_seek(Duration::from_secs(1))

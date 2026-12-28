@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod binding;
 mod commands;
 #[cfg(target_os = "macos")]
 mod editor;
@@ -75,12 +76,16 @@ enum Event {
     #[cfg(target_os = "macos")]
     Dropped(i64, PathBuf),
     Seek(i64, u32),
-    Shortcut(bool),
+    #[cfg(target_os = "macos")]
+    Search(String),
+    Shortcut(u32, bool, std::time::Instant),
+    EscapeVoice,
+    VoicePreview(u64, String),
     Recording,
     Saved(Result<PathBuf>),
     Loaded(Result<(Entry, Transcript)>),
-    Dictated(u64, i32, Result<String>),
-    Audio(Result<sound::Playback>, f32),
+    Dictated(u64, Result<String>),
+
     Progress(f64, String, Option<f64>),
 }
 struct Desktop {
@@ -103,6 +108,11 @@ struct Desktop {
     state: String,
     busy: bool,
     mode: Mode,
+    resident: bool,
+    missing_source: bool,
+    recording_since: Option<std::time::Instant>,
+    limit_secs: u64,
+    language: String,
     draft_title: String,
     #[cfg(target_os = "macos")]
     date_hint: String,
@@ -118,6 +128,7 @@ struct Desktop {
     stop: Option<mpsc::Sender<()>>,
     player: Option<Player>,
     clock: u64,
+    binding: HotKey,
     hotkeys: Option<GlobalHotKeyManager>,
     voice: voice::Voice,
     retry: Option<PathBuf>,
@@ -144,18 +155,25 @@ fn data_dir() -> Result<PathBuf> {
         .join("bobnevis-rust");
     Ok(path)
 }
-fn shortcuts(events: async_channel::Sender<Event>) -> Result<GlobalHotKeyManager> {
+fn shortcuts(events: async_channel::Sender<Event>, key: HotKey) -> Result<GlobalHotKeyManager> {
     #[cfg(target_os = "linux")]
     anyhow::ensure!(
         std::env::var_os("WAYLAND_DISPLAY").is_none(),
         "Use the in-app button on Wayland"
     );
     let manager = GlobalHotKeyManager::new()?;
-    let key = HotKey::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyD);
     manager.register(key)?;
     GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
-        if e.id == key.id() {
-            let _ = events.try_send(Event::Shortcut(e.state == HotKeyState::Pressed));
+        if e.id == voice::escape_key().id() {
+            if e.state == HotKeyState::Pressed {
+                let _ = events.try_send(Event::EscapeVoice);
+            }
+        } else {
+            let _ = events.try_send(Event::Shortcut(
+                e.id,
+                e.state == HotKeyState::Pressed,
+                std::time::Instant::now(),
+            ));
         }
     }));
     Ok(manager)
@@ -191,12 +209,18 @@ impl Desktop {
             }
         })
         .detach();
+        let binding = db
+            .preference("binding")
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(binding::default_key);
         let hotkeys = if std::env::var_os("BOBNEVIS_PREVIEW").is_some()
             || db.preference("trigger").ok().flatten().as_deref() == Some("off")
         {
             None
         } else {
-            shortcuts(events.clone()).ok()
+            shortcuts(events.clone(), binding).ok()
         };
         let history = db.recent().unwrap_or_default();
         let source = db.preference("source").ok().flatten().and_then(|v| {
@@ -212,7 +236,7 @@ impl Desktop {
             .unwrap_or(if source.is_some() {
                 Mode::System
             } else {
-                Mode::Unset
+                Mode::Microphone
             });
         let pending = db.pending().unwrap_or_default();
         let history_empty = history.is_empty();
@@ -227,6 +251,21 @@ impl Desktop {
             editor: None,
             org: Organize::new(&db, cx),
             voice: voice::Voice::new(&db),
+            resident: false,
+            missing_source: false,
+            recording_since: None,
+            limit_secs: db
+                .preference("duration")
+                .ok()
+                .flatten()
+                .and_then(|v| v.parse().ok())
+                .filter(|v| matches!(v, 3600 | 7200 | 14400 | 0))
+                .unwrap_or(7200),
+            language: db
+                .preference("language")
+                .ok()
+                .flatten()
+                .unwrap_or("auto".into()),
             retry_owned: false,
             root,
             db,
@@ -252,6 +291,7 @@ impl Desktop {
             stop: None,
             player: None,
             clock: 0,
+            binding,
             hotkeys,
 
             retry: None,
@@ -283,6 +323,8 @@ impl Desktop {
                     self.drop_files(&[path]);
                 }
             }
+            #[cfg(target_os = "macos")]
+            Event::Search(value) => self.search(value, cx),
             Event::Menu(code, key, name) => match code {
                 1..=3 if !self.active() => {
                     let mode = Mode::from_number(code);
@@ -292,11 +334,41 @@ impl Desktop {
                     }
                     self.db.remember("capture_mode", &code.to_string())?;
                     self.mode = mode;
+                    self.missing_source = false;
                     self.state.clear();
                 }
+                7 if !self.in_progress() && matches!(key.as_str(), "fa" | "en" | "auto") => {
+                    self.db.remember("language", &key)?;
+                    self.language = key;
+                }
+                11 => self.dictate(false, cx),
+                13 if !self.in_progress() => cx.quit(),
+                10 | 12 | 13 => {
+                    if code == 13 {
+                        self.state = "پیش از خروج کامل، ضبط یا پردازش را به پایان برسانید.".into();
+                    }
+                    cx.defer(move |cx| {
+                        cx.activate(true);
+                        if let Some(main) =
+                            cx.windows().iter().find_map(|w| w.downcast::<Desktop>())
+                        {
+                            let _ = main.update(cx, |app, w, cx| {
+                                w.activate_window();
+                                if code == 12 {
+                                    app.settings(w, cx)
+                                }
+                            });
+                        }
+                    });
+                }
                 4 => self.export(cx),
+                6 => self.save_file("srt", false, cx),
                 5 => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.doc.body.clone()));
+                    if let Some(e) = &self.current {
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            self.db.sheet_text(e.sheet)?,
+                        ));
+                    }
                     self.state = "متن کپی شد".into();
                 }
                 _ => {}
@@ -322,6 +394,11 @@ impl Desktop {
                             .filter(|item| item.sheet == entry.sheet)
                         {
                             item.title = title.clone();
+                            item.age = 0;
+                            item.modified = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs() as i64;
                         }
                     }
                 } else {
@@ -343,6 +420,20 @@ impl Desktop {
                         if let Some(item) = self.history.iter_mut().find(|item| item.id == e.id) {
                             item.title = title
                         }
+                    }
+                    if let Some(item) = self.history.iter_mut().find(|item| item.id == e.sheet) {
+                        item.age = 0;
+                        item.modified = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
+                        item.excerpt = self
+                            .doc
+                            .body
+                            .chars()
+                            .take(100)
+                            .collect::<String>()
+                            .replace(['\n', '\r'], " ");
                     }
                     if e.path.as_os_str().is_empty()
                         && (self.doc.body.trim().is_empty()
@@ -376,7 +467,13 @@ impl Desktop {
                     }
                 }
             }
-            Event::Shortcut(pressed) => self.shortcut(pressed, cx),
+            Event::Shortcut(id, pressed, when) => {
+                if self.hotkeys.is_some() && self.binding.id() == id {
+                    self.shortcut(pressed, when, cx)
+                }
+            }
+            Event::EscapeVoice => self.cancel_voice(cx),
+            Event::VoicePreview(token, text) => self.voice_preview(token, text),
             #[cfg(target_os = "macos")]
             Event::Detected(id, result) => {
                 self.busy = false;
@@ -386,9 +483,10 @@ impl Desktop {
             }
             Event::Recording => {
                 self.busy = false;
-                self.state = format!("در حال ضبط از {}", self.source_name());
+                self.start_timer(cx);
             }
             Event::Saved(result) => {
+                self.recording_since = None;
                 self.stop = None;
                 self.busy = false;
                 self.pending = self.db.pending()?;
@@ -405,7 +503,7 @@ impl Desktop {
                 let (mut entry, t) = match result {
                     Ok(v) => v,
                     Err(e) => {
-                        self.queue.clear();
+                        self.next_file();
                         return Err(e);
                     }
                 };
@@ -419,18 +517,15 @@ impl Desktop {
                 self.show(entry, t);
                 self.next_file();
             }
-            Event::Dictated(token, pid, result) => self.deliver(token, pid, result, cx),
-            Event::Audio(result, start) => {
-                self.busy = false;
-                self.state.clear();
-                self.player = Some(Player::play(result?, start)?);
-                self.follow(cx);
-            }
+            Event::Dictated(token, result) => self.deliver(token, result, cx),
         }
         Ok(())
     }
+    fn in_progress(&self) -> bool {
+        self.active() || self.mic.is_some() || self.voice.working()
+    }
     fn active(&self) -> bool {
-        self.busy || self.mic.is_some() || self.stop.is_some()
+        self.busy || self.stop.is_some()
     }
     fn reset_editor(&mut self) {
         self.close_edit();
@@ -570,6 +665,7 @@ impl Desktop {
         self.retry = replace.is_none().then(|| path.clone());
         self.retry_owned = owned;
         let draft_title = self.draft_title.clone();
+        let language = self.language.clone();
         let (tx, engine, db) = (
             self.events.clone(),
             self.engine.clone(),
@@ -584,7 +680,7 @@ impl Desktop {
                 let total = audio::duration(&path);
                 let mut last = None;
                 let t = recognize(engine, |e| {
-                    e.file_progress(&path, |seconds, words| {
+                    e.file_language(&path, &language, |seconds, words| {
                         if last.is_some_and(|time: std::time::Instant| {
                             time.elapsed() < Duration::from_millis(100)
                         }) {
@@ -618,8 +714,44 @@ impl Desktop {
             let _ = tx.send_blocking(Event::Loaded(result));
         });
     }
+    fn start_timer(&mut self, cx: &mut Context<Self>) {
+        let start = std::time::Instant::now();
+        self.recording_since = Some(start);
+        self.state = format!("در حال ضبط از {}", self.source_name());
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if !this
+                    .update(cx, |s, cx| {
+                        if s.recording_since != Some(start) || s.stop.is_none() {
+                            return false;
+                        }
+                        let elapsed = start.elapsed().as_secs();
+                        let left = s.limit_secs.saturating_sub(elapsed);
+                        if s.limit_secs > 0 && left == 0 {
+                            s.record(cx);
+                            cx.notify();
+                            return false;
+                        }
+                        let message = if s.limit_secs > 0 && left <= 60 {
+                            format!("{} تا توقف خودکار", view::time(left as f32))
+                        } else {
+                            format!("در حال ضبط از {}", s.source_name())
+                        };
+                        s.state = format!("{}  ·  {}", message, view::time(elapsed as f32));
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
     fn record(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.mic.is_some() {
+        if self.busy {
             return;
         }
         let mode = self.mode;
@@ -636,9 +768,24 @@ impl Desktop {
             .as_ref()
             .map(|s| s.0.clone())
             .unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        if self.stop.is_none()
+            && mode != Mode::Microphone
+            && !id.is_empty()
+            && !editor::source_running(&id)
+        {
+            self.missing_source = true;
+            self.state = format!(
+                "{} باز نیست. منبع دیگری را انتخاب کنید.",
+                self.source_name()
+            );
+            return;
+        }
+        self.missing_source = false;
         self.org.pane = Pane::Project;
         self.busy = true;
         if let Some(stop) = self.stop.take() {
+            self.recording_since = None;
             self.state = "در حال ذخیرهٔ صدا…".into();
             let _ = stop.send(());
         } else {
@@ -673,29 +820,14 @@ impl Desktop {
         let Some(entry) = &self.current else {
             return Ok(());
         };
-        if let Some(p) = &self.player
-            && !p.sink.empty()
-        {
-            if let Some(t) = at {
-                p.sink
-                    .try_seek(Duration::from_secs_f32(t))
-                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            } else if !p.sink.is_paused() {
-                p.sink.pause();
-                return Ok(());
-            }
-            p.sink.play();
-            self.follow(cx);
+        if let Some(player) = self.player.as_mut() {
+            player.toggle(at);
         } else {
-            self.player = None;
-            self.busy = true;
-            self.state = "در حال آماده‌سازی پخش…".into();
-            let (path, tx) = (entry.path.clone(), self.events.clone());
-            std::thread::spawn(move || {
-                let r = sound::open(&path);
-                let _ = tx.send_blocking(Event::Audio(r, at.unwrap_or(0.)));
-            });
+            self.state.clear();
+            self.player = Some(Player::start(entry.path.clone(), at.unwrap_or(0.)));
         }
+        self.follow(cx);
+        cx.notify();
         Ok(())
     }
     fn follow(&mut self, cx: &mut Context<Self>) {
@@ -711,16 +843,25 @@ impl Desktop {
                         if generation != s.clock {
                             return false;
                         }
-                        let Some(p) = &s.player else { return false };
-                        if p.sink.empty() {
-                            s.player = None;
+                        let Some(p) = s.player.as_mut() else {
+                            return false;
+                        };
+                        match p.poll() {
+                            Ok(true) => {}
+                            result => {
+                                s.player = None;
+                                if let Err(e) = result {
+                                    s.state = format!("پخش ممکن نیست. فایل را بررسی کنید.  {e}");
+                                }
+                                cx.notify();
+                                return false;
+                            }
+                        }
+                        if p.paused && !p.preparing {
                             cx.notify();
                             return false;
                         }
-                        if p.sink.is_paused() {
-                            return false;
-                        }
-                        let now = p.sink.get_pos().as_secs_f32();
+                        let now = p.pos;
                         if let Some(i) = s.transcript.as_ref().and_then(|t| t.active_word(now)) {
                             s.page = i / PAGE
                         }
@@ -735,6 +876,15 @@ impl Desktop {
         })
         .detach();
     }
+}
+fn hide_workspace(cx: &App) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = cx;
+        editor::hide_workspace();
+    }
+    #[cfg(not(target_os = "macos"))]
+    cx.hide()
 }
 fn main() -> Result<()> {
     let root = data_dir()?;
@@ -802,13 +952,42 @@ fn main() -> Result<()> {
                 window.set_native_titlebar_visibility(true);
                 window.set_window_title("باب‌نویس");
                 let app = cx.new(|cx| Desktop::new(root, db, cx));
+                #[cfg(target_os = "macos")]
+                if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
+                    app.update(cx, |s, cx| {
+                        s.resident = editor::install_status(s.events.clone());
+                        let mut last = (false, false, false);
+                        cx.observe_self(move |s, _| {
+                            let current = (
+                                s.stop.is_some(),
+                                s.mic.is_some(),
+                                s.busy || s.voice.working(),
+                            );
+                            if last != current {
+                                editor::status_state(current.0, current.1, current.2);
+                                last = current;
+                            }
+                        })
+                        .detach();
+                    });
+                }
                 let focus = app.read(cx).org.focus.clone();
                 window.focus(&focus, cx);
+                if app.read(cx).history.is_empty()
+                    && app.read(cx).pending.is_empty()
+                    && !app.read(cx).active()
+                    && app.read(cx).db.preference("tour").ok().flatten().is_none()
+                {
+                    app.update(cx, |s, cx| s.guide(window, cx));
+                }
                 let handle = app.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
                     handle
                         .update(cx, |s, cx| {
-                            if s.active() {
+                            if s.resident {
+                                cx.defer(|cx| hide_workspace(cx));
+                                false
+                            } else if s.in_progress() {
                                 s.state = "پیش از بستن برنامه، کار جاری را تمام کنید.".into();
                                 cx.notify();
                                 false

@@ -670,6 +670,7 @@ dependencies = [
  "gpui_platform",
  "hound",
  "rodio",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 

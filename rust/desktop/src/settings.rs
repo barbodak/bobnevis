@@ -12,11 +12,19 @@ struct Settings {
     owner: WeakEntity<Desktop>,
     focus: FocusHandle,
     tab: Tab,
+    tour: Option<usize>,
+    capturing: bool,
     message: String,
 }
 
 impl Desktop {
     pub fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_preferences(window, false, cx)
+    }
+    pub fn guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_preferences(window, true, cx)
+    }
+    fn open_preferences(&mut self, window: &mut Window, tour: bool, cx: &mut Context<Self>) {
         let owner = cx.weak_entity();
         let bounds = Bounds::centered(
             window.display(cx).map(|d| d.id()),
@@ -48,11 +56,28 @@ impl Desktop {
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     w.focus(&focus, cx);
+                    cx.on_release(|s: &mut Settings, cx| {
+                        if s.capturing {
+                            let _ = s.owner.update(cx, |app, cx| {
+                                let _ = app.bind(None);
+                                cx.notify()
+                            });
+                        }
+                    })
+                    .detach();
+                    cx.observe_window_activation(w, |s: &mut Settings, w, cx| {
+                        if s.capturing && !w.is_window_active() {
+                            s.finish_binding(None, cx)
+                        }
+                    })
+                    .detach();
                     cx.observe(&watcher, |_, _, cx| cx.notify()).detach();
                     Settings {
                         owner,
                         focus,
                         tab: Tab::General,
+                        tour: tour.then_some(0),
+                        capturing: false,
                         message: String::new(),
                     }
                 })
@@ -94,17 +119,33 @@ fn heading(text: &'static str) -> Div {
         .child(text)
 }
 impl Settings {
+    fn finish_binding(&mut self, key: Option<HotKey>, cx: &mut Context<Self>) {
+        self.capturing = false;
+        let result = self
+            .owner
+            .update(cx, |app, cx| {
+                let outcome = app.bind(key);
+                cx.notify();
+                outcome
+            })
+            .and_then(|v| v);
+        self.message = result.err().map(|e| e.to_string()).unwrap_or_default();
+        cx.notify();
+    }
     fn apply(&mut self, key: &str, value: &str, cx: &mut Context<Self>) {
+        if self.capturing {
+            self.finish_binding(None, cx);
+        }
         let res = self
             .owner
             .update(cx, |s, cx| -> Result<()> {
-                anyhow::ensure!(!s.active(), "بعد از پایان کار جاری دوباره تلاش کنید.");
+                anyhow::ensure!(!s.in_progress(), "بعد از پایان کار جاری دوباره تلاش کنید.");
                 if key == "trigger"
                     && value != "off"
                     && s.hotkeys.is_none()
                     && std::env::var_os("BOBNEVIS_PREVIEW").is_none()
                 {
-                    s.hotkeys = Some(shortcuts(s.events.clone())?);
+                    s.hotkeys = Some(shortcuts(s.events.clone(), s.binding)?);
                 }
                 s.db.remember(key, value)?;
                 match key {
@@ -117,6 +158,9 @@ impl Settings {
                         s.voice.trigger = value.into();
                         s.voice.reset_key();
                     }
+                    "duration" => s.limit_secs = value.parse()?,
+                    "language" => s.language = value.into(),
+                    "sounds" => s.voice.sounds = value == "on",
                     "history" => {}
                     "output" => s.voice.output = value.into(),
                     "silence" => s.voice.silence = value.parse()?,
@@ -205,6 +249,11 @@ impl Settings {
         .when(cfg!(target_os="macos"),|d|d.child(group().child(self.choices("limit","فضای ضبط‌ها",&app.org.limit.unwrap_or(0).to_string(),
             &[("0","نامحدود"),("1000000000","۱ گیگ"),("5000000000","۵ گیگ"),("10000000000","۱۰ گیگ")],cx))
             .child(hint(format!("مصرف فعلی {gb} گیگابایت است. ضبط‌های قدیمیِ مازاد به سطل زباله می‌روند.\nفایل‌های ورودی، ضبط‌های سنجاق‌شده، ناتمام و آخرین ضبط حفظ می‌شوند.")))))
+        .child(group().child(self.choices("language","زبان گفتار",&app.language,&[("auto","خودکار"),("fa","فارسی"),("en","انگلیسی")],cx)))
+        .when(cfg!(any(windows,target_os="macos")),|d| d.child(group().child(self.choices("duration","توقف خودکار ضبط",&app.limit_secs.to_string(),&[("3600","۱ ساعت"),("7200","۲ ساعت"),("14400","۴ ساعت"),("0","نامحدود")],cx))))
+        .child(group().child(div().flex().justify_between().items_center()
+            .child(action("tour","دیدن راهنما","info").bg(rgb(palette().selected)).on_click(cx.listener(|s,_,_,cx|{s.tour=Some(0);cx.notify()})))
+            .child("آشنایی با باب‌نویس")))
         .child(heading("میان‌برهای صفحه‌کلید"))
         .child(group().children(keys.chunks(2).map(|pair|div().flex().gap_6().children(pair.iter().map(|&(label,key)|{
             div().flex_1().flex().text_sm().items_center().justify_between()
@@ -214,10 +263,10 @@ impl Settings {
     }
     fn dictation(&self, app: &Desktop, cx: &Context<Self>) -> Div {
         let preview = std::env::var_os("BOBNEVIS_PREVIEW").is_some();
-        let shortcut = if cfg!(target_os = "macos") {
-            "⌥ ⇧ D"
+        let shortcut = if self.capturing {
+            "لغو".to_owned()
         } else {
-            "Alt + Shift + D"
+            binding::label(app.binding)
         };
         let status = if preview {
             "در پیش‌نمایش، میکروفون و میان‌بر سراسری خاموش‌اند."
@@ -225,6 +274,8 @@ impl Settings {
             "برای دیکته از دکمهٔ پایین برگه استفاده کنید."
         } else if app.hotkeys.is_none() {
             "میان‌بر در دسترس نیست. از دکمهٔ دیکته استفاده کنید."
+        } else if app.voice.trigger == "hybrid" {
+            "یک ضربه برای شروع و یکی برای پایان. برای گفتار کوتاه نگه دارید و رها کنید."
         } else if app.voice.trigger == "hold" {
             "برای صحبت کلیدها را نگه دارید و برای پایان رها کنید."
         } else {
@@ -234,25 +285,50 @@ impl Settings {
             "copy" => "پس از پایان، متن جایگزین محتوای کلیپ‌بورد می‌شود.",
             "review" => "متن را در نوار دیکته ببینید و در صورت نیاز کپی کنید.",
             _ if cfg!(target_os = "macos") => {
-                "دکمهٔ دیکته متن را در برگه می‌نویسد. میان‌بر فقط در صورت حفظ تمرکز در همان کادر می‌نویسد."
+                "متن یک‌جا در کادر انتخاب‌شده هنگام پایان دیکته نوشته می‌شود. اگر نشد، کپی می‌شود."
             }
             _ => "دکمهٔ دیکته متن را به برگه اضافه می‌کند. در برنامه‌های دیگر از کپی استفاده کنید.",
         };
         let panel=div().flex().flex_col().gap_3()
           .child(group().child(self.choices("trigger","شیوهٔ دیکته",&app.voice.trigger,
-            &[("hold","نگه داشتن"),("toggle","یک فشار"),("off","بدون میان‌بر")],cx))
-            .child(div().flex().items_center().justify_between().child(div().text_color(rgb(palette().accent)).child(shortcut)).child(hint(status))))
+            &[("hybrid","ضربه و نگه‌داشتن"),("hold","فقط نگه‌داشتن"),("toggle","یک فشار"),("off","بدون میان‌بر")],cx))
+            .child(div().flex().items_center().justify_between()
+                .child(button("binding",shortcut).bg(rgb(palette().selected)).text_color(rgb(palette().accent))
+                .on_click(cx.listener(|s,_,_,cx|{
+                    if s.capturing{s.finish_binding(None,cx);return}
+                    if s.owner.update(cx,|app,cx|{
+                        if app.in_progress(){return false}
+                        app.hotkeys.take();
+                        app.voice.reset_key();
+                        cx.notify();
+                        true
+                    }).unwrap_or(false){
+                        s.capturing=true;
+                        s.message="میان‌بر جدید را فشار دهید. برای لغو Esc را بزنید.".into();
+                    }else{s.message="پس از پایان ضبط دوباره تلاش کنید.".into()}
+                    cx.notify()
+                })))
+                .child(div().flex_1().min_w_0().pl_2().child(hint(status))))
+                .when(app.binding!=binding::default_key() && !app.in_progress(),|d|d.child(
+                  button("reset-binding","بازگشت به میان‌بر پیش‌فرض").on_click(cx.listener(|s,_,_,cx|s.finish_binding(Some(binding::default_key()),cx))))))
           .child(group().child(self.choices("output","پس از دیکته",&app.voice.output,
             &[("insert","درج متن"),("review","بازبینی"),("copy","کپی خودکار")],cx))
             .child(hint(destination))
             .child(self.choices("silence","توقف بعد از سکوت",&app.voice.silence.to_string(),
             &[("0","هرگز"),("2","۲ ثانیه"),("3","۳ ثانیه"),("5","۵ ثانیه")],cx))
+            .child(self.choices("sounds","صدای شروع و پایان",if app.voice.sounds{"on"}else{"off"},&[("on","روشن"),("off","خاموش")],cx))
             .child(self.choices("history","نگهداری تاریخچهٔ دیکته",if app.db.keep_dictations().unwrap_or(true) {"on"} else {"off"},
                 &[("on","روشن"),("off","خاموش")],cx))
             .child(hint("فقط متن دیکته روی این دستگاه ذخیره می‌شود. خاموش کردن، تاریخچهٔ قبلی را پاک نمی‌کند."))
             .child(hint("صدا روی دستگاه پردازش می‌شود و ذخیره نمی‌شود. هر دیکته تا پنج دقیقه ادامه دارد.")));
         #[cfg(target_os="macos")]
-        let panel=panel.child(hint(if editor::accessible() {"دسترسی لازم برای درج در برنامه‌های دیگر فعال است."}else{"برای درج در برنامه‌های دیگر، دسترسی Accessibility لازم است. در غیر این صورت متن برای کپی می‌ماند."}));
+        let panel=panel.child(hint(if editor::accessible() {"دسترسی لازم برای درج در برنامه‌های دیگر فعال است."}else{"برای درج در برنامه‌های دیگر، دسترسی Accessibility لازم است. در غیر این صورت متن کپی می‌شود."}));
+        #[cfg(target_os="macos")]
+        let panel=panel.when(!preview && !editor::accessible(),|d| d.child(div().flex().justify_end().child(
+            button("accessibility","باز کردن تنظیمات دسترسی").text_color(rgb(palette().accent)).on_click(|_,_,cx|{
+                cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+            })
+        )));
         panel.child(
             div()
                 .flex()
@@ -318,6 +394,9 @@ impl Render for Settings {
         let app = owner.read(cx);
         app.appearance.apply(w.appearance());
         let p = palette();
+        if let Some(step) = self.tour {
+            return self.tour_page(step, app, cx);
+        }
         let content = match self.tab {
             Tab::General => self.general(app, cx),
             Tab::Dictation => self.dictation(app, cx),
@@ -327,6 +406,22 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                if !s.capturing {
+                    return;
+                }
+                cx.stop_propagation();
+                w.prevent_default();
+                if event.keystroke.key == "escape" {
+                    s.finish_binding(None, cx)
+                } else if let Some(key) = binding::parse(&event.keystroke) {
+                    s.finish_binding(Some(key), cx)
+                } else {
+                    s.message =
+                        "از ترکیب یک حرف یا عدد با کلید کنترل، آلت یا فرمان استفاده کنید.".into();
+                    cx.notify()
+                }
+            }))
             .size_full()
             .text_right()
             .font_family("Vazirmatn")
@@ -336,10 +431,12 @@ impl Render for Settings {
             .on_action(cx.listener(|_, _: &commands::Dismiss, w, _| w.remove_window()))
             .on_action(cx.listener(|_, _: &commands::Preferences, w, _| w.activate_window()))
             .on_action(cx.listener(|s, _: &commands::Quit, _, cx| {
-                if let Some(owner) = s.owner.upgrade()
-                    && !owner.read(cx).active()
-                {
-                    cx.quit()
+                if let Some(owner) = s.owner.upgrade() {
+                    if owner.read(cx).resident {
+                        hide_workspace(cx)
+                    } else if !owner.read(cx).in_progress() {
+                        cx.quit()
+                    }
                 }
             }))
             .on_action(cx.listener(|_, _: &commands::NewPage, _, cx| {
@@ -386,6 +483,9 @@ impl Render for Settings {
                                             d.bg(rgb(p.selected)).text_color(rgb(p.accent))
                                         })
                                         .on_click(cx.listener(move |s, _, _, cx| {
+                                            if s.capturing {
+                                                s.finish_binding(None, cx)
+                                            }
                                             s.tab = tab;
                                             s.message.clear();
                                             cx.notify()
@@ -414,3 +514,247 @@ impl Render for Settings {
             )
     }
 }
+
+impl Settings {
+    fn end_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.owner.update(cx, |app, cx| {
+            if let Err(e) = app.db.remember("tour", "done") {
+                app.state = e.to_string()
+            }
+            cx.notify()
+        });
+        self.tour = None;
+        w.remove_window();
+    }
+    fn turn(&mut self, next: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(step) = self.tour {
+            if next && step + 1 == STEPS.len() {
+                self.end_tour(w, cx);
+                return;
+            }
+            self.tour = Some(if next {
+                step + 1
+            } else {
+                step.saturating_sub(1)
+            });
+            cx.notify()
+        }
+    }
+    fn tour_page(&self, step: usize, app: &Desktop, cx: &Context<Self>) -> Div {
+        let p = palette();
+        let (glyph, title, explanation, example) = STEPS[step];
+        let shortcut = if app.hotkeys.is_some() {
+            binding::label(app.binding)
+        } else {
+            "دکمهٔ دیکته".to_owned()
+        };
+        let example = match step {
+            0 if !cfg!(target_os = "macos") => "Ctrl N".to_owned(),
+            1 => shortcut,
+            2 if !cfg!(target_os = "macos") => "Ctrl O".to_owned(),
+            3 if !cfg!(target_os = "macos") => "Ctrl E".to_owned(),
+            _ => example.to_owned(),
+        };
+        let details = match step {
+            1 if app.voice.trigger != "hybrid"
+                || app.voice.output != "insert"
+                || !cfg!(target_os = "macos") =>
+            {
+                "در تنظیمات دیکته می‌توانید میان‌بر و روش دریافت متن را تغییر دهید. تاریخچهٔ دیکته‌ها در نوار کناری است."
+            }
+            2 if !cfg!(any(windows, target_os = "macos")) => {
+                "با افزودن فایل یا کشیدن آن روی برگه، تبدیل صدا به متن شروع می‌شود."
+            }
+            3 if !cfg!(target_os = "macos") => {
+                "با دکمهٔ پخش کنار هر بخش به صدای آن گوش دهید و از برگه خروجی بگیرید."
+            }
+            4 if !cfg!(target_os = "macos") => {
+                "تبدیل گفتار فارسی و انگلیسی روی همین دستگاه انجام می‌شود. فایل‌هایی که وارد می‌کنید در محل اصلی خود باقی می‌مانند."
+            }
+            _ => explanation,
+        };
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_8()
+            .gap_4()
+            .font_family("Vazirmatn")
+            .bg(rgb(p.bg))
+            .text_color(rgb(p.ink))
+            .on_action(cx.listener(|s, _: &commands::Quit, w, cx| s.end_tour(w, cx)))
+            .on_action(cx.listener(|s, _: &commands::Dismiss, w, cx| s.end_tour(w, cx)))
+            .on_action(cx.listener(|s, _: &commands::Close, w, cx| s.end_tour(w, cx)))
+            .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                match event.keystroke.key.as_str() {
+                    "left" | "enter" => s.turn(true, w, cx),
+                    "right" => s.turn(false, w, cx),
+                    _ => {}
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .mt_2()
+                    .child(
+                        button("skip", "رد کردن")
+                            .text_color(rgb(p.muted))
+                            .on_click(cx.listener(|s, _, w, cx| s.end_tour(w, cx))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child("باب‌نویس")
+                            .child(icon("wave").text_color(rgb(p.accent))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row_reverse()
+                    .gap_1()
+                    .children((0..STEPS.len()).map(|i| {
+                        div()
+                            .flex_1()
+                            .h(px(3.))
+                            .rounded_full()
+                            .bg(rgb(if i <= step { p.accent } else { p.line }))
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_5()
+                            .py_3()
+                            .rounded_full()
+                            .bg(rgb(p.raised))
+                            .child(icon(glyph).size(px(26.)).text_color(rgb(p.accent)))
+                            .child(div().text_xl().child(example)),
+                    )
+                    .child(
+                        div()
+                            .text_center()
+                            .text_2xl()
+                            .font_weight(FontWeight::BOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_center()
+                            .max_w(px(455.))
+                            .line_height(px(29.))
+                            .text_color(rgb(p.muted))
+                            // Shape each sentence on its own line. GPUI wraps
+                            // shaped RTL paragraphs in reverse reading order.
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .children(
+                                details
+                                    .split_inclusive('.')
+                                    .map(|line| div().child(line.trim())),
+                            ),
+                    )
+                    .when(step == 4 && cfg!(target_os = "macos"), |d| {
+                        d.child(self.choices(
+                            "limit",
+                            "فضای ضبط‌ها",
+                            &app.org.limit.unwrap_or(0).to_string(),
+                            &[
+                                ("0", "نامحدود"),
+                                ("1000000000", "۱ گیگ"),
+                                ("5000000000", "۵ گیگ"),
+                                ("10000000000", "۱۰ گیگ"),
+                            ],
+                            cx,
+                        ))
+                    })
+                    .when(step == 1, |d| {
+                        d.child(
+                            button("preview-tour", "پیش‌نمایش بدون ضبط")
+                                .text_color(rgb(p.accent))
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    let _ = s.owner.update(cx, |a, cx| a.preview_voice(cx));
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        button(
+                            "next",
+                            if step + 1 == STEPS.len() {
+                                "شروع نوشتن"
+                            } else {
+                                "بعدی"
+                            },
+                        )
+                        .rounded_full()
+                        .px_6()
+                        .bg(rgb(p.accent))
+                        .hover(|d| d.bg(rgb(p.active)))
+                        .text_color(rgb(p.on_accent))
+                        .on_click(cx.listener(|s, _, w, cx| s.turn(true, w, cx))),
+                    )
+                    .when(step > 0, |d| {
+                        d.child(
+                            button("back", "قبلی")
+                                .on_click(cx.listener(|s, _, w, cx| s.turn(false, w, cx))),
+                        )
+                    }),
+            )
+    }
+}
+
+const STEPS: [(&str, &str, &str, &str); 5] = [
+    (
+        "edit",
+        "از یک برگه شروع کنید",
+        "عنوان بنویسید یا تاریخ امروز را نگه دارید. با کلید ورود، نوشتن را شروع کنید. برگهٔ خالی در فهرست نمی‌ماند.",
+        "⌘ N",
+    ),
+    (
+        "mic",
+        "هر جا می‌نویسید، دیکته کنید",
+        "یک بار میان‌بر را بزنید و صحبت کنید. با ضربهٔ بعدی، متن در کادر فعال نوشته می‌شود. برای جمله‌های کوتاه، میان‌بر را نگه دارید و رها کنید. اگر امکان درج نباشد، متن کپی می‌شود.",
+        "",
+    ),
+    (
+        "clip",
+        "صدای کلاس را به برگه اضافه کنید",
+        "فایل صوتی یا ویدیو را روی برگه بکشید. کنار دکمهٔ ضبط، میکروفون یا صدای سیستم را برگزینید. برای ضبط یک برنامه، از فهرست صدای سیستم انتخابش کنید.",
+        "⌘ O",
+    ),
+    (
+        "play",
+        "با کلمه‌ها به صدا برگردید",
+        "هنگام پخش، روی یک کلمه بزنید تا همان بخش را بشنوید. متن را ویرایش کنید و از پایین برگه، متن یا زیرنویس بگیرید.",
+        "⌘ E",
+    ),
+    (
+        "disk",
+        "ضبط‌ها در اختیار شماست",
+        "برای درج در برنامه‌های دیگر، تنظیمات دیکته را ببینید. با تعیین سقف، ضبط‌های قدیمیِ مازاد به سطل زباله می‌روند. متن و فایل‌های ورودی دست‌نخورده می‌مانند.",
+        "تنظیمات",
+    ),
+];

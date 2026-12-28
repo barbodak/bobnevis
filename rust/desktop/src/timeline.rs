@@ -63,7 +63,7 @@ impl Progress {
             self.to = (seconds / duration).clamp(0., 0.995) as f32;
         }
     }
-    pub fn render(&self) -> AnyElement {
+    pub fn render(&self, width: Pixels) -> AnyElement {
         let lines = if self.text.is_empty() { 5 } else { 2 };
         let shown = self.shown();
         let pct = if self.total.is_some() {
@@ -97,11 +97,14 @@ impl Progress {
                         .text_size(px(17.))
                         .line_height(px(31.))
                         .text_color(rgb(palette().muted))
-                        .child(if self.text.chars().count() > 490 {
-                            format!("… {}", self.text)
-                        } else {
-                            self.text.clone()
-                        }),
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .children(
+                            preview_lines(&self.text, (f32::from(width) / 10.5) as usize)
+                                .into_iter()
+                                .map(|line| div().child(line)),
+                        ),
                 )
             })
             .child(
@@ -284,7 +287,11 @@ impl Desktop {
                             cx.notify()
                         })),
                 )
-                .child(time(pos))
+                .child(if self.player.as_ref().is_some_and(|p| p.preparing) {
+                    "آماده‌سازی…".to_owned()
+                } else {
+                    time(pos)
+                })
                 .child(
                     div()
                         .id("scrub")
@@ -337,6 +344,10 @@ mod tests {
     use super::{Word, tail};
     #[test]
     fn preview_has_bounded_tail() {
+        assert_eq!(
+            super::preview_lines("این یک متن فارسی است", 7),
+            ["این یک", "متن", "فارسی", "است"]
+        );
         let words = (0..20000)
             .map(|i| Word {
                 text: format!("واژه{i}"),
@@ -415,4 +426,43 @@ impl Desktop {
         self.state = "متن اصلی بازگردانی شد".into();
         Ok(())
     }
+}
+
+pub fn tail_pair(stable: &[Word], partial: &[Word]) -> String {
+    let mut reversed = Vec::new();
+    let mut count = 0;
+    for w in stable.iter().chain(partial).rev() {
+        count += w.text.chars().count() + 1;
+        if count > 56 {
+            break;
+        }
+        reversed.push(w.text.as_str());
+    }
+    reversed.reverse();
+    reversed.join(" ")
+}
+
+// Wrap in reading order before the platform shapes each RTL line. Work only on
+// the bounded preview, never the whole recording.
+pub fn preview_lines(text: &str, budget: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut width = 0;
+    for word in text.split_whitespace() {
+        let len = word.chars().count();
+        if width > 0 && width + 1 + len > budget {
+            lines.push(std::mem::take(&mut line));
+            width = 0;
+        }
+        if width > 0 {
+            line.push(' ');
+            width += 1
+        }
+        line.push_str(word);
+        width += len;
+    }
+    if !line.is_empty() {
+        lines.push(line)
+    }
+    lines
 }
