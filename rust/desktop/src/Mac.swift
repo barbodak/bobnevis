@@ -41,6 +41,75 @@ private func restoreWorkspace(){
     }
     NSApp.setActivationPolicy(.accessory)
 }
+// The transparent title bar is still a native drag region. Place its buttons
+// in AppKit's hit-testing hierarchy so it never swallows a sidebar click.
+private final class SidebarControls: NSView {
+    var callback: MenuChoice?
+    let toggle = NSButton()
+    let search = NSButton()
+    var english = false
+    func attach(to frameView:NSView) {
+        translatesAutoresizingMaskIntoConstraints=false
+        frameView.addSubview(self,positioned:.above,relativeTo:nil)
+        NSLayoutConstraint.activate([
+            topAnchor.constraint(equalTo:frameView.topAnchor,constant:10),
+            widthAnchor.constraint(equalToConstant:62),
+            heightAnchor.constraint(equalToConstant:32),
+            english ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:91)
+                    : rightAnchor.constraint(equalTo:frameView.rightAnchor,constant:-10)
+        ])
+        for (index,button) in [toggle,search].enumerated() {
+            button.frame=NSRect(x:CGFloat(index*31),y:1,width:30,height:30)
+            button.bezelStyle = .regularSquare
+            button.isBordered=false
+            button.imagePosition = .imageOnly
+            button.tag=15+index
+            button.target=self
+            button.action = #selector(press(_:))
+            addSubview(button)
+        }
+    }
+    @objc func press(_ sender:NSButton) {
+        "".withCString {callback?(Int32(sender.tag),$0,$0)}
+    }
+    struct Style: Equatable {
+        let hidden:Bool, searching:Bool, muted:UInt32, accent:UInt32
+    }
+    var lastState:Style?
+    func update(_ hidden:Bool, _ searching:Bool, _ muted:UInt32, _ accent:UInt32) {
+        let state=Style(hidden:hidden,searching:searching,muted:muted,accent:accent)
+        guard state != lastState else{return}
+        lastState=state
+        func configure(_ b:NSButton,_ symbol:String,_ label:String,_ color:UInt32) {
+            b.image=NSImage(systemSymbolName:symbol,accessibilityDescription:label)
+            b.symbolConfiguration = .init(pointSize:13,weight:.regular)
+            b.contentTintColor=inkColor(color)
+            b.toolTip=label
+            b.setAccessibilityLabel(label)
+        }
+        let show=english ? "Show sidebar":"نمایش نوار کناری"
+        let hide=english ? "Hide sidebar":"پنهان کردن نوار کناری"
+        configure(toggle,english ? "sidebar.left":"sidebar.right",hidden ? show:hide,muted)
+        configure(search,"magnifyingglass",english ? "Search sheets (⌘F)":"جست‌وجو در برگه‌ها (⌘F)",searching ? accent:muted)
+    }
+}
+private weak var sidebarControls: SidebarControls?
+@_cdecl("bn_sidebar") public func sidebar(_ callback:@escaping MenuChoice,_ english:Bool,_ hidden:Bool,_ searching:Bool,_ muted:UInt32,_ accent:UInt32)->Bool{
+    if let controls=sidebarControls, controls.english == english {
+        controls.update(hidden,searching,muted,accent)
+        return true
+    }
+    guard let window=NSApp.windows.first(where:{$0.title=="باب‌نویس" && $0.styleMask.contains(.titled)}) else{return false}
+    guard let frameView=window.contentView?.superview else{return false}
+    sidebarControls?.removeFromSuperview()
+    let controls=SidebarControls()
+    controls.english=english
+    controls.callback=callback
+    controls.attach(to:frameView)
+    controls.update(hidden,searching,muted,accent)
+    sidebarControls=controls
+    return true
+}
 private var statusTarget: ChoiceTarget?
 private var statusItem: NSStatusItem?
 @_cdecl("bn_status") public func installStatus(_ choice:@escaping MenuChoice) -> Bool {
@@ -797,7 +866,7 @@ private final class QueryText:NSTextView {
         if string.isEmpty{
             let attrs:[NSAttributedString.Key:Any]=[.font:font ?? NSFont.systemFont(ofSize:14),.foregroundColor:NSColor.secondaryLabelColor]
             let size=hint.size(withAttributes:attrs)
-            hint.draw(at:NSPoint(x:englishUI ? 6:max(6,bounds.width-size.width-7),y:4),withAttributes:attrs)
+            hint.draw(at:NSPoint(x:englishUI ? 9:max(9,bounds.width-size.width-9),y:4),withAttributes:attrs)
         }
     }
     func send(_ code:Int){string.withCString{callback?(generation,$0,code)}}
@@ -825,14 +894,17 @@ private final class QueryBox:NSScrollView{
 private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:TextChange)->UnsafeMutableRawPointer{
     let box=QueryBox(frame:NSRect(x:0,y:0,width:220,height:30))
     box.drawsBackground=false
+    box.wantsLayer=true
+    box.layer?.cornerRadius=7
+    box.layer?.masksToBounds=true
     let field=box.field
     field.isRichText=false
     field.isEditable=true
     field.allowsUndo=true
-    field.font=NSFont.systemFont(ofSize:14)
+    field.font=NSFont(name:"Vazirmatn-Regular",size:13) ?? NSFont.systemFont(ofSize:13)
     field.textColor=NSColor.labelColor
     field.drawsBackground=false
-    field.textContainerInset=NSSize(width:2,height:4)
+    field.textContainerInset=NSSize(width:4,height:4)
     field.autoresizingMask=[.width]
     field.textContainer?.widthTracksTextView=true
     field.textContainer?.maximumNumberOfLines=1

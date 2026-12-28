@@ -1,4 +1,12 @@
 use super::*;
+// Shared layout dimensions for the window, editor and recording controls.
+const SIDEBAR_WIDTH: f32 = 244.;
+const SIDEBAR_ROW: f32 = 32.;
+const PILL_ACTION: f32 = 34.;
+fn sheet_margin(compact: bool) -> f32 {
+    if compact { 20. } else { 32. }
+}
+
 pub(super) fn time(seconds: f32) -> String {
     let s = seconds as u32;
     digits(format!("{}:{:02}", s / 60, s % 60))
@@ -24,9 +32,9 @@ pub fn action(id: &'static str, label: &str, glyph: &str) -> Stateful<Div> {
         .items_center()
         .gap_2()
         .child(icon(glyph).text_color(rgb(match id {
-            "record" => palette().on_accent,
+            "record" => 0xffffff,
             "import" => palette().paper,
-            "new" | "copy" | "play" | "export" => palette().accent,
+            "copy" | "play" | "export" => palette().accent,
             _ => palette().ink,
         })))
 }
@@ -45,9 +53,125 @@ pub fn digits(text: impl ToString) -> String {
         })
         .collect()
 }
+// Every fixed sidebar action uses the same hit area and icon column. Keep
+// shortcuts in their own LTR text run so the Persian label can't reorder them.
+fn sidebar_row(
+    id: &'static str,
+    label: &'static str,
+    glyph: &str,
+    selected: bool,
+) -> Stateful<Div> {
+    let p = palette();
+    let accent = selected || id == "new";
+    div()
+        .id(id)
+        .w_full()
+        .h(px(SIDEBAR_ROW))
+        .flex_none()
+        .flex()
+        .when(!i18n::english(), |d| d.flex_row_reverse())
+        .items_center()
+        .gap(px(9.))
+        .px(px(10.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .text_size(px(13.5))
+        .line_height(px(20.))
+        .font_weight(if accent {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(rgb(if accent { p.accent } else { p.ink }))
+        .when(selected, |d| d.bg(rgb(p.selected)))
+        .when(!selected, |d| d.hover(|s| s.bg(rgb(p.hover))))
+        .active(|s| s.bg(rgb(p.selected)))
+        .child(
+            icon(glyph)
+                .size(px(16.))
+                .text_color(rgb(if accent { p.accent } else { p.muted })),
+        )
+        .child(div().truncate().child(label))
+}
+fn shortcut_hint(label: String) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .when(!i18n::english(), |d| d.text_left())
+        .when(i18n::english(), |d| d.text_right())
+        .text_color(rgb(palette().muted))
+        .text_size(px(11.5))
+        .font_weight(FontWeight::NORMAL)
+        .child(label)
+}
 impl Desktop {
+    fn nav(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                sidebar_row("new", i18n::tr("برگه جدید"), "plus", false)
+                    .child(shortcut_hint(
+                        if cfg!(target_os = "macos") {
+                            "⌘ N"
+                        } else {
+                            "Ctrl + N"
+                        }
+                        .into(),
+                    ))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.new_sheet();
+                        cx.notify()
+                    })),
+            )
+            .children(
+                [
+                    (Pane::Tags, "tags-nav", "برچسب‌ها", "tag"),
+                    (Pane::People, "people-nav", "افراد", "people"),
+                    (Pane::Dictations, "history-nav", "تاریخچهٔ دیکته", "history"),
+                    (Pane::Recovery, "recover-nav", "بازیابی ضبط‌ها", "recover"),
+                ]
+                .into_iter()
+                .filter(|(pane, ..)| *pane != Pane::Recovery || !self.pending.is_empty())
+                .map(|(pane, id, label, glyph)| {
+                    let selected = self.org.pane == pane;
+                    sidebar_row(id, i18n::tr(label), glyph, selected)
+                        .when(pane == Pane::Recovery, |d| {
+                            d.child(div().flex_1()).child(
+                                div()
+                                    .px_1p5()
+                                    .min_w(px(20.))
+                                    .h(px(20.))
+                                    .text_center()
+                                    .rounded_full()
+                                    .bg(rgb(palette().line))
+                                    .text_size(px(11.))
+                                    .text_color(rgb(palette().ink))
+                                    .child(digits(self.pending.len())),
+                            )
+                        })
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            // A second click returns to the last sheet, including a blank draft.
+                            s.panel(if selected && s.org.group.is_none() {
+                                Pane::Project
+                            } else {
+                                pane
+                            });
+                            cx.notify()
+                        }))
+                }),
+            )
+    }
     fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let rec = self.stop.is_some();
+        let tint = if rec {
+            palette().warning
+        } else {
+            palette().accent
+        };
 
         let mut label = if rec {
             crate::i18n::tr("توقف ضبط").to_owned()
@@ -70,7 +194,7 @@ impl Desktop {
             .flex()
             .flex_none()
             .items_center()
-            .px_6()
+            .px(px(sheet_margin(compact)))
             .py_4()
             .gap_3()
             .child(
@@ -78,7 +202,7 @@ impl Desktop {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap_1()
+                    .gap(px(6.))
                     .bg(rgb(palette().raised))
                     .border_1()
                     .border_color(rgb(palette().line))
@@ -97,6 +221,11 @@ impl Desktop {
                         .flex()
                         .items_center()
                         .gap_1()
+                        .when(!i18n::english(), |d| d.flex_row_reverse())
+                        .h(px(PILL_ACTION))
+                        .py_0()
+                        .px_2()
+                        .text_size(px(13.))
                         .rounded_full()
                         .text_color(rgb(palette().muted))
                         .when(!compact, |d| d.child(icon("down")))
@@ -126,23 +255,33 @@ impl Desktop {
                                 .flex()
                                 .items_center()
                                 .rounded_full()
-                                .bg(rgb(if rec {
-                                    palette().warning
-                                } else {
-                                    palette().accent
-                                }))
-                                .text_color(rgb(palette().on_accent))
+                                .h(px(PILL_ACTION))
+                                .bg(rgb(tint))
+                                .shadow(vec![
+                                    BoxShadow::new(px(0.), px(2.), rgb(tint).opacity(0.38).into())
+                                        .blur_radius(px(10.)),
+                                    BoxShadow::new(px(0.), px(0.), rgba(0xffffff40).into())
+                                        .spread_radius(px(1.))
+                                        .inset(),
+                                ])
+                                .text_color(rgb(0xffffff))
                                 .when(!rec, |d| {
                                     d.child(
                                         div()
                                             .id("apps")
-                                            .px_2()
-                                            .py_2()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .w(px(28.))
+                                            .h(px(32.))
                                             .rounded_full()
                                             .cursor_pointer()
                                             .hover(|v| v.bg(rgb(palette().active)))
+                                            .active(|v| v.bg(rgba(0x00000026)))
                                             .child(
-                                                icon("down").text_color(rgb(palette().on_accent)),
+                                                icon("down")
+                                                    .size(px(15.))
+                                                    .text_color(rgb(0xffffff)),
                                             )
                                             .on_click(cx.listener(|s, _, _, cx| {
                                                 if !s.active() {
@@ -151,7 +290,7 @@ impl Desktop {
                                                 }
                                             })),
                                     )
-                                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().divider)))
+                                    .child(div().w(px(1.)).h(px(16.)).bg(rgba(0xffffff59)))
                                 })
                                 .child(
                                     action(
@@ -160,9 +299,15 @@ impl Desktop {
                                         if rec { "stop" } else { self.mode.icon() },
                                     )
                                     .rounded_full()
+                                    .h(px(32.))
+                                    .py_0()
+                                    .gap(px(6.))
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .hover(move |v| {
                                         v.bg(rgb(if rec { 0xa62626 } else { palette().active }))
                                     })
+                                    .active(|v| v.bg(rgba(0x00000026)))
                                     .on_click(cx.listener(
                                         |s, _, _, cx| {
                                             s.record(cx);
@@ -174,10 +319,16 @@ impl Desktop {
                     })
                     .child(
                         action("import", crate::i18n::tr("افزودن فایل"), "clip")
+                            .h(px(PILL_ACTION))
+                            .py_0()
+                            .gap(px(6.))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .bg(rgb(palette().ink))
                             .text_color(rgb(palette().paper))
                             .rounded_full()
                             .hover(|v| v.bg(rgb(palette().inverted)))
+                            .active(|v| v.opacity(0.82))
                             .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
                     ),
             )
@@ -186,6 +337,7 @@ impl Desktop {
                 d.child(
                     div()
                         .id("share-pill")
+                        .h(px(PILL_ACTION + 6.))
                         .flex_none()
                         .flex()
                         .gap_2()
@@ -197,7 +349,7 @@ impl Desktop {
                         .border_1()
                         .border_color(rgb(palette().line))
                         .shadow_sm()
-                        .text_sm()
+                        .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(if can_share {
                             palette().accent
@@ -212,7 +364,8 @@ impl Desktop {
                         })))
                         .when(can_share, |d| {
                             d.cursor_pointer()
-                                .hover(|v| v.bg(rgb(palette().selected)))
+                                .hover(|v| v.bg(rgb(palette().hover)))
+                                .active(|v| v.bg(rgb(palette().selected)))
                                 .on_click(cx.listener(|s, _, _, cx| s.popup(true, cx)))
                         }),
                 )
@@ -590,6 +743,8 @@ impl Render for Desktop {
                         .px_2()
                         .pt_2()
                         .pb_1()
+                        .text_size(px(11.5))
+                        .line_height(px(17.))
                         .child(period)
                         .into_any_element(),
                 );
@@ -604,7 +759,7 @@ impl Render for Desktop {
                 .filter(|v| !v.is_empty())
                 .unwrap_or(&entry.excerpt)
                 .clone();
-            let selected = current == Some(entry.id);
+            let selected = self.org.pane == Pane::Project && current == Some(entry.id);
             #[cfg(target_os = "macos")]
             let menu_entry = entry.clone();
             items.push(
@@ -612,13 +767,15 @@ impl Render for Desktop {
                     .id(("item", entry.id as usize))
                     .rounded_md()
                     .mb_1()
-                    .p_2()
+                    .px(px(10.))
+                    .py(px(6.))
                     .cursor_pointer()
                     .when(selected, |d| {
                         d.bg(rgb(palette().selected))
                             .text_color(rgb(palette().accent))
                     })
-                    .hover(|d| d.bg(rgb(palette().hover)))
+                    .when(!selected, |d| d.hover(|h| h.bg(rgb(palette().hover))))
+                    .active(|s| s.bg(rgb(palette().selected)))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |s, _, _, cx| {
@@ -629,12 +786,20 @@ impl Render for Desktop {
                             cx.stop_propagation();
                         }),
                     )
-                    .child(div().text_sm().truncate().child(entry.title.clone()))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .line_height(px(20.))
+                            .truncate()
+                            .child(entry.title.clone()),
+                    )
                     .when(!preview.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_xs()
-                                .mt_1()
+                                .text_size(px(12.))
+                                .line_height(px(18.))
+                                .mt(px(1.))
                                 .text_color(rgb(palette().muted))
                                 .truncate()
                                 .child(preview),
@@ -647,10 +812,21 @@ impl Render for Desktop {
                     .into_any_element(),
             );
         }
-        let controls = div().flex().gap_1().items_center().child(
-            button("sidebar", "")
-                .p_2()
-                .child(icon("sidebar"))
+        #[cfg(target_os = "macos")]
+        let native_header = editor::sidebar(self);
+        #[cfg(not(target_os = "macos"))]
+        let native_header = false;
+        let controls = div().flex().items_center().child(
+            div()
+                .id("sidebar")
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|v| v.bg(rgb(palette().hover)))
+                .child(icon("sidebar").size(px(16.)))
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.org.hidden = !s.org.hidden;
                     if s.org.hidden {
@@ -661,9 +837,16 @@ impl Render for Desktop {
         );
         #[cfg(target_os = "macos")]
         let controls = controls.child(
-            button("search", "")
-                .p_2()
-                .child(icon("search"))
+            div()
+                .id("search")
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|v| v.bg(rgb(palette().hover)))
+                .child(icon("search").size(px(16.)))
                 .on_click(cx.listener(|s, _, w, cx| s.toggle_search(w, cx))),
         );
         let mut search_view = None::<AnyElement>;
@@ -679,6 +862,16 @@ impl Render for Desktop {
                     .into_any_element(),
             );
         }
+        let compact = window.viewport_size().width < px(940.);
+        let sidebar_space = if !self.org.hidden {
+            SIDEBAR_WIDTH
+        } else if native_header {
+            0.
+        } else {
+            41.
+        };
+        let paper_width =
+            window.viewport_size().width - px(sidebar_space + sheet_margin(compact) * 2. + 58.);
         self.commands(cx)
             .size_full()
             .flex()
@@ -727,55 +920,103 @@ impl Render for Desktop {
                 .absolute()
                 .size_0()
             })
-            .when(self.org.hidden, |d| {
+            .when(self.org.hidden && !native_header, |d| {
                 d.child(
-                    div().pt_2().pr_2().child(
-                        button("show-sidebar", "")
-                            .p_2()
-                            .child(icon("sidebar"))
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.org.hidden = false;
-                                cx.notify()
-                            })),
-                    ),
+                    div()
+                        .pt(px(if cfg!(target_os = "macos") && i18n::english() {
+                            55.
+                        } else {
+                            10.
+                        }))
+                        .pr_2()
+                        .child(
+                            button("show-sidebar", "")
+                                .p_2()
+                                .child(icon("sidebar"))
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.org.hidden = false;
+                                    cx.notify()
+                                })),
+                        ),
                 )
             })
             .when(!self.org.hidden, |d| {
                 d.child(
                     div()
-                        .w(px(248.))
-                        .text_right()
+                        .w(px(SIDEBAR_WIDTH))
+                        .when(!i18n::english(), |d| d.text_right())
                         .flex_none()
                         .h_full()
                         .bg(rgb(palette().sidebar))
-                        .border_l_1()
+                        .when(!i18n::english(), |d| d.border_l_1())
+                        .when(i18n::english(), |d| d.border_r_1())
                         .border_color(rgb(palette().line))
                         .flex()
                         .flex_col()
-                        .p_3()
+                        .px(px(10.))
+                        .pb(px(10.))
+                        .when(
+                            !native_header && i18n::english() && cfg!(target_os = "macos"),
+                            |d| d.pt(px(48.)),
+                        )
                         .child(
                             div()
                                 .flex()
+                                .flex_none()
+                                .h(px(52.))
                                 .items_center()
                                 .justify_between()
-                                .mb_2()
-                                .child(crate::i18n::tr("باب‌نویس"))
-                                .child(controls),
+                                .when(native_header && i18n::english(), |d| d.justify_end().pr_2())
+                                .child(
+                                    div()
+                                        .pl(px(10.))
+                                        .text_size(px(14.))
+                                        .line_height(px(20.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(i18n::tr("باب‌نویس")),
+                                )
+                                .when(!native_header, |d| d.child(controls)),
+                        )
+                        .child(self.nav(cx))
+                        .child(
+                            div()
+                                .flex_none()
+                                .h(px(1.))
+                                .mx_2()
+                                .my_2()
+                                .bg(rgb(palette().line)),
                         )
                         .children(search_view)
-                        .child(self.nav(cx))
-                        .when(!self.pending.is_empty(), |d| {
+                        .when_some(self.org.group.as_ref(), |d, (person, name)| {
                             d.child(
-                                button(
-                                    "recovery",
-                                    digits(format!("بازیابی  ·  {}", self.pending.len())),
-                                )
-                                .on_click(cx.listener(
-                                    |s, _, _, cx| {
-                                        s.panel(Pane::Recovery);
+                                div()
+                                    .id("clear-group")
+                                    .cursor_pointer()
+                                    .flex()
+                                    .flex_none()
+                                    .when(!i18n::english(), |v| v.flex_row_reverse())
+                                    .items_center()
+                                    .gap_2()
+                                    .h(px(28.))
+                                    .px_2()
+                                    .rounded_md()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(palette().accent))
+                                    .bg(rgb(palette().selected))
+                                    .hover(|v| v.bg(rgb(palette().hover)))
+                                    .child(
+                                        icon(if *person { "people" } else { "tag" }).size(px(14.)),
+                                    )
+                                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                                    .child("×")
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        if s.org.pane == Pane::Project {
+                                            s.org.group = None;
+                                        } else {
+                                            s.panel(Pane::Project);
+                                        }
                                         cx.notify()
-                                    },
-                                )),
+                                    })),
                             )
                         })
                         .child(
@@ -787,37 +1028,41 @@ impl Render for Desktop {
                                 .children(items),
                         )
                         .child(
-                            action(
+                            div()
+                                .flex_none()
+                                .h(px(1.))
+                                .mx_2()
+                                .my_2()
+                                .bg(rgb(palette().line)),
+                        )
+                        .child(
+                            sidebar_row(
                                 "dictate",
                                 if self.mic.is_some() {
-                                    crate::i18n::tr("پایان دیکته")
+                                    i18n::tr("پایان دیکته")
                                 } else {
-                                    crate::i18n::tr("دیکته")
+                                    i18n::tr("دیکته")
                                 },
                                 "mic",
+                                self.mic.is_some(),
                             )
-                            .justify_end()
+                            .when(self.hotkeys.is_some(), |d| {
+                                d.child(shortcut_hint(binding::label(self.binding)))
+                            })
                             .on_click(cx.listener(|s, _, _, cx| s.dictate(false, cx))),
                         )
                         .child(
-                            action("settings", crate::i18n::tr("تنظیمات"), "settings")
-                                .justify_end()
+                            sidebar_row("settings", i18n::tr("تنظیمات"), "settings", false)
+                                .mt(px(2.))
+                                .child(shortcut_hint(
+                                    if cfg!(target_os = "macos") {
+                                        "⌘ ,"
+                                    } else {
+                                        "Ctrl + ,"
+                                    }
+                                    .into(),
+                                ))
                                 .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette().muted))
-                                .p_2()
-                                .child(if self.hotkeys.is_some() {
-                                    format!(
-                                        "{}   {}",
-                                        i18n::tr("دیکته"),
-                                        binding::label(self.binding)
-                                    )
-                                } else {
-                                    crate::i18n::tr("پردازش روی این دستگاه").to_owned()
-                                }),
                         ),
                 )
             })
@@ -829,7 +1074,7 @@ impl Render for Desktop {
                     .flex_col()
                     .h_full()
                     .when(cfg!(target_os = "macos"), |d| {
-                        d.child(div().flex_none().h(px(43.)).w_full().on_mouse_down(
+                        d.child(div().flex_none().h(px(72.)).w_full().on_mouse_down(
                             MouseButton::Left,
                             |e, w, _| {
                                 if e.click_count == 2 {
@@ -921,20 +1166,16 @@ impl Render for Desktop {
                         div()
                             .flex_1()
                             .min_h_0()
-                            .mx_6()
+                            .mx(px(sheet_margin(compact)))
                             .when(!cfg!(target_os = "macos"), |d| d.mt_5())
                             .rounded_xl()
                             .bg(rgb(palette().paper))
                             .border_1()
                             .border_color(rgb(palette().line))
                             .overflow_hidden()
-                            .child(self.content(
-                                window.viewport_size().width
-                                    - px(if self.org.hidden { 160. } else { 365. }),
-                                cx,
-                            )),
+                            .child(self.content(paper_width, cx)),
                     )
-                    .child(self.toolbar(window.viewport_size().width < px(940.), cx)),
+                    .child(self.toolbar(compact, cx)),
             )
             .when(cx.has_active_drag(), |d| {
                 d.child(

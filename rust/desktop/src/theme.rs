@@ -49,7 +49,6 @@ pub struct Palette {
     pub inverted: u32,
     pub on_accent: u32,
     pub warning: u32,
-    pub divider: u32,
 }
 const LIGHT: Palette = Palette {
     bg: 0xf4f6fb,
@@ -66,7 +65,6 @@ const LIGHT: Palette = Palette {
     inverted: 0x33394d,
     on_accent: 0xffffff,
     warning: 0xc73838,
-    divider: 0x8eaafa,
 };
 // Dark tokens match App/Design/Theme.swift.
 const NIGHT: Palette = Palette {
@@ -84,7 +82,6 @@ const NIGHT: Palette = Palette {
     inverted: 0xf8cfb4,
     on_accent: 0x141a2e,
     warning: 0xe5484d,
-    divider: 0xffbd97,
 };
 pub fn palette() -> &'static Palette {
     if DARK.get() { &NIGHT } else { &LIGHT }

@@ -460,7 +460,14 @@ impl Desktop {
                 }
                 11 => self.dictate(false, cx),
                 13 if !self.in_progress() => cx.quit(),
-                10 | 12 | 13 => {
+                #[cfg(target_os = "macos")]
+                15 => {
+                    self.org.hidden = !self.org.hidden;
+                    if self.org.hidden {
+                        self.clear_search();
+                    }
+                }
+                10 | 12 | 13 | 16 => {
                     if code == 13 {
                         self.state =
                             crate::i18n::tr("پیش از خروج کامل، ضبط یا پردازش را به پایان برسانید.")
@@ -475,6 +482,10 @@ impl Desktop {
                                 w.activate_window();
                                 if code == 12 {
                                     app.settings(w, cx)
+                                }
+                                #[cfg(target_os = "macos")]
+                                if code == 16 {
+                                    app.toggle_search(w, cx)
                                 }
                             });
                         }
@@ -1399,7 +1410,7 @@ fn main() -> Result<()> {
                 titlebar: Some(TitlebarOptions {
                     title: Some("باب‌نویس".into()),
                     appears_transparent: true,
-                    traffic_light_position: None,
+                    traffic_light_position: Some(point(px(19.), px(19.))),
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(760.), px(460.))),

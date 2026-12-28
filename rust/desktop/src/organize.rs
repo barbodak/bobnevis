@@ -84,62 +84,6 @@ impl Desktop {
         }
         self.reload_people()
     }
-    pub fn nav(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .mb_2()
-            .child(
-                view::action("new", crate::i18n::tr("برگه جدید"), "plus")
-                    .justify_end()
-                    .bg(rgb(palette().selected))
-                    .text_color(rgb(palette().accent))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.new_sheet();
-                        cx.notify()
-                    })),
-            )
-            .children(
-                [
-                    (Pane::Project, crate::i18n::tr("همهٔ برگه‌ها")),
-                    (Pane::Tags, crate::i18n::tr("برچسب‌ها")),
-                    (Pane::People, crate::i18n::tr("افراد")),
-                    (Pane::Dictations, crate::i18n::tr("تاریخچهٔ دیکته")),
-                ]
-                .into_iter()
-                .enumerate()
-                .filter(|(i, _)| {
-                    *i != 0
-                        || self.org.pane != Pane::Project
-                        || self.org.group.is_some()
-                        || !self.org.query.is_empty()
-                })
-                .map(|(i, (pane, label))| {
-                    div()
-                        .id(("nav", i))
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .text_sm()
-                        .cursor_pointer()
-                        .hover(|v| v.bg(rgb(palette().hover)))
-                        .when(self.org.pane == pane && self.org.group.is_none(), |v| {
-                            v.text_color(rgb(palette().accent))
-                        })
-                        .flex()
-                        .flex_row_reverse()
-                        .items_center()
-                        .gap_2()
-                        .child(view::icon(["folder", "tag", "people", "mic"][i]))
-                        .child(label)
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.panel(pane);
-                            cx.notify()
-                        }))
-                }),
-            )
-    }
     pub fn group(&mut self, name: String, person: bool) {
         if self.active() {
             return;

@@ -333,6 +333,31 @@ pub fn search(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<Native
     }
 }
 
+pub fn sidebar(app: &Desktop) -> bool {
+    unsafe extern "C" {
+        fn bn_sidebar(
+            choice: Choice,
+            english: bool,
+            hidden: bool,
+            search: bool,
+            muted: u32,
+            accent: u32,
+        ) -> bool;
+    }
+    if SENDER.get().is_none() {
+        let _ = SENDER.set(app.events.clone());
+    }
+    unsafe {
+        bn_sidebar(
+            menu_choice,
+            i18n::english(),
+            app.org.hidden,
+            app.org.search.is_some(),
+            palette().muted,
+            palette().accent,
+        )
+    }
+}
 pub fn install_status(events: async_channel::Sender<Event>) -> bool {
     unsafe extern "C" {
         fn bn_status(choice: Choice) -> bool;

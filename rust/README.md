@@ -23,7 +23,7 @@ See [Windows instructions and limitations](windows/README.md). In Git Bash with 
 
 ## Working with a sheet on macOS
 
-The [product decisions](../docs/Bobnevis-decisions.md) record the review choices. A new empty library opens a five-step tour. Skip it at any time or replay it from General settings. Command-F searches titles and transcripts, including later sections. The sidebar toggle is beside Search. Recent sheets are grouped by their last edit.
+The [product decisions](../docs/Bobnevis-decisions.md) record the review choices. A new empty library opens a five-step tour. Skip it at any time or replay it from General settings. Command-F searches titles and transcripts, including later sections. The sidebar toggle is beside Search. Search can reopen the collapsed sidebar. Recent sheets are grouped by their last edit. Select People, Tags or Dictation History again to return to the sheet. Use the × on a filter to clear it.
 
 - Command-N starts a new sheet. Type a title or leave the field to accept the current Persian calendar date. Return or Tab moves to the body. Blank drafts stay out of Recent.
 - Drop files onto the sheet or use Command-O. Each file or recording adds a section to the current sheet. All sections are editable in a single document. Right-click a sheet to rename it, suggest a title or remove it. The transcription preview shows at most 500 characters. The progress bars show an estimate when media duration is known.
