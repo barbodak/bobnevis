@@ -99,14 +99,17 @@ impl Document {
         }
         let start = index.saturating_sub(40);
         let end = (index + 41).min(self.spans.len());
-        let left = (start..index)
-            .rev()
-            .find(|&i| self.spans[i].1 > self.spans[i].0)?;
-        let right = (index + 1..end).find(|&i| self.spans[i].1 > self.spans[i].0)?;
+        let intact = |&i: &usize| self.spans[i].1 > self.spans[i].0;
+        let left = (start..index).rev().find(intact);
+        let right = (index + 1..end).find(intact);
+        // If a deletion leaves no phrase, keep the nearest available anchor.
+        let (Some(left), Some(right)) = (left, right) else {
+            return left.or(right).map(|i| self.spans[i]);
+        };
         let a = self.spans[left].1;
         let b = self.spans[right].0;
         if b <= a {
-            return None;
+            return Some(self.spans[left]);
         }
         // Never bisect a surrogate pair. Highlight the edited phrase as one unit.
         Some((a, b))
@@ -122,4 +125,10 @@ fn active_word_after_edit() {
     d.replace("one new 🌷 four".into());
     assert_eq!(d.playback_span(2), Some((3, 11)));
     assert_eq!(d.playback_span(3), Some((11, 15)));
+    d.replace("onefour".into());
+    assert_eq!(d.playback_span(2), Some((0, 3)));
+    d.replace("four".into());
+    assert_eq!(d.playback_span(0), Some((0, 4)));
+    d.replace(String::new());
+    assert_eq!(d.playback_span(0), None);
 }

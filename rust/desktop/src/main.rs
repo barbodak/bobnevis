@@ -924,17 +924,9 @@ impl Desktop {
         self.transcript = Some(t);
     }
     fn playing_word(&self, seconds: f32) -> Option<usize> {
-        let t = self.transcript.as_ref()?;
-        if self.order.is_empty() {
-            return t.marker_word(seconds);
-        }
-        let i = self.order.partition_point(|&i| t.words[i].start <= seconds);
-        self.order[..i]
-            .iter()
-            .rev()
-            .take(16)
-            .find(|&&i| t.words[i].end > seconds)
-            .copied()
+        self.transcript
+            .as_ref()?
+            .ordered_marker_word(seconds, &self.order)
     }
     fn select(&mut self, e: Entry) {
         if self.active() {

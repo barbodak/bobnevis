@@ -635,7 +635,8 @@ private final class SheetText: NSTextView {
             }
         }
         if !badges.isEmpty {refreshBadges()}
-        mark(nil,follow:false)
+        if playing && (textStorage?.length ?? 0)>0 {lastWidth = -1}
+        else {mark(nil,follow:false)}
         if hasMarkedText() { return }
         needsDisplay = true
         if let dateHint {
@@ -696,7 +697,8 @@ private final class SheetText: NSTextView {
         let origin=textContainerOrigin
         let textBox=layout.boundingRect(forGlyphRange:glyphs,in:container)
             .offsetBy(dx:origin.x,dy:origin.y)
-        guard textBox.width>0,textBox.height>0 else{marker.removeFromSuperlayer();return}
+        // Keep the previous frame until TextKit finishes laying out the next word.
+        guard textBox.width>0,textBox.height>0 else{lastWidth = -1;return}
         let box=textBox.insetBy(dx:-3,dy:0).integral
         if layer==nil{wantsLayer=true}
         let prior=marker.presentation()?.frame ?? marker.frame
@@ -724,11 +726,6 @@ private final class SheetText: NSTextView {
                 morph("position",frames.map{NSValue(point:CGPoint(x:$0.midX,y:$0.midY))})
                 morph("bounds",frames.map{NSValue(rect:CGRect(origin:.zero,size:$0.size))})
                 morph("cornerRadius",frames.map{NSNumber(value:Double(min($0.width,$0.height)*0.48))})
-            } else {
-                let appear=CABasicAnimation(keyPath:"opacity")
-                appear.fromValue=0.15
-                appear.duration=0.08
-                marker.add(appear,forKey:"opacity")
             }
         }
         CATransaction.commit()
@@ -839,6 +836,7 @@ private final class DocumentScroll: NSScrollView {
     let end=field.screenIndex(end,true)
     let count=field.textStorage?.length ?? 0
     let range = end>start && end<=count ? NSRange(location:start,length:end-start) : nil
+    if playing && range == nil && count > 0 && field.highlighted != nil {return}
     field.mark(range,follow:playing)
 }
 
@@ -982,7 +980,7 @@ func testDestination() {
     speech.refreshBadges()
     precondition(speech.plainText=="hello new world","\(speech.string) / \(speech.plainText) / \(speech.badges)")
     let rtl=SheetText(frame:NSRect(x:0,y:0,width:380,height:120))
-    rtl.string="سلام به شما"
+    rtl.string="سلام به شما\nدوباره"
     rtl.font=NSFont.systemFont(ofSize:17)
     rtl.alignment = .right
     rtl.baseWritingDirection = .rightToLeft
@@ -995,6 +993,11 @@ func testDestination() {
     precondition(bubble.frame.midX<beginning.midX && bubble.cornerRadius>6)
     if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         precondition(bubble.animation(forKey:"bounds") is CAKeyframeAnimation)
+    }
+    for word in ["دوباره","سلام"] {
+        rtl.mark((rtl.string as NSString).range(of:word),follow:false)
+        precondition(bubble === rtl.layer?.sublayers?.last)
+        precondition(bubble.opacity==1 && bubble.animation(forKey:"opacity")==nil)
     }
     rtl.mark(nil,follow:false)
     precondition(bubble.superlayer==nil)

@@ -38,19 +38,32 @@ impl Transcript {
         }
         text
     }
-    /// Bridge only small gaps between adjacent words for the visual playhead.
-    /// The recognizer's timings remain authoritative for seeking and subtitles.
+    /// Keep a visual anchor through silence, independent of subtitle timings.
     pub fn marker_word(&self, seconds: f32) -> Option<usize> {
-        let i = self
-            .words
-            .partition_point(|w| w.start <= seconds)
-            .checked_sub(1)?;
-        let word = &self.words[i];
-        let bridge = self
-            .words
-            .get(i + 1)
-            .is_some_and(|next| next.start - word.end <= 0.16);
-        (seconds < word.end || bridge).then_some(i)
+        if self.words.is_empty() || !seconds.is_finite() || seconds < 0. {
+            return None;
+        }
+        let started = self.words.partition_point(|w| w.start <= seconds);
+        Some(started.saturating_sub(1))
+    }
+
+    /// Mixed tracks can be displayed in a different order from their timestamps.
+    /// Prefer a still-speaking track during overlap, then hold the latest start.
+    pub fn ordered_marker_word(&self, seconds: f32, order: &[usize]) -> Option<usize> {
+        if order.is_empty() {
+            return self.marker_word(seconds);
+        }
+        if !seconds.is_finite() || seconds < 0. {
+            return None;
+        }
+        let started = order.partition_point(|&i| self.words[i].start <= seconds);
+        order[..started]
+            .iter()
+            .rev()
+            .take(16)
+            .find(|&&i| self.words[i].end > seconds)
+            .copied()
+            .or_else(|| order.get(started.saturating_sub(1)).copied())
     }
     pub fn active_word(&self, seconds: f32) -> Option<usize> {
         let index = self
@@ -382,14 +395,24 @@ mod tests {
         assert_eq!(t.text(), "One two");
         assert_eq!(t.active_word(1.5), None);
         assert_eq!(t.active_word(2.), Some(1));
-        assert_eq!(t.marker_word(1.05), None);
         let mut t = t;
-        t.words[1].start = 1.12;
+        t.duration = 20.;
+        t.words[0].start = 0.5;
+        t.words[1].start = 12.;
+        t.words[1].end = 13.;
         assert_eq!(t.marker_word(-0.2), None);
-        assert_eq!(t.active_word(1.05), None);
-        assert_eq!(t.marker_word(1.05), Some(0));
-        assert_eq!(t.marker_word(1.12), Some(1));
-        assert_eq!(t.marker_word(3.), None);
+        assert_eq!(t.active_word(8.), None);
+        for (time, word) in [(0., 0), (1., 0), (11.99, 0), (12., 1), (20., 1), (8., 0)] {
+            assert_eq!(t.ordered_marker_word(time, &[]), Some(word));
+        }
+        t.words.swap(0, 1);
+        for (time, word) in [(0., 1), (8., 1), (12., 0), (20., 0), (1., 1)] {
+            assert_eq!(t.ordered_marker_word(time, &[1, 0]), Some(word));
+        }
+        t.words[1].end = 15.;
+        assert_eq!(t.ordered_marker_word(14., &[1, 0]), Some(1));
+        t.words.clear();
+        assert_eq!(t.marker_word(0.), None);
     }
     #[test]
     #[ignore = "requires staged speech models and the local fixture"]
