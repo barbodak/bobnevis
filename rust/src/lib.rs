@@ -4,6 +4,7 @@ pub mod document;
 pub mod library;
 pub mod people;
 pub mod title;
+pub mod writing;
 use anyhow::{Context, Result, anyhow, ensure};
 use flate2::read::GzDecoder;
 use std::{
@@ -125,6 +126,37 @@ impl Engine {
         progress: impl FnMut(f64, &[Word]),
     ) -> Result<Transcript> {
         self.run(|emit| audio::decode(path, emit), progress, language)
+    }
+    pub fn raw_track(
+        &mut self,
+        path: &Path,
+        language: &str,
+        progress: impl FnMut(f64, &[Word]),
+    ) -> Result<Transcript> {
+        self.run(
+            |emit| {
+                let mut file = File::open(path)?;
+                let mut left = file.metadata()?.len() / 4;
+                let mut bytes = vec![0; 320000];
+                let mut count = 0;
+                while left > 0 {
+                    let n = left.min(80000) as usize;
+                    file.read_exact(&mut bytes[..n * 4])?;
+                    let block: Vec<_> = bytes[..n * 4]
+                        .chunks_exact(4)
+                        .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
+                        .collect();
+                    count += n;
+                    left -= n as u64;
+                    if !emit(&block) {
+                        break;
+                    }
+                }
+                Ok(count)
+            },
+            progress,
+            language,
+        )
     }
     /// Accept 16 kHz microphone blocks. The caller ends the session by closing
     /// the iterator. Partial hypotheses belong to the HUD only.

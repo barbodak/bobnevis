@@ -18,13 +18,16 @@ pub struct Microphone {
     stream: cpal::Stream,
     data: Arc<Mutex<Buffer>>,
 
+    #[cfg(not(target_os = "macos"))]
     pub shortcut: bool,
 }
 impl Microphone {
     pub fn start(shortcut: bool) -> Result<Self> {
+        #[cfg(target_os = "macos")]
+        let _ = shortcut;
         let device = cpal::default_host()
             .default_input_device()
-            .context("میکروفون پیدا نشد.")?;
+            .context(crate::i18n::tr("میکروفون پیدا نشد."))?;
         let config = device.default_input_config()?;
         let data = Arc::new(Mutex::new(Buffer::default()));
         let stream = match config.sample_format() {
@@ -38,6 +41,7 @@ impl Microphone {
             stream,
             data,
 
+            #[cfg(not(target_os = "macos"))]
             shortcut,
         })
     }

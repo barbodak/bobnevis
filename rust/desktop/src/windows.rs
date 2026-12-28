@@ -13,15 +13,23 @@ pub fn popup(share: bool, current: Mode) -> i32 {
     };
     let entries: &[(usize, &str)] = if share {
         &[
-            (5, "کپی متن"),
-            (4, "خروجی مارک‌داون"),
-            (6, "زیرنویس برگه (SRT)"),
+            (
+                8,
+                if crate::i18n::english() {
+                    "Word highlights (ASS)"
+                } else {
+                    "زیرنویس واژه‌به‌واژه (ASS)"
+                },
+            ),
+            (5, crate::i18n::tr("کپی متن")),
+            (4, crate::i18n::tr("خروجی مارک‌داون")),
+            (6, crate::i18n::tr("زیرنویس برگه (SRT)")),
         ]
     } else {
         &[
-            (1, "میکروفون"),
-            (2, "صدای سیستم (همهٔ برنامه‌ها)"),
-            (3, "میکروفون و صدای سیستم (همهٔ برنامه‌ها)"),
+            (1, crate::i18n::tr("میکروفون")),
+            (2, crate::i18n::tr("صدای سیستم (همهٔ برنامه‌ها)")),
+            (3, crate::i18n::tr("میکروفون و صدای سیستم (همهٔ برنامه‌ها)")),
         ]
     };
     // TrackPopupMenu runs on the owner thread. The OS copies each string during AppendMenuW.
@@ -197,4 +205,86 @@ pub fn capture(
         bail!(e)
     }
     Ok(())
+}
+
+// Use the focused Win32 edit control directly. Don't type into the foreground
+// app generally, and don't replay an uncertain write after a timeout.
+#[derive(Clone, Copy, PartialEq)]
+struct Destination {
+    pid: u32,
+    hwnd: usize,
+    caret: usize,
+}
+thread_local! {static DEST:std::cell::Cell<Option<Destination>>=const{std::cell::Cell::new(None)};}
+fn focused() -> Option<Destination> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if GetGUIThreadInfo(0, &mut info) == 0 || info.hwndFocus.is_null() {
+            return None;
+        }
+        let hwnd = info.hwndFocus;
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(hwnd, buf.as_mut_ptr(), 64).max(0) as usize;
+        let kind = String::from_utf16_lossy(&buf[..n]).to_ascii_lowercase();
+        if !matches!(
+            kind.as_str(),
+            "edit" | "richedit20w" | "richedit50w" | "richeditd2dpt"
+        ) {
+            return None;
+        }
+        if GetWindowLongW(hwnd, GWL_STYLE) & (ES_PASSWORD | ES_READONLY | WS_DISABLED as i32) != 0 {
+            return None;
+        }
+        let mut selection = 0;
+        // EM_GETSEL returns -1 if either endpoint cannot be represented.
+        if SendMessageTimeoutW(hwnd, 0x00b0, 0, 0, SMTO_ABORTIFHUNG, 120, &mut selection) == 0
+            || selection >= u32::MAX as usize
+            || (selection & 65535) != (selection >> 16)
+        {
+            return None;
+        }
+        Some(Destination {
+            pid,
+            hwnd: hwnd as usize,
+            caret: selection,
+        })
+    }
+}
+pub fn target() -> i32 {
+    let dest = focused();
+    DEST.with(|v| v.set(dest));
+    dest.map_or(0, |v| v.pid as i32)
+}
+pub fn insert(pid: i32, text: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let Some(dest) = DEST.with(|v| v.take()) else {
+        return false;
+    };
+    if pid <= 0 || pid as u32 != dest.pid || text.contains('\0') {
+        return false;
+    }
+    let wide: Vec<_> = text.encode_utf16().chain([0]).collect();
+    if focused() != Some(dest) {
+        return false;
+    }
+    let mut result = 0;
+    // EM_REPLACESEL, with undo.
+    unsafe {
+        SendMessageTimeoutW(
+            dest.hwnd as _,
+            0x00c2,
+            1,
+            wide.as_ptr() as isize,
+            SMTO_ABORTIFHUNG,
+            180,
+            &mut result,
+        ) != 0
+    }
 }

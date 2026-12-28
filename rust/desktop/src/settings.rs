@@ -13,6 +13,7 @@ struct Settings {
     focus: FocusHandle,
     tab: Tab,
     tour: Option<usize>,
+    clearing: bool,
     capturing: bool,
     message: String,
 }
@@ -42,7 +43,7 @@ impl Desktop {
                 window_min_size: Some(size(px(520.), px(400.))),
                 #[cfg(target_os = "macos")]
                 titlebar: Some(TitlebarOptions {
-                    title: Some("تنظیمات".into()),
+                    title: Some(crate::i18n::tr("تنظیمات").into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
@@ -50,13 +51,14 @@ impl Desktop {
             };
             let watcher = app.clone();
             let result = cx.open_window(opts, move |w, cx| {
-                w.set_window_title("تنظیمات");
+                w.set_window_title(crate::i18n::tr("تنظیمات"));
                 #[cfg(target_os = "macos")]
                 w.set_native_titlebar_visibility(true);
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     w.focus(&focus, cx);
                     cx.on_release(|s: &mut Settings, cx| {
+                        let _ = s.owner.update(cx, |app, cx| app.dismiss_preview(cx));
                         if s.capturing {
                             let _ = s.owner.update(cx, |app, cx| {
                                 let _ = app.bind(None);
@@ -77,6 +79,7 @@ impl Desktop {
                         focus,
                         tab: Tab::General,
                         tour: tour.then_some(0),
+                        clearing: false,
                         capturing: false,
                         message: String::new(),
                     }
@@ -139,13 +142,23 @@ impl Settings {
         let res = self
             .owner
             .update(cx, |s, cx| -> Result<()> {
-                anyhow::ensure!(!s.in_progress(), "بعد از پایان کار جاری دوباره تلاش کنید.");
+                anyhow::ensure!(
+                    !s.in_progress(),
+                    crate::i18n::tr("بعد از پایان کار جاری دوباره تلاش کنید.")
+                );
                 if key == "trigger"
                     && value != "off"
                     && s.hotkeys.is_none()
                     && std::env::var_os("BOBNEVIS_PREVIEW").is_none()
                 {
                     s.hotkeys = Some(shortcuts(s.events.clone(), s.binding)?);
+                }
+                #[cfg(target_os = "macos")]
+                if key == "login" {
+                    anyhow::ensure!(
+                        editor::login(if value == "on" { 1 } else { 0 }) >= 0,
+                        crate::i18n::tr("تغییر ورود خودکار انجام نشد.")
+                    );
                 }
                 s.db.remember(key, value)?;
                 match key {
@@ -164,6 +177,17 @@ impl Settings {
                     "history" => {}
                     "output" => s.voice.output = value.into(),
                     "silence" => s.voice.silence = value.parse()?,
+                    "family" | "weight" | "size" | "ui" => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            s.editor = None;
+                            editor::configure_font(&s.db);
+                        }
+                        if key == "ui" {
+                            i18n::set(value == "en");
+                        }
+                    }
+                    "login" | "auto_srt" | "digits" | "spacing" => {}
                     _ => unreachable!(),
                 }
                 cx.notify();
@@ -225,36 +249,95 @@ impl Settings {
     fn general(&self, app: &Desktop, cx: &Context<Self>) -> Div {
         let size = app.db.usage().unwrap_or(0) as f64 / 1e9;
         let gb = digits(format!("{size:.2}"));
+        let (family, weight, size) = font_values(&app.db);
+        let controls = &[
+            ("on", crate::i18n::tr("روشن")),
+            ("off", crate::i18n::tr("خاموش")),
+        ];
+        let count = app
+            .history
+            .iter()
+            .filter(|e| e.recording && !e.archived && e.path.is_file())
+            .count();
+        let login = "off";
+        #[cfg(target_os = "macos")]
+        let login = if editor::login(-1) == 1 { "on" } else { login };
+        let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
+        let target = bounds.clone();
         let keys = [
-            ("برگه جدید", "⌘ N"),
-            ("افزودن فایل", "⌘ O"),
-            ("ذخیره", "⌘ S"),
-            ("خروجی مارک‌داون", "⌘ E"),
-            ("برچسب‌های برگه", "⌘ I"),
-            ("تنظیمات", "⌘ ,"),
+            (crate::i18n::tr("برگه جدید"), "⌘ N"),
+            (crate::i18n::tr("افزودن فایل"), "⌘ O"),
+            (crate::i18n::tr("ذخیره"), "⌘ S"),
+            (crate::i18n::tr("خروجی مارک‌داون"), "⌘ E"),
+            (crate::i18n::tr("برچسب‌های برگه"), "⌘ I"),
+            (crate::i18n::tr("تنظیمات"), "⌘ ,"),
             #[cfg(any(windows, target_os = "macos"))]
-            ("انتخاب منبع", "⇧ ⌘ R"),
+            (crate::i18n::tr("انتخاب منبع"), "⇧ ⌘ R"),
             #[cfg(any(windows, target_os = "macos"))]
-            ("شروع و توقف ضبط", "⌘ R"),
-            ("پخش و مکث", "⌘ ↩"),
-            ("بازگشت", "Esc"),
+            (crate::i18n::tr("شروع و توقف ضبط"), "⌘ R"),
+            (crate::i18n::tr("پخش و مکث"), "⌘ ↩"),
+            (crate::i18n::tr("بازگشت"), "Esc"),
         ];
         div().flex().flex_col().gap_3()
-        .child(group().child(self.choices("appearance","ظاهر برنامه",app.appearance.key(),
-            &[("system","سیستم"),("light","روشن"),("dark","تیره")],cx))
+        .child(group().child(self.choices("ui",crate::i18n::tr("زبان برنامه"),&pref(&app.db,"ui","fa"),&[("fa",crate::i18n::tr("فارسی")),("en","English")],cx))
+            .when(cfg!(target_os="macos"),|d|d.child(self.choices("login",crate::i18n::tr("اجرا هنگام ورود"),login,controls,cx)))
+            .child(self.choices("appearance",crate::i18n::tr("ظاهر برنامه"),app.appearance.key(),
+            &[("system",crate::i18n::tr("سیستم")),("light",if i18n::english(){"Light"}else{"روشن"}),("dark",crate::i18n::tr("تیره"))],cx))
             .when(cfg!(any(windows,target_os="macos")),|d|d.child(div().flex().items_center().justify_between()
                 .child(action("change-source",&app.source_name(),app.mode.icon()).bg(rgb(palette().bg))
                     .on_click(cx.listener(|s,_,_,cx|{let _=s.owner.update(cx,|app,cx|app.popup(false,cx));})))
-                .child("منبع ضبط"))))
-        .when(cfg!(target_os="macos"),|d|d.child(group().child(self.choices("limit","فضای ضبط‌ها",&app.org.limit.unwrap_or(0).to_string(),
-            &[("0","نامحدود"),("1000000000","۱ گیگ"),("5000000000","۵ گیگ"),("10000000000","۱۰ گیگ")],cx))
-            .child(hint(format!("مصرف فعلی {gb} گیگابایت است. ضبط‌های قدیمیِ مازاد به سطل زباله می‌روند.\nفایل‌های ورودی، ضبط‌های سنجاق‌شده، ناتمام و آخرین ضبط حفظ می‌شوند.")))))
-        .child(group().child(self.choices("language","زبان گفتار",&app.language,&[("auto","خودکار"),("fa","فارسی"),("en","انگلیسی")],cx)))
-        .when(cfg!(any(windows,target_os="macos")),|d| d.child(group().child(self.choices("duration","توقف خودکار ضبط",&app.limit_secs.to_string(),&[("3600","۱ ساعت"),("7200","۲ ساعت"),("14400","۴ ساعت"),("0","نامحدود")],cx))))
+                .child(crate::i18n::tr("منبع ضبط")))))
+        .when(cfg!(target_os="macos"),|d|d.child(group().child(self.choices("limit",crate::i18n::tr("فضای ضبط‌ها"),&app.org.limit.unwrap_or(0).to_string(),
+            &[("0",crate::i18n::tr("نامحدود")),("1000000000",crate::i18n::tr("۱ گیگ")),("5000000000",crate::i18n::tr("۵ گیگ")),("10000000000",crate::i18n::tr("۱۰ گیگ"))],cx))
+            .child(hint(if i18n::english(){format!("Using {gb} GB. Older recordings over the limit move to Trash. Imported files, pinned audio, unfinished recordings and the latest recording are kept.")}else{format!("مصرف فعلی {gb} گیگابایت است. ضبط‌های قدیمیِ مازاد به سطل زباله می‌روند.\nفایل‌های ورودی، ضبط‌های سنجاق‌شده، ناتمام و آخرین ضبط حفظ می‌شوند.")}))))
+        .child(group().child(self.choices("language",crate::i18n::tr("زبان گفتار"),&app.language,&[("auto",crate::i18n::tr("خودکار")),("fa",crate::i18n::tr("فارسی")),("en",crate::i18n::tr("انگلیسی"))],cx)))
+        .when(cfg!(any(windows,target_os="macos")),|d| d.child(group().child(self.choices("duration",crate::i18n::tr("توقف خودکار ضبط"),&app.limit_secs.to_string(),&[("3600",crate::i18n::tr("۱ ساعت")),("7200",crate::i18n::tr("۲ ساعت")),("14400",crate::i18n::tr("۴ ساعت")),("0",crate::i18n::tr("نامحدود"))],cx))))
         .child(group().child(div().flex().justify_between().items_center()
-            .child(action("tour","دیدن راهنما","info").bg(rgb(palette().selected)).on_click(cx.listener(|s,_,_,cx|{s.tour=Some(0);cx.notify()})))
-            .child("آشنایی با باب‌نویس")))
-        .child(heading("میان‌برهای صفحه‌کلید"))
+            .child(action("tour",crate::i18n::tr("دیدن راهنما"),"info").bg(rgb(palette().selected)).on_click(cx.listener(|s,_,_,cx|{s.tour=Some(0);cx.notify()})))
+            .child(crate::i18n::tr("آشنایی با باب‌نویس"))))
+        .child(group().child(self.choices("spacing",crate::i18n::tr("نیم‌فاصله"),&pref(&app.db,"spacing","on"),controls,cx))
+            .child(self.choices("digits",crate::i18n::tr("عددهای فارسی"),&pref(&app.db,"digits","on"),controls,cx))
+            .child(self.choices("auto_srt",crate::i18n::tr("ذخیرهٔ خودکار زیرنویس کنار ویدیو"),&pref(&app.db,"auto_srt","off"),controls,cx)))
+        .child(group().child(self.choices("family",crate::i18n::tr("قلم"),&family,&[("Vazirmatn",crate::i18n::tr("وزیرمتن")),("Estedad",crate::i18n::tr("استعداد")),("Shabnam",crate::i18n::tr("شبنم")),("IBMPlexSansArabic","IBM Plex")],cx))
+            .child(self.choices("weight",crate::i18n::tr("ضخامت"),&weight,&[("Thin",crate::i18n::tr("نازک")),("ExtraLight",crate::i18n::tr("خیلی سبک")),("Light",crate::i18n::tr("سبک")),("Regular",crate::i18n::tr("معمولی"))],cx))
+            .child(div().flex().gap_3().items_center()
+                .child(button("smaller","−").on_click(cx.listener(move|s,_,_,cx|s.apply("size",&(size-1.).max(13.).to_string(),cx))))
+                .child(digits(size))
+                .child(button("larger","+").on_click(cx.listener(move|s,_,_,cx|s.apply("size",&(size+1.).min(26.).to_string(),cx))))
+                .child(div().flex_1().h(px(24.)).id("font-size").relative().child(canvas(move |b,_,_|bounds.set(b),|_,_,_,_|{}).absolute().inset_0()).flex().items_center().cursor_pointer()
+                    .child(div().h(px(4.)).w_full().rounded_full().bg(rgb(palette().selected)).child(div().h_full().rounded_full().bg(rgb(palette().accent)).w(relative(((size-13.)/13.) as f32))))
+                    .on_click(cx.listener(move|s,event:&ClickEvent,_,cx|{
+                        let b=target.get();if b.size.width<=px(0.){return}
+                        let n=((event.position().x-b.origin.x)/b.size.width).clamp(0.,1.);
+                        s.apply("size",&(13.+13.*n).round().to_string(),cx);
+                    }))).child(crate::i18n::tr("اندازه")))
+            .child(div().p_3().text_center().font_family(if family=="IBMPlexSansArabic"{"IBM Plex Sans Arabic".to_string()}else{family}).font_weight(match weight.as_str(){"Thin"=>FontWeight::THIN,"ExtraLight"=>FontWeight::EXTRA_LIGHT,"Light"=>FontWeight::LIGHT,_=>FontWeight::NORMAL}).text_size(px(size as f32)).child("امروز یاد گرفتم   ·   A new idea  ۱۲۳")))
+        .when(cfg!(target_os="macos"),|d|d.child(group()
+            .child(div().flex().items_center().justify_between()
+                .child(button("open-audio",crate::i18n::tr("پوشهٔ ضبط‌ها")).on_click(cx.listener(|s,_,_,cx|{
+                    if let Some(owner)=s.owner.upgrade(){cx.open_with_system(&owner.read(cx).root.join("captures"));}
+                })))
+                .child(div().text_sm().child(format!("{} {}",digits(count),if i18n::english(){"recordings"}else{"ضبط"}))))
+            .child(button("clear-audio",if self.clearing{crate::i18n::tr("تأیید انتقال همهٔ ضبط‌ها به سطل زباله")}else{crate::i18n::tr("پاک کردن صدای ضبط‌ها")}).text_color(rgb(if count==0{palette().muted}else{palette().warning}))
+                .when(count>0,|d|d.on_click(cx.listener(|s,_,_,cx|{
+                    if !s.clearing{s.clearing=true;cx.notify();return}
+                    s.clearing=false;
+                    let result=s.owner.update(cx,|app,cx|->Result<()>{
+                        anyhow::ensure!(!app.in_progress(),crate::i18n::tr("ابتدا کار جاری را تمام کنید"));
+                        app.player=None;
+                        let mut failed=0;
+                        for e in app.history.iter().filter(|e|e.recording && !e.archived && e.path.is_file()){
+                            if app.db.archive_recording(e.id,&app.root.join("captures"),platform::trash).is_err(){failed+=1}
+                        }
+                        app.refresh()?;
+                        #[cfg(target_os="macos")]{app.editor=None;}
+                        cx.notify();anyhow::ensure!(failed==0,"{failed} فایل جابه‌جا نشد");Ok(())
+                    }).and_then(|v|v);
+                    s.message=result.err().map(|e|e.to_string()).unwrap_or_default();cx.notify()
+                }))))
+            .when(self.clearing,|d|d.child(hint(format!("{} ضبط، شامل سنجاق‌شده‌ها. متن‌ها و فایل‌های ورودی حفظ می‌شوند.",digits(count))))
+                .child(button("cancel-clear",crate::i18n::tr("لغو")).on_click(cx.listener(|s,_,_,cx|{s.clearing=false;cx.notify()}))))))
+        .child(heading(crate::i18n::tr("میان‌برهای صفحه‌کلید")))
         .child(group().children(keys.chunks(2).map(|pair|div().flex().gap_6().children(pair.iter().map(|&(label,key)|{
             div().flex_1().flex().text_sm().items_center().justify_between()
             .child(div().text_color(rgb(palette().accent)).child(if cfg!(target_os="macos"){key.to_string()}else{key.replace("⌘","Ctrl")}))
@@ -264,34 +347,38 @@ impl Settings {
     fn dictation(&self, app: &Desktop, cx: &Context<Self>) -> Div {
         let preview = std::env::var_os("BOBNEVIS_PREVIEW").is_some();
         let shortcut = if self.capturing {
-            "لغو".to_owned()
+            crate::i18n::tr("لغو").to_owned()
         } else {
             binding::label(app.binding)
         };
         let status = if preview {
-            "در پیش‌نمایش، میکروفون و میان‌بر سراسری خاموش‌اند."
+            crate::i18n::tr("در پیش‌نمایش، میکروفون و میان‌بر سراسری خاموش‌اند.")
         } else if app.voice.trigger == "off" {
-            "برای دیکته از دکمهٔ پایین برگه استفاده کنید."
+            crate::i18n::tr("برای دیکته از دکمهٔ نوار کناری استفاده کنید.")
         } else if app.hotkeys.is_none() {
-            "میان‌بر در دسترس نیست. از دکمهٔ دیکته استفاده کنید."
+            crate::i18n::tr("میان‌بر در دسترس نیست. از دکمهٔ دیکته استفاده کنید.")
         } else if app.voice.trigger == "hybrid" {
-            "یک ضربه برای شروع و یکی برای پایان. برای گفتار کوتاه نگه دارید و رها کنید."
+            crate::i18n::tr(
+                "یک ضربه برای شروع و یکی برای پایان. برای گفتار کوتاه نگه دارید و رها کنید.",
+            )
         } else if app.voice.trigger == "hold" {
-            "برای صحبت کلیدها را نگه دارید و برای پایان رها کنید."
+            crate::i18n::tr("برای صحبت کلیدها را نگه دارید و برای پایان رها کنید.")
         } else {
-            "یک بار برای شروع و بار دیگر برای پایان فشار دهید."
+            crate::i18n::tr("یک بار برای شروع و بار دیگر برای پایان فشار دهید.")
         };
         let destination = match app.voice.output.as_str() {
-            "copy" => "پس از پایان، متن جایگزین محتوای کلیپ‌بورد می‌شود.",
-            "review" => "متن را در نوار دیکته ببینید و در صورت نیاز کپی کنید.",
-            _ if cfg!(target_os = "macos") => {
-                "متن یک‌جا در کادر انتخاب‌شده هنگام پایان دیکته نوشته می‌شود. اگر نشد، کپی می‌شود."
-            }
-            _ => "دکمهٔ دیکته متن را به برگه اضافه می‌کند. در برنامه‌های دیگر از کپی استفاده کنید.",
+            "copy" => crate::i18n::tr("پس از پایان، متن جایگزین محتوای کلیپ‌بورد می‌شود."),
+            "review" => crate::i18n::tr("متن را در نوار دیکته ببینید و در صورت نیاز کپی کنید."),
+            _ if cfg!(target_os = "macos") => crate::i18n::tr(
+                "متن یک‌جا در کادر انتخاب‌شده هنگام پایان دیکته نوشته می‌شود. اگر نشد، کپی می‌شود.",
+            ),
+            _ => crate::i18n::tr(
+                "دکمهٔ دیکته متن را به برگه اضافه می‌کند. در برنامه‌های دیگر از کپی استفاده کنید.",
+            ),
         };
         let panel=div().flex().flex_col().gap_3()
-          .child(group().child(self.choices("trigger","شیوهٔ دیکته",&app.voice.trigger,
-            &[("hybrid","ضربه و نگه‌داشتن"),("hold","فقط نگه‌داشتن"),("toggle","یک فشار"),("off","بدون میان‌بر")],cx))
+          .child(group().child(self.choices("trigger",crate::i18n::tr("شیوهٔ دیکته"),&app.voice.trigger,
+            &[("hybrid",crate::i18n::tr("ضربه و نگه‌داشتن")),("hold",crate::i18n::tr("فقط نگه‌داشتن")),("toggle",crate::i18n::tr("یک فشار")),("off",crate::i18n::tr("بدون میان‌بر"))],cx))
             .child(div().flex().items_center().justify_between()
                 .child(button("binding",shortcut).bg(rgb(palette().selected)).text_color(rgb(palette().accent))
                 .on_click(cx.listener(|s,_,_,cx|{
@@ -304,28 +391,28 @@ impl Settings {
                         true
                     }).unwrap_or(false){
                         s.capturing=true;
-                        s.message="میان‌بر جدید را فشار دهید. برای لغو Esc را بزنید.".into();
-                    }else{s.message="پس از پایان ضبط دوباره تلاش کنید.".into()}
+                        s.message=crate::i18n::tr("میان‌بر جدید را فشار دهید. برای لغو Esc را بزنید.").into();
+                    }else{s.message=crate::i18n::tr("پس از پایان ضبط دوباره تلاش کنید.").into()}
                     cx.notify()
                 })))
                 .child(div().flex_1().min_w_0().pl_2().child(hint(status))))
                 .when(app.binding!=binding::default_key() && !app.in_progress(),|d|d.child(
-                  button("reset-binding","بازگشت به میان‌بر پیش‌فرض").on_click(cx.listener(|s,_,_,cx|s.finish_binding(Some(binding::default_key()),cx))))))
-          .child(group().child(self.choices("output","پس از دیکته",&app.voice.output,
-            &[("insert","درج متن"),("review","بازبینی"),("copy","کپی خودکار")],cx))
+                  button("reset-binding",crate::i18n::tr("بازگشت به میان‌بر پیش‌فرض")).on_click(cx.listener(|s,_,_,cx|s.finish_binding(Some(binding::default_key()),cx))))))
+          .child(group().child(self.choices("output",crate::i18n::tr("پس از دیکته"),&app.voice.output,
+            &[("insert",crate::i18n::tr("درج متن")),("copy",crate::i18n::tr("کپی خودکار"))],cx))
             .child(hint(destination))
-            .child(self.choices("silence","توقف بعد از سکوت",&app.voice.silence.to_string(),
-            &[("0","هرگز"),("2","۲ ثانیه"),("3","۳ ثانیه"),("5","۵ ثانیه")],cx))
-            .child(self.choices("sounds","صدای شروع و پایان",if app.voice.sounds{"on"}else{"off"},&[("on","روشن"),("off","خاموش")],cx))
-            .child(self.choices("history","نگهداری تاریخچهٔ دیکته",if app.db.keep_dictations().unwrap_or(true) {"on"} else {"off"},
-                &[("on","روشن"),("off","خاموش")],cx))
-            .child(hint("فقط متن دیکته روی این دستگاه ذخیره می‌شود. خاموش کردن، تاریخچهٔ قبلی را پاک نمی‌کند."))
-            .child(hint("صدا روی دستگاه پردازش می‌شود و ذخیره نمی‌شود. هر دیکته تا پنج دقیقه ادامه دارد.")));
+            .child(self.choices("silence",crate::i18n::tr("توقف بعد از سکوت"),&app.voice.silence.to_string(),
+            &[("0",crate::i18n::tr("هرگز")),("2",crate::i18n::tr("۲ ثانیه")),("3",crate::i18n::tr("۳ ثانیه")),("5",crate::i18n::tr("۵ ثانیه"))],cx))
+            .child(self.choices("sounds",crate::i18n::tr("صدای شروع و پایان"),if app.voice.sounds{"on"}else{"off"},&[("on",crate::i18n::tr("روشن")),("off",crate::i18n::tr("خاموش"))],cx))
+            .child(self.choices("history",crate::i18n::tr("نگهداری تاریخچهٔ دیکته"),if app.db.keep_dictations().unwrap_or(true) {"on"} else {"off"},
+                &[("on",crate::i18n::tr("روشن")),("off",crate::i18n::tr("خاموش"))],cx))
+            .child(hint(crate::i18n::tr("فقط متن دیکته روی این دستگاه ذخیره می‌شود. خاموش کردن، تاریخچهٔ قبلی را پاک نمی‌کند.")))
+            .child(hint(crate::i18n::tr("صدا روی دستگاه پردازش می‌شود و ذخیره نمی‌شود. هر دیکته تا پنج دقیقه ادامه دارد."))));
         #[cfg(target_os="macos")]
-        let panel=panel.child(hint(if editor::accessible() {"دسترسی لازم برای درج در برنامه‌های دیگر فعال است."}else{"برای درج در برنامه‌های دیگر، دسترسی Accessibility لازم است. در غیر این صورت متن کپی می‌شود."}));
+        let panel=panel.child(hint(if editor::accessible() {crate::i18n::tr("دسترسی لازم برای درج در برنامه‌های دیگر فعال است.")}else{crate::i18n::tr("برای درج در برنامه‌های دیگر، دسترسی Accessibility لازم است. در غیر این صورت متن کپی می‌شود.")}));
         #[cfg(target_os="macos")]
         let panel=panel.when(!preview && !editor::accessible(),|d| d.child(div().flex().justify_end().child(
-            button("accessibility","باز کردن تنظیمات دسترسی").text_color(rgb(palette().accent)).on_click(|_,_,cx|{
+            button("accessibility",crate::i18n::tr("باز کردن تنظیمات دسترسی")).text_color(rgb(palette().accent)).on_click(|_,_,cx|{
                 cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
             })
         )));
@@ -335,20 +422,20 @@ impl Settings {
                 .gap_3()
                 .justify_end()
                 .when(app.voice.last.is_some(), |d| {
-                    d.child(button("last", "کپی آخرین دیکته").on_click(cx.listener(
-                        |s, _, _, cx| {
+                    d.child(button("last", crate::i18n::tr("کپی آخرین دیکته")).on_click(
+                        cx.listener(|s, _, _, cx| {
                             if let Some(owner) = s.owner.upgrade()
                                 && let Some(text) = owner.read(cx).voice.last.clone()
                             {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                s.message = "کپی شد".into();
+                                s.message = crate::i18n::tr("کپی شد").into();
                                 cx.notify();
                             }
-                        },
-                    )))
+                        }),
+                    ))
                 })
                 .child(
-                    action("preview", "پیش‌نمایش نوار دیکته", "mic")
+                    action("preview", crate::i18n::tr("پیش‌نمایش نوار دیکته"), "mic")
                         .bg(rgb(palette().selected))
                         .on_click(cx.listener(|s, _, _, cx| {
                             let _ = s.owner.update(cx, |app, cx| app.preview_voice(cx));
@@ -356,33 +443,50 @@ impl Settings {
                 ),
         )
     }
-    fn about(&self) -> Div {
+    fn about(&self, cx: &Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
             .items_center()
             .gap_3()
             .pt_8()
-            .child(icon("wave").size(px(52.)).text_color(rgb(palette().accent)))
+            .child(icons::penguin(118.))
             .child(
                 div()
                     .text_3xl()
                     .font_weight(FontWeight::BOLD)
-                    .child("باب‌نویس"),
+                    .child(crate::i18n::tr("باب‌نویس")),
             )
             .child(hint(format!(
                 "Bobnevis  ·  {}  ·  {}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS
             )))
-            .child(
-                div()
-                    .mt_4()
-                    .text_center()
-                    .child("تبدیل گفتار فارسی و انگلیسی به متن روی دستگاه شما"),
-            )
+            .child(div().mt_4().text_center().child(crate::i18n::tr(
+                "تبدیل گفتار فارسی و انگلیسی به متن روی دستگاه شما",
+            )))
             .child(hint("Rust   ·   GPUI   ·   TinyASR   ·   Vazirmatn"))
             .child(hint("GPL-3.0-or-later"))
+            .when(cfg!(target_os = "macos"), |d| {
+                d.child(
+                    button(
+                        "copy-cli",
+                        crate::i18n::tr("کپی فرمان برای ابزارهای هوش مصنوعی"),
+                    )
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        if let Ok(path) = std::env::current_exe() {
+                            let exe = path.with_file_name("bobnevis-cli");
+                            cx.write_to_clipboard(ClipboardItem::new_string(format!(
+                                "'{}' --json ",
+                                exe.display().to_string().replace("'", "'\\''")
+                            )));
+                            s.message =
+                                crate::i18n::tr("مسیر فایل را به پایان فرمان اضافه کنید.").into();
+                            cx.notify()
+                        }
+                    })),
+                )
+            })
     }
 }
 impl Render for Settings {
@@ -400,7 +504,7 @@ impl Render for Settings {
         let content = match self.tab {
             Tab::General => self.general(app, cx),
             Tab::Dictation => self.dictation(app, cx),
-            Tab::About => self.about(),
+            Tab::About => self.about(cx),
         };
         div()
             .flex()
@@ -417,8 +521,10 @@ impl Render for Settings {
                 } else if let Some(key) = binding::parse(&event.keystroke) {
                     s.finish_binding(Some(key), cx)
                 } else {
-                    s.message =
-                        "از ترکیب یک حرف یا عدد با کلید کنترل، آلت یا فرمان استفاده کنید.".into();
+                    s.message = crate::i18n::tr(
+                        "از ترکیب یک حرف یا عدد با کلید کنترل، آلت یا فرمان استفاده کنید.",
+                    )
+                    .into();
                     cx.notify()
                 }
             }))
@@ -471,9 +577,9 @@ impl Render for Settings {
                             .py_2()
                             .children(
                                 [
-                                    (Tab::General, "عمومی", "settings"),
-                                    (Tab::Dictation, "دیکته", "mic"),
-                                    (Tab::About, "درباره", "info"),
+                                    (Tab::General, crate::i18n::tr("عمومی"), "settings"),
+                                    (Tab::Dictation, crate::i18n::tr("دیکته"), "mic"),
+                                    (Tab::About, crate::i18n::tr("درباره"), "info"),
                                 ]
                                 .into_iter()
                                 .map(|(tab, label, glyph)| {
@@ -518,6 +624,7 @@ impl Render for Settings {
 impl Settings {
     fn end_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let _ = self.owner.update(cx, |app, cx| {
+            app.dismiss_preview(cx);
             if let Err(e) = app.db.remember("tour", "done") {
                 app.state = e.to_string()
             }
@@ -527,6 +634,10 @@ impl Settings {
         w.remove_window();
     }
     fn turn(&mut self, next: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.capturing {
+            self.finish_binding(None, cx)
+        }
+        let _ = self.owner.update(cx, |app, cx| app.dismiss_preview(cx));
         if let Some(step) = self.tour {
             if next && step + 1 == STEPS.len() {
                 self.end_tour(w, cx);
@@ -543,10 +654,12 @@ impl Settings {
     fn tour_page(&self, step: usize, app: &Desktop, cx: &Context<Self>) -> Div {
         let p = palette();
         let (glyph, title, explanation, example) = STEPS[step];
+        let (title, explanation, example) =
+            (i18n::tr(title), i18n::tr(explanation), i18n::tr(example));
         let shortcut = if app.hotkeys.is_some() {
             binding::label(app.binding)
         } else {
-            "دکمهٔ دیکته".to_owned()
+            crate::i18n::tr("دکمهٔ دیکته").to_owned()
         };
         let example = match step {
             0 if !cfg!(target_os = "macos") => "Ctrl N".to_owned(),
@@ -560,17 +673,19 @@ impl Settings {
                 || app.voice.output != "insert"
                 || !cfg!(target_os = "macos") =>
             {
-                "در تنظیمات دیکته می‌توانید میان‌بر و روش دریافت متن را تغییر دهید. تاریخچهٔ دیکته‌ها در نوار کناری است."
+                crate::i18n::tr(
+                    "در تنظیمات دیکته می‌توانید میان‌بر و روش دریافت متن را تغییر دهید. تاریخچهٔ دیکته‌ها در نوار کناری است.",
+                )
             }
             2 if !cfg!(any(windows, target_os = "macos")) => {
-                "با افزودن فایل یا کشیدن آن روی برگه، تبدیل صدا به متن شروع می‌شود."
+                crate::i18n::tr("با افزودن فایل یا کشیدن آن روی برگه، تبدیل صدا به متن شروع می‌شود.")
             }
-            3 if !cfg!(target_os = "macos") => {
-                "با دکمهٔ پخش کنار هر بخش به صدای آن گوش دهید و از برگه خروجی بگیرید."
-            }
-            4 if !cfg!(target_os = "macos") => {
-                "تبدیل گفتار فارسی و انگلیسی روی همین دستگاه انجام می‌شود. فایل‌هایی که وارد می‌کنید در محل اصلی خود باقی می‌مانند."
-            }
+            3 if !cfg!(target_os = "macos") => crate::i18n::tr(
+                "با دکمهٔ پخش کنار هر بخش به صدای آن گوش دهید و از برگه خروجی بگیرید.",
+            ),
+            4 if !cfg!(target_os = "macos") => crate::i18n::tr(
+                "تبدیل گفتار فارسی و انگلیسی روی همین دستگاه انجام می‌شود. فایل‌هایی که وارد می‌کنید در محل اصلی خود باقی می‌مانند.",
+            ),
             _ => explanation,
         };
         div()
@@ -586,6 +701,24 @@ impl Settings {
             .on_action(cx.listener(|s, _: &commands::Quit, w, cx| s.end_tour(w, cx)))
             .on_action(cx.listener(|s, _: &commands::Dismiss, w, cx| s.end_tour(w, cx)))
             .on_action(cx.listener(|s, _: &commands::Close, w, cx| s.end_tour(w, cx)))
+            .capture_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                if !s.capturing {
+                    return;
+                }
+                cx.stop_propagation();
+                w.prevent_default();
+                if event.keystroke.key == "escape" {
+                    s.finish_binding(None, cx)
+                } else if let Some(key) = binding::parse(&event.keystroke) {
+                    s.finish_binding(Some(key), cx)
+                } else {
+                    s.message = crate::i18n::tr(
+                        "از ترکیب یک حرف یا عدد با کلید کنترل، آلت یا فرمان استفاده کنید.",
+                    )
+                    .into();
+                    cx.notify()
+                }
+            }))
             .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
                 match event.keystroke.key.as_str() {
                     "left" | "enter" => s.turn(true, w, cx),
@@ -600,7 +733,7 @@ impl Settings {
                     .justify_between()
                     .mt_2()
                     .child(
-                        button("skip", "رد کردن")
+                        button("skip", crate::i18n::tr("رد کردن"))
                             .text_color(rgb(p.muted))
                             .on_click(cx.listener(|s, _, w, cx| s.end_tour(w, cx))),
                     )
@@ -609,8 +742,8 @@ impl Settings {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child("باب‌نویس")
-                            .child(icon("wave").text_color(rgb(p.accent))),
+                            .child(crate::i18n::tr("باب‌نویس"))
+                            .child(icons::penguin(42.)),
                     ),
             )
             .child(
@@ -674,20 +807,90 @@ impl Settings {
                     .when(step == 4 && cfg!(target_os = "macos"), |d| {
                         d.child(self.choices(
                             "limit",
-                            "فضای ضبط‌ها",
+                            crate::i18n::tr("فضای ضبط‌ها"),
                             &app.org.limit.unwrap_or(0).to_string(),
                             &[
-                                ("0", "نامحدود"),
-                                ("1000000000", "۱ گیگ"),
-                                ("5000000000", "۵ گیگ"),
-                                ("10000000000", "۱۰ گیگ"),
+                                ("0", crate::i18n::tr("نامحدود")),
+                                ("1000000000", crate::i18n::tr("۱ گیگ")),
+                                ("5000000000", crate::i18n::tr("۵ گیگ")),
+                                ("10000000000", crate::i18n::tr("۱۰ گیگ")),
                             ],
                             cx,
                         ))
                     })
+                    .when((step == 1 || step == 2) && cfg!(target_os = "macos"), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    button("mic-access", crate::i18n::tr("دسترسی میکروفون"))
+                                        .on_click(|_, _, _| {
+                                            #[cfg(target_os = "macos")]
+                                            editor::permission(1)
+                                        }),
+                                )
+                                .child(
+                                    button(
+                                        "target-access",
+                                        if step == 1 {
+                                            crate::i18n::tr("درج در برنامه‌ها")
+                                        } else {
+                                            crate::i18n::tr("دسترسی صدای سیستم")
+                                        },
+                                    )
+                                    .on_click(
+                                        move |_, _, _| {
+                                            #[cfg(target_os = "macos")]
+                                            editor::permission(if step == 1 { 2 } else { 3 })
+                                        },
+                                    ),
+                                ),
+                        )
+                    })
                     .when(step == 1, |d| {
                         d.child(
-                            button("preview-tour", "پیش‌نمایش بدون ضبط")
+                            button(
+                                "tour-bind",
+                                if self.capturing {
+                                    crate::i18n::tr("میان‌بر جدید را فشار دهید…")
+                                } else {
+                                    crate::i18n::tr("تغییر میان‌بر")
+                                },
+                            )
+                            .bg(rgb(p.selected))
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                if s.capturing {
+                                    s.finish_binding(None, cx);
+                                    return;
+                                }
+                                if s.owner
+                                    .update(cx, |app, cx| {
+                                        if app.in_progress() {
+                                            return false;
+                                        }
+                                        app.hotkeys.take();
+                                        app.voice.reset_key();
+                                        cx.notify();
+                                        true
+                                    })
+                                    .unwrap_or(false)
+                                {
+                                    s.capturing = true;
+                                    s.message = crate::i18n::tr(
+                                        "میان‌بر جدید را فشار دهید. برای لغو Esc را بزنید.",
+                                    )
+                                    .into();
+                                } else {
+                                    s.message =
+                                        crate::i18n::tr("پس از پایان ضبط دوباره تلاش کنید.").into()
+                                }
+                                cx.notify()
+                            })),
+                        )
+                        .child(
+                            button("preview-tour", crate::i18n::tr("پیش‌نمایش بدون ضبط"))
                                 .text_color(rgb(p.accent))
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     let _ = s.owner.update(cx, |a, cx| a.preview_voice(cx));
@@ -704,9 +907,9 @@ impl Settings {
                         button(
                             "next",
                             if step + 1 == STEPS.len() {
-                                "شروع نوشتن"
+                                crate::i18n::tr("شروع نوشتن")
                             } else {
-                                "بعدی"
+                                crate::i18n::tr("بعدی")
                             },
                         )
                         .rounded_full()
@@ -718,7 +921,7 @@ impl Settings {
                     )
                     .when(step > 0, |d| {
                         d.child(
-                            button("back", "قبلی")
+                            button("back", crate::i18n::tr("قبلی"))
                                 .on_click(cx.listener(|s, _, w, cx| s.turn(false, w, cx))),
                         )
                     }),
@@ -758,3 +961,20 @@ const STEPS: [(&str, &str, &str, &str); 5] = [
         "تنظیمات",
     ),
 ];
+
+fn pref(db: &Library, key: &str, default: &str) -> String {
+    db.preference(key)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| default.into())
+}
+pub fn font_values(db: &Library) -> (String, String, f64) {
+    (
+        pref(db, "family", "Vazirmatn"),
+        pref(db, "weight", "Light"),
+        pref(db, "size", "17")
+            .parse::<f64>()
+            .unwrap_or(17.)
+            .clamp(13., 26.),
+    )
+}

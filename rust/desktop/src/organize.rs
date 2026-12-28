@@ -91,7 +91,7 @@ impl Desktop {
             .gap_1()
             .mb_2()
             .child(
-                view::action("new", "برگه جدید", "plus")
+                view::action("new", crate::i18n::tr("برگه جدید"), "plus")
                     .justify_end()
                     .bg(rgb(palette().selected))
                     .text_color(rgb(palette().accent))
@@ -102,10 +102,10 @@ impl Desktop {
             )
             .children(
                 [
-                    (Pane::Project, "همهٔ برگه‌ها"),
-                    (Pane::Tags, "برچسب‌ها"),
-                    (Pane::People, "افراد"),
-                    (Pane::Dictations, "تاریخچهٔ دیکته"),
+                    (Pane::Project, crate::i18n::tr("همهٔ برگه‌ها")),
+                    (Pane::Tags, crate::i18n::tr("برچسب‌ها")),
+                    (Pane::People, crate::i18n::tr("افراد")),
+                    (Pane::Dictations, crate::i18n::tr("تاریخچهٔ دیکته")),
                 ]
                 .into_iter()
                 .enumerate()
@@ -179,9 +179,9 @@ impl Desktop {
                 };
                 let more = rows.len() > 30;
                 panel
-                    .child(heading("تاریخچهٔ دیکته"))
+                    .child(heading(crate::i18n::tr("تاریخچهٔ دیکته")))
                     .when(rows.is_empty(), |d| {
-                        d.child(note("هنوز دیکته‌ای ذخیره نشده است."))
+                        d.child(note(crate::i18n::tr("هنوز دیکته‌ای ذخیره نشده است.")))
                     })
                     .children(rows.into_iter().take(30).map(|(id, when, text)| {
                         let confirm = self.org.confirming == Some(id);
@@ -201,12 +201,12 @@ impl Desktop {
                                             .id(("copy-voice", id as usize))
                                             .text_color(rgb(palette().accent))
                                             .cursor_pointer()
-                                            .child("کپی")
+                                            .child(crate::i18n::tr("کپی"))
                                             .on_click(cx.listener(move |s, _, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     text.clone(),
                                                 ));
-                                                s.state = "کپی شد".into();
+                                                s.state = crate::i18n::tr("کپی شد").into();
                                                 cx.notify()
                                             })),
                                     )
@@ -221,9 +221,9 @@ impl Desktop {
                                                 palette().muted
                                             }))
                                             .child(if confirm {
-                                                "تأیید حذف"
+                                                crate::i18n::tr("تأیید حذف")
                                             } else {
-                                                "حذف"
+                                                crate::i18n::tr("حذف")
                                             })
                                             .on_click(cx.listener(move |s, _, _, cx| {
                                                 if s.org.confirming == Some(id) {
@@ -248,12 +248,13 @@ impl Desktop {
                                             })),
                                     )
                                     .when(confirm, |d| {
-                                        d.child(button("cancel-remove", "انصراف").on_click(
-                                            cx.listener(|s, _, _, cx| {
-                                                s.org.confirming = None;
-                                                cx.notify()
-                                            }),
-                                        ))
+                                        d.child(
+                                            button("cancel-remove", crate::i18n::tr("انصراف"))
+                                                .on_click(cx.listener(|s, _, _, cx| {
+                                                    s.org.confirming = None;
+                                                    cx.notify()
+                                                })),
+                                        )
                                     })
                                     .child(
                                         div()
@@ -270,30 +271,30 @@ impl Desktop {
                             .mt_3()
                             .gap_3()
                             .when(offset > 0, |d| {
-                                d.child(button("newer", "جدیدتر").on_click(cx.listener(
-                                    |s, _, _, cx| {
+                                d.child(button("newer", crate::i18n::tr("جدیدتر")).on_click(
+                                    cx.listener(|s, _, _, cx| {
                                         s.org.history_offset =
                                             s.org.history_offset.saturating_sub(30);
                                         cx.notify()
-                                    },
-                                )))
+                                    }),
+                                ))
                             })
                             .when(more, |d| {
-                                d.child(button("older", "قدیمی‌تر").on_click(cx.listener(
-                                    |s, _, _, cx| {
+                                d.child(button("older", crate::i18n::tr("قدیمی‌تر")).on_click(
+                                    cx.listener(|s, _, _, cx| {
                                         s.org.history_offset += 30;
                                         cx.notify()
-                                    },
-                                )))
+                                    }),
+                                ))
                             }),
                     )
                     .into_any_element()
             }
             Pane::Recovery => panel
-                .child(heading("بازیابی ضبط‌ها"))
-                .child(note(
+                .child(heading(crate::i18n::tr("بازیابی ضبط‌ها")))
+                .child(note(crate::i18n::tr(
                     "متن این ضبط‌ها ذخیره نشده است. می‌توانید دوباره تلاش کنید.",
-                ))
+                )))
                 .children(self.pending.iter().enumerate().map(|(i, path)| {
                     let path = path.clone();
                     let name = path
@@ -311,7 +312,11 @@ impl Desktop {
                         .border_color(rgb(palette().line))
                         .cursor_pointer()
                         .child(name)
-                        .child(div().text_color(rgb(palette().accent)).child("تلاش دوباره"))
+                        .child(
+                            div()
+                                .text_color(rgb(palette().accent))
+                                .child(crate::i18n::tr("تلاش دوباره")),
+                        )
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.start_file(path.clone(), true);
                             cx.notify()
@@ -332,9 +337,9 @@ impl Desktop {
                             button(
                                 "up",
                                 if person {
-                                    "همهٔ افراد  →"
+                                    crate::i18n::tr("همهٔ افراد  →")
                                 } else {
-                                    "همهٔ برچسب‌ها  →"
+                                    crate::i18n::tr("همهٔ برچسب‌ها  →")
                                 },
                             )
                             .text_color(rgb(palette().accent))
@@ -370,11 +375,11 @@ impl Desktop {
                 }
                 if person {
                     return panel
-                        .child(heading("افراد"))
+                        .child(heading(crate::i18n::tr("افراد")))
                         .when(self.tools.contacts.is_empty(), |d| {
-                            d.child(note(
+                            d.child(note(crate::i18n::tr(
                                 "روی نام گوینده در برگه بزنید و او را به مخاطبان اضافه کنید.",
-                            ))
+                            )))
                         })
                         .child(self.contact_list(cx))
                         .into_any_element();
@@ -398,11 +403,13 @@ impl Desktop {
                 }
                 panel
                     .child(heading(if person {
-                        "افراد"
+                        crate::i18n::tr("افراد")
                     } else {
-                        "برچسب‌ها"
+                        crate::i18n::tr("برچسب‌ها")
                     }))
-                    .child(note("برای افزودن برچسب، دکمهٔ کنار عنوان برگه را بزنید."))
+                    .child(note(crate::i18n::tr(
+                        "برای افزودن برچسب، دکمهٔ کنار عنوان برگه را بزنید.",
+                    )))
                     .children(names.into_iter().enumerate().map(|(i, (name, count))| {
                         let level = if person { 0 } else { name.matches('/').count() };
                         div()
@@ -435,28 +442,41 @@ impl Desktop {
 
     pub fn project_actions(&self, e: &Entry, cx: &mut Context<Self>) -> Div {
         let mut items = vec![
-            ("copy", "کپی متن"),
-            ("timed", "کپی با زمان و گوینده"),
-            ("srt", "زیرنویس این بخش…"),
-            ("restore", "بازگردانی متن اصلی"),
+            ("copy", crate::i18n::tr("کپی متن")),
+            ("timed", crate::i18n::tr("کپی با زمان و گوینده")),
+            ("srt", crate::i18n::tr("زیرنویس این بخش…")),
+            ("restore", crate::i18n::tr("بازگردانی متن اصلی")),
         ];
         if !e.archived {
-            items.extend([("retry", "رونویسی دوباره"), ("show", "نمایش فایل")]);
+            items.extend([
+                ("retry", crate::i18n::tr("رونویسی دوباره")),
+                ("show", crate::i18n::tr("نمایش فایل")),
+            ]);
             if e.recording {
                 items.push((
                     "pin",
                     if e.pinned {
-                        "برداشتن سنجاق"
+                        crate::i18n::tr("برداشتن سنجاق")
                     } else {
-                        "سنجاق صدا"
+                        crate::i18n::tr("سنجاق صدا")
                     },
                 ));
                 if cfg!(target_os = "macos") {
-                    items.push(("trash", "حذف صدا و حفظ متن"));
+                    items.push(("trash", crate::i18n::tr("حذف صدا و حفظ متن")));
                 }
             }
         }
-        items.push(("remove", "حذف بخش و حفظ فایل"));
+        if e.path.as_os_str().is_empty() {
+            items.retain(|(id, _)| *id == "copy");
+        }
+        items.push((
+            "remove",
+            if e.recording && !e.archived {
+                crate::i18n::tr("حذف بخش و انتقال صدا به سطل زباله")
+            } else {
+                crate::i18n::tr("حذف بخش")
+            },
+        ));
         div()
             .flex()
             .flex_wrap()
@@ -516,6 +536,15 @@ impl Desktop {
                 self.refresh()?;
             }
             "remove" => {
+                self.player = None;
+                #[cfg(target_os = "macos")]
+                if e.recording && !e.archived && e.path.exists() {
+                    self.db.archive_recording(
+                        e.id,
+                        &self.root.join("captures"),
+                        platform::trash,
+                    )?;
+                }
                 let next = self.db.remove_section(&e)?;
                 self.history = self.db.recent()?;
                 if let Some(e) = self.history.iter().find(|e| Some(e.id) == next).cloned() {
@@ -558,7 +587,9 @@ impl Desktop {
         .chars()
         .take(64)
         .collect::<String>();
-        let contents = if ext == "srt" {
+        let contents = if ext == "ass" {
+            self.db.active_subtitles(e.sheet)
+        } else if ext == "srt" {
             self.db.subtitles(e.sheet, section.then_some(e.id))
         } else {
             self.db.sheet_markdown(e.sheet)
@@ -581,14 +612,14 @@ impl Desktop {
                         .is_some_and(|value| value.eq_ignore_ascii_case(ext)),
                     "پسوند فایل باید ‎.{ext} باشد"
                 );
-                let mut file =
-                    std::fs::File::create_new(&path).context("نام تازه‌ای برای فایل انتخاب کنید")?;
+                let mut file = std::fs::File::create_new(&path)
+                    .context(crate::i18n::tr("نام تازه‌ای برای فایل انتخاب کنید"))?;
                 file.write_all(text.as_bytes())?;
                 Ok(())
             })();
             let _ = this.update(cx, |s, cx| {
                 s.state = match result {
-                    Ok(()) => "فایل ذخیره شد.".into(),
+                    Ok(()) => crate::i18n::tr("فایل ذخیره شد.").into(),
                     Err(e) => format!("{e:#}"),
                 };
                 cx.notify()

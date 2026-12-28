@@ -31,6 +31,9 @@ pub fn action(id: &'static str, label: &str, glyph: &str) -> Stateful<Div> {
         })))
 }
 pub fn digits(text: impl ToString) -> String {
+    if i18n::english() {
+        return text.to_string();
+    }
     text.to_string()
         .chars()
         .map(|c| {
@@ -45,11 +48,11 @@ pub fn digits(text: impl ToString) -> String {
 impl Desktop {
     fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let rec = self.stop.is_some();
-        let mic = self.mic.is_some();
+
         let mut label = if rec {
-            "توقف ضبط".to_owned()
+            crate::i18n::tr("توقف ضبط").to_owned()
         } else {
-            "ضبط".to_owned()
+            crate::i18n::tr("ضبط").to_owned()
         };
         if !rec && !compact && matches!(self.mode, Mode::System | Mode::Both) {
             if let Some((id, name)) = &self.source
@@ -83,26 +86,40 @@ impl Desktop {
                     .p_1()
                     .shadow_sm()
                     .child(
-                        action(
-                            "dictate",
-                            if mic {
-                                "پایان دیکته"
-                            } else {
-                                "دیکته"
+                        button(
+                            "language",
+                            match self.language.as_str() {
+                                "en" => "English",
+                                "fa" => crate::i18n::tr("فارسی"),
+                                _ => crate::i18n::tr("خودکار"),
                             },
-                            if mic { "stop" } else { "mic" },
                         )
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .rounded_full()
-                        .text_color(rgb(if mic {
-                            palette().warning
-                        } else {
-                            palette().ink
-                        }))
+                        .text_color(rgb(palette().muted))
+                        .when(!compact, |d| d.child(icon("down")))
                         .on_click(cx.listener(|s, _, _, cx| {
-                            s.dictate(false, cx);
+                            if s.in_progress() {
+                                return;
+                            }
+                            #[cfg(target_os = "macos")]
+                            editor::languages(&s.language);
+                            #[cfg(not(target_os = "macos"))]
+                            {
+                                s.language = match s.language.as_str() {
+                                    "auto" => "fa",
+                                    "fa" => "en",
+                                    _ => "auto",
+                                }
+                                .into();
+                                let _ = s.db.remember("language", &s.language);
+                            }
                             cx.notify()
                         })),
                     )
+                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
                     .when(cfg!(any(windows, target_os = "macos")), |d| {
                         d.child(
                             div()
@@ -156,7 +173,7 @@ impl Desktop {
                         )
                     })
                     .child(
-                        action("import", "افزودن فایل", "clip")
+                        action("import", crate::i18n::tr("افزودن فایل"), "clip")
                             .bg(rgb(palette().ink))
                             .text_color(rgb(palette().paper))
                             .rounded_full()
@@ -164,30 +181,6 @@ impl Desktop {
                             .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
                     ),
             )
-            .when(!compact && cfg!(target_os = "macos"), |d| {
-                d.child(
-                    button(
-                        "language",
-                        match self.language.as_str() {
-                            "en" => "English",
-                            "fa" => "فارسی",
-                            _ => "خودکار",
-                        },
-                    )
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .rounded_full()
-                    .text_color(rgb(palette().muted))
-                    .child(icon("down"))
-                    .on_click(cx.listener(|_s, _, _, _| {
-                        #[cfg(target_os = "macos")]
-                        if !_s.in_progress() {
-                            editor::languages(&_s.language)
-                        }
-                    })),
-                )
-            })
             .child(div().flex_1())
             .when(self.org.pane == Pane::Project, |d| {
                 d.child(
@@ -211,7 +204,7 @@ impl Desktop {
                         } else {
                             palette().muted
                         }))
-                        .when(!compact, |d| d.child("خروجی"))
+                        .when(!compact, |d| d.child(crate::i18n::tr("خروجی")))
                         .child(icon("share").text_color(rgb(if can_share {
                             palette().accent
                         } else {
@@ -257,7 +250,7 @@ impl Desktop {
                     .map(|e| e.title.clone())
                     .unwrap_or_else(|| {
                         if self.draft_title.is_empty() {
-                            "برگه جدید".to_owned()
+                            crate::i18n::tr("برگه جدید").to_owned()
                         } else {
                             self.draft_title.clone()
                         }
@@ -266,37 +259,93 @@ impl Desktop {
             .into_any_element()
     }
     fn content(&self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(p) = &self.progress {
+        if self.progress.is_some() || self.live.is_some() {
             return div()
                 .flex()
                 .flex_col()
                 .size_full()
-                .when_some(self.current.as_ref(), |d, e| {
+                .when(self.current.is_some(), |d| {
+                    d.child(div().flex_1().min_h_0().child(self.paper(cx)))
+                })
+                .when_some(self.live.as_ref(), |d, l| d.child(l.render()))
+                .when_some(self.progress.as_ref(), |d, p| {
                     d.child(
                         div()
-                            .px_7()
-                            .pt_5()
-                            .text_right()
-                            .text_xl()
-                            .child(e.title.clone()),
+                            .when(self.current.is_some(), |d| d.h(px(244.)))
+                            .when(self.current.is_none(), |d| d.flex_1().min_h_0())
+                            .child(p.render(width)),
                     )
                 })
-                .child(div().flex_1().min_h_0().child(p.render(width)))
+                .when(!self.queue.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .id("waiting-files")
+                            .max_h(px(94.))
+                            .overflow_y_scroll()
+                            .px_7()
+                            .text_sm()
+                            .text_color(rgb(palette().muted))
+                            .children(self.queue.iter().enumerate().map(|(n, p)| {
+                                div().text_right().truncate().child(format!(
+                                    "{}  ·  {}",
+                                    p.file_name().unwrap_or_default().to_string_lossy(),
+                                    digits(n + 1)
+                                ))
+                            })),
+                    )
+                })
                 .into_any_element();
         }
+        self.paper(cx)
+    }
+    fn paper(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.org.pane != Pane::Project {
             return self.organization(cx);
         }
         let (Some(t), Some(e)) = (&self.transcript, &self.current) else {
-            let paper = div()
-                .flex()
-                .flex_col()
-                .size_full()
-                .px_7()
-                .py_5()
-                .gap_3()
-                .text_right()
-                .child(self.title_row(cx));
+            let paper =
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .px_7()
+                    .py_5()
+                    .gap_3()
+                    .text_right()
+                    .child(self.title_row(cx))
+                    .when(self.history.is_empty() && self.doc.body.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_1()
+                                .child(icons::penguin(90.))
+                                .child(div().text_lg().font_weight(FontWeight::BOLD).child(
+                                    if i18n::english() {
+                                        "Welcome to Bobnevis"
+                                    } else {
+                                        "به باب‌نویس خوش آمدید"
+                                    },
+                                ))
+                                .child(div().text_sm().text_color(rgb(palette().muted)).child(
+                                    format!(
+                                        "{}    ·    {}   {}",
+                                        i18n::tr("برگه جدید"),
+                                        i18n::tr("دیکته"),
+                                        binding::label(self.binding)
+                                    ),
+                                ))
+                                .child(
+                                    action("welcome-sheet", i18n::tr("برگه جدید"), "plus")
+                                        .text_color(rgb(palette().accent))
+                                        .on_click(cx.listener(|s, _, _, cx| {
+                                            s.new_sheet();
+                                            cx.notify()
+                                        })),
+                                ),
+                        )
+                    });
             #[cfg(target_os = "macos")]
             if let Some(editor) = &self.editor {
                 return paper
@@ -307,13 +356,11 @@ impl Desktop {
         };
         let playing = self.player.as_ref().is_some_and(|p| !p.paused);
         let pos = self.player.as_ref().map(|p| p.pos).unwrap_or_default();
-        let active = self
-            .player
-            .as_ref()
-            .and_then(|_| t.words.partition_point(|w| w.start <= pos).checked_sub(1));
+        let active = self.player.as_ref().and_then(|_| self.playing_word(pos));
         let pages = t.words.len().div_ceil(PAGE);
         #[cfg(target_os = "macos")]
         let native = self.editor.as_ref().map(|editor| {
+            editor.body.active(e.id, playing);
             editor.body.highlight(
                 active.and_then(|i| self.doc.playback_span(i)),
                 self.player.is_some(),
@@ -326,11 +373,12 @@ impl Desktop {
         });
         #[cfg(not(target_os = "macos"))]
         let native: Option<AnyElement> = None;
-        let native = if self.tools.show && !self.tools.slots.is_empty() {
-            None
-        } else {
-            native
-        };
+        let native =
+            if !cfg!(target_os = "macos") && self.tools.show && !self.tools.slots.is_empty() {
+                None
+            } else {
+                native
+            };
         let paginated = native.is_none();
         let area =
             native.unwrap_or_else(|| {
@@ -403,13 +451,13 @@ impl Desktop {
             .py_5()
             .gap_3()
             .child(self.title_row(cx))
-            .child(self.sections(e, true, cx))
-            .when(audio, |d| d.child(self.transport(e, pos, playing, cx)))
-            .when(audio && self.tools.actions, |d| {
-                d.child(self.project_actions(e, cx))
+            .when(paginated, |d| d.child(self.sections(e, true, cx)))
+            .when(audio && (paginated || self.player.is_some()), |d| {
+                d.child(self.transport(e, pos, playing, cx))
             })
+            .when(self.tools.actions, |d| d.child(self.project_actions(e, cx)))
             .child(area)
-            .child(self.sections(e, false, cx))
+            .when(paginated, |d| d.child(self.sections(e, false, cx)))
             .when(paginated && pages > 1, |d| {
                 d.child(
                     div()
@@ -435,10 +483,25 @@ impl Desktop {
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.appearance.apply(window.appearance());
+        if std::mem::take(&mut self.focus_picker) {
+            window.focus(&self.org.focus, cx)
+        }
+        #[cfg(target_os = "macos")]
+        if self.tools.edit != Edit::Closed && self.tools.field.is_none() {
+            if let Ok(field) = editor::field(self, window, cx) {
+                window.focus(&field.focus_handle(cx), cx);
+                self.tools.field = Some(field);
+            }
+        }
         #[cfg(target_os = "macos")]
         if self.editor.is_none() && self.org.pane == Pane::Project {
             match editor::Editor::new(self, window, cx) {
-                Ok(editor) => self.editor = Some(editor),
+                Ok(editor) => {
+                    if let Some(y) = self.scroll_y.take() {
+                        editor.body.restore_position(y)
+                    }
+                    self.editor = Some(editor)
+                }
                 Err(err) => self.state = err.to_string(),
             }
         }
@@ -502,9 +565,9 @@ impl Render for Desktop {
                     .text_color(rgb(palette().muted))
                     .p_3()
                     .child(if self.org.searching {
-                        "در حال جست‌وجو…"
+                        crate::i18n::tr("در حال جست‌وجو…")
                     } else {
-                        "برگه‌ای پیدا نشد."
+                        crate::i18n::tr("برگه‌ای پیدا نشد.")
                     })
                     .into_any_element(),
             );
@@ -512,11 +575,11 @@ impl Render for Desktop {
         let searching = !self.org.query.is_empty();
         for entry in recent {
             let period = match entry.age {
-                ..=0 => "امروز",
-                1 => "دیروز",
-                2..=7 => "هفت روز گذشته",
-                8..=30 => "ماه گذشته",
-                _ => "قدیمی‌تر",
+                ..=0 => crate::i18n::tr("امروز"),
+                1 => crate::i18n::tr("دیروز"),
+                2..=7 => crate::i18n::tr("هفت روز گذشته"),
+                8..=30 => crate::i18n::tr("ماه گذشته"),
+                _ => crate::i18n::tr("قدیمی‌تر"),
             };
             if !searching && previous != period {
                 previous = period;
@@ -542,6 +605,8 @@ impl Render for Desktop {
                 .unwrap_or(&entry.excerpt)
                 .clone();
             let selected = current == Some(entry.id);
+            #[cfg(target_os = "macos")]
+            let menu_entry = entry.clone();
             items.push(
                 div()
                     .id(("item", entry.id as usize))
@@ -554,6 +619,16 @@ impl Render for Desktop {
                             .text_color(rgb(palette().accent))
                     })
                     .hover(|d| d.bg(rgb(palette().hover)))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |s, _, _, cx| {
+                            #[cfg(target_os = "macos")]
+                            if !s.in_progress() {
+                                editor::sheet_menu(&menu_entry)
+                            }
+                            cx.stop_propagation();
+                        }),
+                    )
                     .child(div().text_sm().truncate().child(entry.title.clone()))
                     .when(!preview.is_empty(), |d| {
                         d.child(
@@ -607,7 +682,7 @@ impl Render for Desktop {
         self.commands(cx)
             .size_full()
             .flex()
-            .flex_row_reverse()
+            .when(!i18n::english(), |d| d.flex_row_reverse())
             .font_family("Vazirmatn")
             .bg(rgb(palette().bg))
             .text_color(rgb(palette().ink))
@@ -684,7 +759,7 @@ impl Render for Desktop {
                                 .items_center()
                                 .justify_between()
                                 .mb_2()
-                                .child("باب‌نویس")
+                                .child(crate::i18n::tr("باب‌نویس"))
                                 .child(controls),
                         )
                         .children(search_view)
@@ -712,7 +787,20 @@ impl Render for Desktop {
                                 .children(items),
                         )
                         .child(
-                            action("settings", "تنظیمات", "settings")
+                            action(
+                                "dictate",
+                                if self.mic.is_some() {
+                                    crate::i18n::tr("پایان دیکته")
+                                } else {
+                                    crate::i18n::tr("دیکته")
+                                },
+                                "mic",
+                            )
+                            .justify_end()
+                            .on_click(cx.listener(|s, _, _, cx| s.dictate(false, cx))),
+                        )
+                        .child(
+                            action("settings", crate::i18n::tr("تنظیمات"), "settings")
                                 .justify_end()
                                 .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
                         )
@@ -722,9 +810,13 @@ impl Render for Desktop {
                                 .text_color(rgb(palette().muted))
                                 .p_2()
                                 .child(if self.hotkeys.is_some() {
-                                    format!("دیکته   {}", binding::label(self.binding))
+                                    format!(
+                                        "{}   {}",
+                                        i18n::tr("دیکته"),
+                                        binding::label(self.binding)
+                                    )
                                 } else {
-                                    "پردازش روی این دستگاه".to_owned()
+                                    crate::i18n::tr("پردازش روی این دستگاه").to_owned()
                                 }),
                         ),
                 )
@@ -759,29 +851,69 @@ impl Render for Desktop {
                                 .text_color(rgb(palette().accent))
                                 .text_sm()
                                 .child(div().flex_1().text_right().child(self.state.clone()))
-                                .when(self.missing_source && !self.active(), |d| {
-                                    d.child(button("use-mic", "ضبط با میکروفون").on_click(
-                                        cx.listener(|s, _, _, cx| {
-                                            s.mode = Mode::Microphone;
-                                            s.record(cx);
-                                            cx.notify();
-                                        }),
-                                    ))
-                                    .child(
-                                        button("choose-other", "انتخاب منبع").on_click(
-                                            cx.listener(|s, _, _, cx| s.popup(false, cx)),
+                                .when_some(self.denied, |d, kind| {
+                                    d.child(
+                                        button(
+                                            "allow-source",
+                                            if i18n::english() {
+                                                "Allow access"
+                                            } else {
+                                                "دادن دسترسی"
+                                            },
+                                        )
+                                        .on_click(
+                                            move |_, _, _| {
+                                                #[cfg(target_os = "macos")]
+                                                editor::permission(kind);
+                                                #[cfg(not(target_os = "macos"))]
+                                                let _ = kind;
+                                            },
                                         ),
                                     )
                                 })
+                                .when(
+                                    !self.failed.is_empty()
+                                        && self.retry.is_none()
+                                        && !self.active(),
+                                    |d| {
+                                        d.child(
+                                            button("retry-batch", i18n::tr("تلاش دوباره")).on_click(
+                                                cx.listener(|s, _, _, cx| {
+                                                    s.queue.extend(std::mem::take(&mut s.failed));
+                                                    s.next_file();
+                                                    cx.notify()
+                                                }),
+                                            ),
+                                        )
+                                    },
+                                )
+                                .when(self.missing_source && !self.active(), |d| {
+                                    d.child(
+                                        button("use-mic", crate::i18n::tr("ضبط با میکروفون"))
+                                            .on_click(cx.listener(|s, _, _, cx| {
+                                                s.mode = Mode::Microphone;
+                                                s.record(cx);
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        button("choose-other", crate::i18n::tr("انتخاب منبع"))
+                                            .on_click(
+                                                cx.listener(|s, _, _, cx| s.popup(false, cx)),
+                                            ),
+                                    )
+                                })
                                 .when(self.retry.is_some() && !self.active(), |d| {
-                                    d.child(button("retry", "تلاش دوباره").on_click(cx.listener(
-                                        |s, _, _, cx| {
-                                            if let Some(path) = s.retry.clone() {
-                                                s.start_file(path, s.retry_owned);
-                                                cx.notify()
-                                            }
-                                        },
-                                    )))
+                                    d.child(
+                                        button("retry", crate::i18n::tr("تلاش دوباره")).on_click(
+                                            cx.listener(|s, _, _, cx| {
+                                                if let Some(path) = s.retry.clone() {
+                                                    s.start_file(path, s.retry_owned);
+                                                    cx.notify()
+                                                }
+                                            }),
+                                        ),
+                                    )
                                 }),
                         )
                     })
@@ -819,9 +951,9 @@ impl Render for Desktop {
                             .gap_3()
                             .text_lg()
                             .child(if self.active() {
-                                "ابتدا کار جاری را تمام کنید"
+                                crate::i18n::tr("ابتدا کار جاری را تمام کنید")
                             } else {
-                                "برای تبدیل به متن، فایل را رها کنید"
+                                crate::i18n::tr("برای تبدیل به متن، فایل را رها کنید")
                             })
                             .child(icon("clip").size(px(25.)).text_color(rgb(palette().accent))),
                     ),

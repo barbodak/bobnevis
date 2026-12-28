@@ -43,6 +43,7 @@ impl Library {
             END;
             CREATE TABLE IF NOT EXISTS automatic_titles(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS pending(path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS capture_jobs(path TEXT PRIMARY KEY REFERENCES pending ON DELETE CASCADE,sheet INTEGER REFERENCES clips ON DELETE SET NULL,title TEXT,owner INTEGER,failed INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS dictations(id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT(unixepoch()), body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS dictation_apps(id INTEGER PRIMARY KEY REFERENCES dictations ON DELETE CASCADE, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);")?;
@@ -99,6 +100,39 @@ impl Library {
         self.0.execute(
             "INSERT INTO pending(path) VALUES(?)",
             [wav.to_str().context("Unsupported path")?],
+        )?;
+        Ok(())
+    }
+    pub fn register_capture(&self, path: &Path, sheet: Option<i64>, title: &str) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        self.begin_capture(path)?;
+        tx.execute(
+            "INSERT INTO capture_jobs(path,sheet,title,owner) VALUES(?,?,?,?)",
+            params![path.to_str(), sheet, title, std::process::id()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn capture_info(&self, path: &Path) -> Result<Option<(Option<i64>, String, u32, bool)>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT sheet,title,owner,failed FROM capture_jobs WHERE path=?",
+                [path.to_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?)
+    }
+    pub fn claim_capture(&self, path: &Path, pid: u32) -> Result<bool> {
+        Ok(self.0.execute(
+            "UPDATE capture_jobs SET owner=?,failed=0 WHERE path=? AND owner=?",
+            params![std::process::id(), path.to_str(), pid],
+        )? == 1)
+    }
+    pub fn failed_capture(&self, path: &Path) -> Result<()> {
+        self.0.execute(
+            "UPDATE capture_jobs SET failed=1 WHERE path=? AND owner=?",
+            params![path.to_str(), std::process::id()],
         )?;
         Ok(())
     }
@@ -334,6 +368,16 @@ impl Library {
         owned: bool,
         parent: Option<i64>,
     ) -> Result<Entry> {
+        self.store_tracks(path, t, owned, parent, &[])
+    }
+    pub fn store_tracks(
+        &mut self,
+        path: &Path,
+        t: &Transcript,
+        owned: bool,
+        parent: Option<i64>,
+        slots: &[i64],
+    ) -> Result<Entry> {
         ensure!(
             t.words.iter().any(|w| !w.text.trim().is_empty()),
             "No words to save"
@@ -367,6 +411,26 @@ impl Library {
             let mut stmt = tx.prepare("INSERT INTO words VALUES(?,?,?,?,?,?)")?;
             for (n, w) in t.words.iter().enumerate() {
                 stmt.execute(params![id, n, w.start, w.end, w.text, w.join])?;
+            }
+        }
+        if !slots.is_empty() {
+            ensure!(slots.len() == t.words.len(), "Incomplete track labels");
+            for (slot, label) in [
+                (1, "صدای سیستم"),
+                (2, "میکروفون"),
+                (3, "صدای سیستم · هم‌زمان"),
+                (4, "میکروفون · هم‌زمان"),
+            ] {
+                if slots.contains(&slot) {
+                    tx.execute(
+                        "INSERT INTO speakers(clip,slot,alias) VALUES(?,?,?)",
+                        params![id, slot, label],
+                    )?;
+                }
+            }
+            let mut add = tx.prepare("INSERT INTO speaker_words VALUES(?,?,?)")?;
+            for (n, slot) in slots.iter().enumerate() {
+                add.execute(params![id, n, slot])?;
             }
         }
         if let Some(parent) = parent {
@@ -875,6 +939,30 @@ impl Library {
         changed.language = t.language.clone();
         Ok(changed)
     }
+    pub fn delete_sheet(&mut self, id: i64) -> Result<()> {
+        let tx = self.0.transaction()?;
+        ensure!(
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM capture_jobs WHERE sheet=?)",
+                [id],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Recover pending recordings first"
+        );
+        tx.execute(
+            "DELETE FROM clips WHERE id IN (SELECT part FROM sections WHERE sheet=?)",
+            [id],
+        )?;
+        ensure!(
+            tx.execute(
+                "DELETE FROM clips WHERE id=? AND id NOT IN(SELECT part FROM sections)",
+                [id]
+            )? == 1,
+            "Unknown sheet"
+        );
+        tx.commit()?;
+        Ok(())
+    }
     pub fn remove_section(&mut self, e: &Entry) -> Result<Option<i64>> {
         let tx = self.0.transaction()?;
         let mut next = Some(e.sheet);
@@ -885,6 +973,10 @@ impl Library {
                 |r| r.get(0),
             )?;
             if let Some(promoted) = next {
+                tx.execute(
+                    "UPDATE capture_jobs SET sheet=? WHERE sheet=?",
+                    params![promoted, e.sheet],
+                )?;
                 tx.execute("DELETE FROM sections WHERE part=?", [promoted])?;
                 tx.execute(
                     "UPDATE sections SET sheet=? WHERE sheet=?",

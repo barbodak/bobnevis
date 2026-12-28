@@ -26,6 +26,7 @@ pub struct Voice {
     target: i32,
     app: String,
     preview: String,
+    partial: String,
     message: String,
     cancelled: bool,
     escape: bool,
@@ -43,10 +44,17 @@ impl Voice {
         };
         Self {
             trigger: pref("trigger", "hybrid"),
-            output: pref("output", "insert"),
+            output: if pref("output", "insert") == "copy" {
+                "copy".into()
+            } else {
+                "insert".into()
+            },
             silence: pref("silence", "0").parse().unwrap_or(0),
             sounds: pref("sounds", "on") == "on",
-            last: None,
+            last: db
+                .dictations(0)
+                .ok()
+                .and_then(|v| v.first().map(|d| d.2.clone())),
             stage: Stage::Idle,
             down: None,
             token: 0,
@@ -56,6 +64,7 @@ impl Voice {
             target: 0,
             app: String::new(),
             preview: String::new(),
+            partial: String::new(),
             message: String::new(),
             cancelled: false,
             escape: false,
@@ -97,11 +106,17 @@ impl Desktop {
     pub fn shortcut(&mut self, pressed: bool, now: Instant, cx: &mut Context<Self>) {
         if self.voice.transition(
             pressed,
-            self.mic.as_ref().is_some_and(|m| m.shortcut),
+            self.mic.is_some(),
             self.mic.is_none() && !self.voice.working(),
             now,
         ) {
             self.dictate(true, cx)
+        }
+    }
+    pub fn dismiss_preview(&mut self, cx: &mut Context<Self>) {
+        if self.voice.stage == Stage::Preview {
+            self.voice.stage = Stage::Idle;
+            cx.notify()
         }
     }
     pub fn preview_voice(&mut self, cx: &mut Context<Self>) {
@@ -132,6 +147,7 @@ impl Desktop {
     }
     fn voice_notice(&mut self, stage: Stage, message: String, cx: &mut Context<Self>) {
         self.voice.stage = stage;
+        let success = message == crate::i18n::tr("انجام شد");
         self.voice.message = message;
         open(cx);
         let token = self.voice.token;
@@ -140,7 +156,7 @@ impl Desktop {
                 .timer(Duration::from_millis(if stage == Stage::Error {
                     3400
                 } else {
-                    1750
+                    if success { 900 } else { 2600 }
                 }))
                 .await;
             let _ = this.update(cx, |s, cx| {
@@ -163,7 +179,7 @@ impl Desktop {
             if self.voice.output == "insert" {
                 self.voice.target = platform::target();
                 #[cfg(not(target_os = "macos"))]
-                if !mic.shortcut {
+                if !mic.shortcut && self.voice.target == 0 {
                     self.voice.target = -1;
                 }
             }
@@ -199,12 +215,21 @@ impl Desktop {
             self.preview_voice(cx);
             return;
         }
+        #[cfg(target_os = "macos")]
+        if self.voice.output == "insert"
+            && !editor::accessible()
+            && self.db.preference("asked_ax").ok().flatten().is_none()
+        {
+            editor::permission(2);
+            let _ = self.db.remember("asked_ax", "yes");
+        }
         self.player = None;
         self.voice.token += 1;
         self.voice.cancelled = false;
         self.voice.app.clear();
         self.voice.message.clear();
         self.voice.preview.clear();
+        self.voice.partial.clear();
         let token = self.voice.token;
         let mic = match Microphone::start(shortcut) {
             Ok(m) => m,
@@ -232,8 +257,12 @@ impl Desktop {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 recognize(engine, |e| {
                     e.live(blocks, &language, |stable, partial| {
-                        let text = timeline::tail_pair(stable, partial);
-                        let _ = events.try_send(Event::VoicePreview(token, text));
+                        let text = timeline::tail_pair(stable, &[]);
+                        let _ = events.try_send(Event::VoicePreview(
+                            token,
+                            text,
+                            timeline::tail_pair(&[], partial),
+                        ));
                     })
                 })
             }))
@@ -279,9 +308,10 @@ impl Desktop {
         open(cx);
         cx.notify()
     }
-    pub fn voice_preview(&mut self, token: u64, text: String) {
+    pub fn voice_preview(&mut self, token: u64, text: String, partial: String) {
         if self.voice.token == token && self.voice.stage == Stage::Listening {
-            self.voice.preview = text
+            self.voice.preview = text;
+            self.voice.partial = partial
         }
     }
     pub fn deliver(&mut self, token: u64, result: Result<String>, cx: &mut Context<Self>) {
@@ -294,7 +324,11 @@ impl Desktop {
         let text = match result {
             Ok(s) if !s.trim().is_empty() => s,
             Ok(_) => {
-                self.voice_notice(Stage::Error, "گفتاری شنیده نشد.".into(), cx);
+                self.voice_notice(
+                    Stage::Error,
+                    crate::i18n::tr("گفتاری شنیده نشد.").into(),
+                    cx,
+                );
                 return;
             }
             Err(e) => {
@@ -302,6 +336,7 @@ impl Desktop {
                 return;
             }
         };
+        let text = bobnevis_core::writing::Writing::from(&self.db).text(&text);
         let saved = self.db.save_voice(&text, &self.voice.app);
         if let Err(e) = &saved {
             self.state = format!("ذخیرهٔ دیکته انجام نشد. {e}");
@@ -310,9 +345,9 @@ impl Desktop {
             let message = if !self.voice.message.is_empty() {
                 self.voice.message.clone()
             } else if saved.is_ok() && self.db.keep_dictations().unwrap_or(false) {
-                "فقط در تاریخچه ذخیره شد".into()
+                crate::i18n::tr("فقط در تاریخچه ذخیره شد").into()
             } else {
-                "دیکته لغو شد".into()
+                crate::i18n::tr("دیکته لغو شد").into()
             };
             self.voice_notice(Stage::Notice, message, cx);
             return;
@@ -353,13 +388,13 @@ impl Desktop {
             false
         };
         let message = if inserted {
-            "انجام شد"
+            crate::i18n::tr("انجام شد")
         } else {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             if self.voice.output == "copy" {
-                "کپی شد"
+                crate::i18n::tr("کپی شد")
             } else {
-                "کپی شد · برای درج، جای‌گذاری کنید"
+                crate::i18n::tr("کپی شد · برای درج، جای‌گذاری کنید")
             }
         };
         self.voice_notice(Stage::Notice, message.into(), cx);
@@ -395,7 +430,7 @@ fn open(cx: &mut Context<Desktop>) {
         };
         let watcher = app.clone();
         let result = cx.open_window(options, move |window, cx| {
-            window.set_window_title("دیکته");
+            window.set_window_title(crate::i18n::tr("دیکته"));
             let weak = owner.clone();
             window.on_window_should_close(cx, move |_, cx| {
                 let _ = weak.update(cx, |s, cx| s.cancel_voice(cx));
@@ -465,10 +500,10 @@ impl Render for Panel {
         let listening = stage == Stage::Listening;
         let label = match stage {
             Stage::Listening => view::time(app.voice.started.elapsed().as_secs_f32()),
-            Stage::Working => "در حال نوشتن…".into(),
+            Stage::Working => crate::i18n::tr("در حال نوشتن…").into(),
             Stage::Review => app.voice.last.clone().unwrap_or_default(),
             Stage::Notice | Stage::Error => app.voice.message.clone(),
-            Stage::Preview => "پیش‌نمایش دیکته".into(),
+            Stage::Preview => crate::i18n::tr("پیش‌نمایش دیکته").into(),
             Stage::Idle => String::new(),
         };
         let level = app.mic.as_ref().map(|m| m.meter().0).unwrap_or(0.);
@@ -507,28 +542,48 @@ impl Render for Panel {
                             .flex_col()
                             .justify_center()
                             .child(div().truncate().child(label))
-                            .when(listening && !app.voice.preview.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .text_color(rgb(p.muted))
-                                        .text_right()
-                                        .line_height(px(19.))
-                                        .max_h(px(39.))
-                                        .overflow_hidden()
-                                        .flex()
-                                        .flex_col()
-                                        .items_end()
-                                        .children({
-                                            let lines =
-                                                timeline::preview_lines(&app.voice.preview, 23);
-                                            let skip = lines.len().saturating_sub(2);
-                                            lines
-                                                .into_iter()
-                                                .skip(skip)
-                                                .map(|line| div().truncate().child(line))
-                                        }),
-                                )
-                            }),
+                            .when(
+                                listening
+                                    && (!app.voice.preview.is_empty()
+                                        || !app.voice.partial.is_empty()),
+                                |d| {
+                                    d.child(
+                                        div()
+                                            .text_color(rgb(p.muted))
+                                            .text_right()
+                                            .line_height(px(19.))
+                                            .max_h(px(39.))
+                                            .overflow_hidden()
+                                            .flex()
+                                            .flex_col()
+                                            .items_end()
+                                            .when(!app.voice.preview.is_empty(), |d| {
+                                                d.child(
+                                                    div().text_color(rgb(p.ink)).truncate().child(
+                                                        timeline::preview_lines(
+                                                            &app.voice.preview,
+                                                            23,
+                                                        )
+                                                        .pop()
+                                                        .unwrap_or_default(),
+                                                    ),
+                                                )
+                                            })
+                                            .when(!app.voice.partial.is_empty(), |d| {
+                                                d.child(
+                                                    div().truncate().child(
+                                                        timeline::preview_lines(
+                                                            &app.voice.partial,
+                                                            23,
+                                                        )
+                                                        .pop()
+                                                        .unwrap_or_default(),
+                                                    ),
+                                                )
+                                            }),
+                                    )
+                                },
+                            ),
                     )
                     .when(listening || stage == Stage::Preview, |d| {
                         d.child(div().flex().gap_1().items_center().children(
@@ -544,7 +599,7 @@ impl Render for Panel {
                     })
                     .when(listening, |d| {
                         d.child(
-                            view::button("finish", "پایان")
+                            view::button("finish", crate::i18n::tr("پایان"))
                                 .rounded_full()
                                 .bg(rgb(p.accent))
                                 .text_color(rgb(p.on_accent))
@@ -555,7 +610,7 @@ impl Render for Panel {
                     })
                     .when(stage == Stage::Review, |d| {
                         d.child(
-                            view::button("copy", "کپی")
+                            view::button("copy", crate::i18n::tr("کپی"))
                                 .rounded_full()
                                 .text_color(rgb(p.accent))
                                 .on_click(cx.listener(|s, _, _, cx| {

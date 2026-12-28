@@ -74,46 +74,50 @@ pub fn install(cx: &mut App) {
         KeyBinding::new(key!("a"), SelectAll, None),
     ]);
     cx.set_menus([
-        Menu::new("باب‌نویس").items([
-            MenuItem::action("تنظیمات…", Preferences),
+        Menu::new(crate::i18n::tr("باب‌نویس")).items([
+            MenuItem::action(crate::i18n::tr("تنظیمات…"), Preferences),
             MenuItem::separator(),
             MenuItem::action(
                 if cfg!(target_os = "macos") && std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
-                    "پنهان کردن باب‌نویس"
+                    crate::i18n::tr("پنهان کردن باب‌نویس")
                 } else {
-                    "خروج از باب‌نویس"
+                    crate::i18n::tr("خروج از باب‌نویس")
                 },
                 Quit,
             ),
         ]),
-        Menu::new("پرونده").items([
-            MenuItem::action("برگه جدید", NewPage),
-            MenuItem::action("افزودن فایل…", OpenAudio),
-            MenuItem::action("ذخیره", Save),
-            MenuItem::action("خروجی مارک‌داون…", ExportPage),
-            MenuItem::action("برچسب‌های برگه", EditTags),
+        Menu::new(crate::i18n::tr("پرونده")).items([
+            MenuItem::action(crate::i18n::tr("برگه جدید"), NewPage),
+            MenuItem::action(crate::i18n::tr("افزودن فایل…"), OpenAudio),
+            MenuItem::action(crate::i18n::tr("ذخیره"), Save),
+            MenuItem::action(crate::i18n::tr("خروجی مارک‌داون…"), ExportPage),
+            MenuItem::action(crate::i18n::tr("برچسب‌های برگه"), EditTags),
         ]),
-        Menu::new("ویرایش").items([
-            MenuItem::os_action("واگرد", Undo, OsAction::Undo),
-            MenuItem::os_action("انجام دوباره", Redo, OsAction::Redo),
+        Menu::new(crate::i18n::tr("ویرایش")).items([
+            MenuItem::os_action(crate::i18n::tr("واگرد"), Undo, OsAction::Undo),
+            MenuItem::os_action(crate::i18n::tr("انجام دوباره"), Redo, OsAction::Redo),
             MenuItem::separator(),
-            MenuItem::os_action("برش", Cut, OsAction::Cut),
-            MenuItem::os_action("کپی", Copy, OsAction::Copy),
-            MenuItem::os_action("چسباندن", Paste, OsAction::Paste),
-            MenuItem::os_action("انتخاب همه", SelectAll, OsAction::SelectAll),
+            MenuItem::os_action(crate::i18n::tr("برش"), Cut, OsAction::Cut),
+            MenuItem::os_action(crate::i18n::tr("کپی"), Copy, OsAction::Copy),
+            MenuItem::os_action(crate::i18n::tr("چسباندن"), Paste, OsAction::Paste),
+            MenuItem::os_action(
+                crate::i18n::tr("انتخاب همه"),
+                SelectAll,
+                OsAction::SelectAll,
+            ),
         ]),
         #[cfg(target_os = "macos")]
-        Menu::new("صدا").items([
-            MenuItem::action("انتخاب منبع…", Sources),
-            MenuItem::action("شروع یا توقف ضبط", ToggleRecording),
-            MenuItem::action("پخش یا مکث", TogglePlayback),
+        Menu::new(crate::i18n::tr("صدا")).items([
+            MenuItem::action(crate::i18n::tr("انتخاب منبع…"), Sources),
+            MenuItem::action(crate::i18n::tr("شروع یا توقف ضبط"), ToggleRecording),
+            MenuItem::action(crate::i18n::tr("پخش یا مکث"), TogglePlayback),
         ]),
-        Menu::new("پنجره").items([
-            MenuItem::action("کوچک کردن", Minimize),
-            MenuItem::action("بزرگ‌نمایی", Zoom),
-            MenuItem::action("تمام صفحه", Fullscreen),
+        Menu::new(crate::i18n::tr("پنجره")).items([
+            MenuItem::action(crate::i18n::tr("کوچک کردن"), Minimize),
+            MenuItem::action(crate::i18n::tr("بزرگ‌نمایی"), Zoom),
+            MenuItem::action(crate::i18n::tr("تمام صفحه"), Fullscreen),
             MenuItem::separator(),
-            MenuItem::action("بستن پنجره", Close),
+            MenuItem::action(crate::i18n::tr("بستن پنجره"), Close),
         ]),
     ]);
 }
@@ -148,9 +152,10 @@ impl Desktop {
         {
             let code = windows::popup(share, self.mode);
             if code != 0 {
-                if let Err(e) =
-                    self.receive(Event::Menu(code, String::new(), "صدای سیستم".into()), cx)
-                {
+                if let Err(e) = self.receive(
+                    Event::Menu(code, String::new(), crate::i18n::tr("صدای سیستم").into()),
+                    cx,
+                ) {
                     self.state = e.to_string();
                 }
             }
@@ -165,7 +170,7 @@ impl Desktop {
         if self.resident {
             hide_workspace(cx)
         } else if self.in_progress() {
-            self.state = "پیش از بستن برنامه، کار جاری را تمام کنید.".into();
+            self.state = crate::i18n::tr("پیش از بستن برنامه، کار جاری را تمام کنید.").into();
             cx.notify()
         } else {
             window.remove_window()
@@ -218,7 +223,7 @@ impl Desktop {
                     return;
                 };
                 s.state = match result {
-                    Ok(()) => "ذخیره شد".into(),
+                    Ok(()) => crate::i18n::tr("ذخیره شد").into(),
                     Err(e) => e.to_string(),
                 };
                 cx.notify()

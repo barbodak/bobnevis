@@ -12,12 +12,16 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   (cd desktop && cargo build --locked --profile "$(if [ "$mode" = debug ]; then echo dev; else echo release; fi)")
 fi
-app="dist/$name.app"
+app="${BOBNEVIS_DIST:-dist}/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/models"
 swift build --package-path speakers -c release -j 2 --disable-automatic-resolution
 cp speakers/.build/release/Voices "$app/Contents/MacOS/"
 codesign --force --sign - "$app/Contents/MacOS/Voices"
 install -m 644 speakers/.build/checkouts/WhisperKit/LICENSE "$app/Contents/Resources/SpeakerKit-LICENSE"
+cargo build --release --locked --bin bobnevis-core
+cp target/release/bobnevis-core "$app/Contents/MacOS/bobnevis-cli"
+codesign --force --sign - "$app/Contents/MacOS/bobnevis-cli"
+cp ../App/Resources/Fonts/FONTS-LICENSES.md "$app/Contents/Resources/"
 cp desktop/Info.plist "$app/Contents/"
 if [ "$mode" = debug ]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.bobnevis.rust.dev' "$app/Contents/Info.plist"

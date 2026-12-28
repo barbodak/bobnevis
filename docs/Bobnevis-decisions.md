@@ -4,17 +4,11 @@
 
 A student should be able to record a class, dictate a thought into another app, find a name a month later and play that precise sentence. All four should work without managing a model, a database or a queue. The test for a new build is whether those actions still work the way the person learned them. A matching button label is weak evidence.
 
-## Where the first Mac build stands
+## Review implementation
 
-| Workflow | In this build | Still to check or build |
-| --- | --- | --- |
-| Dictation | Hybrid tap and hold, configurable combination, floating preview, local history, separate recognition worker, finish-time target, copy fallback | Verify the actual global gesture, external insertion, microphone and cancellation with a signed, permissioned app. Windows and Linux lack cross-app typing. |
-| Navigation | Five-step Persian tour with replay, optional storage cap, native search on Mac, recent groups, collapsible sidebar, Mac menu-bar control | Verify full quit, hide and reopen during a real capture. Add English interface and launch at login. |
-| Recording | Two-hour default and warning, missing-app alternatives, automatic or manual Persian and English | Live preview for ordinary recordings, recovery automation and attribution of overlapping tracks are open. |
-| Editing and playback | Moving Mac word highlight, edited anchors, asynchronous playback, movie decoding, bounded progress preview | One editor is mounted at a time. Continuous editable sections, protected speaker labels, sticky controls and full-length performance tests remain. |
-| Organization and export | Existing tags and profiles, filtered word counts, whole-sheet copy, edited Markdown and SRT with section offsets | Finish contact and tag interactions. Evaluate title suggestions and styled subtitles separately. |
+The Rust desktop now displays continuous editable sections on macOS, with a pinned transport, protected speaker labels, native tag entry, and per-section playback and subtitle controls. Dictation lives in the sidebar, status menu and shortcut. Its preview and the sheet recorder use separate workers. The Mac app includes a penguin illustration, live recording preview, managed recovery, a local JSON CLI, Markdown, SRT and word-highlight ASS. The Windows ZIP is a portable hardware test build with a smaller feature set, described in [its guide](../rust/windows/README.md).
 
-The existing waveform stays for now. A new penguin needs to work at small sizes before it replaces the mark. The review does not justify adding a large title model, more speech engines or a network service.
+The native test harness checks local target changes and speaker edits. External insertion still depends on application support and macOS permission. The isolated UI run uses a sample library with recording and global shortcuts disabled. It cannot certify real-world audio routing, external fields, long meetings, or Windows hardware.
 
 ## What to preserve
 

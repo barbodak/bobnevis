@@ -25,6 +25,9 @@ pub struct Detection {
 }
 #[derive(Default, Debug)]
 pub struct Stats {
+    pub talks: Vec<i64>,
+    pub total: f64,
+    pub last: String,
     pub words: usize,
     pub seconds: f64,
     pub frequent: Vec<(String, usize)>,
@@ -289,8 +292,20 @@ impl Library {
             .query_map([clip], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }
+    pub fn speaker_count(&self, sheet: i64) -> Result<usize> {
+        Ok(self.0.query_row("SELECT COUNT(DISTINCT CASE WHEN person IS NOT NULL THEN 'p'||person WHEN alias IS NOT NULL THEN 'a'||replace(alias,' · هم‌زمان','') ELSE clip||':'||slot END) FROM speakers WHERE clip=?1 OR clip IN(SELECT part FROM sections WHERE sheet=?1)",[sheet],|r|r.get(0))?)
+    }
     pub fn stats(&self, id: i64) -> Result<Stats> {
         let mut stats = Stats::default();
+        let mut clips=self.0.prepare("SELECT DISTINCT clip,strftime('%Y/%m/%d',created,'unixepoch','localtime') FROM speakers JOIN clips ON id=clip WHERE person=? ORDER BY created DESC")?;
+        for pair in clips.query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (clip, date) = pair?;
+            if stats.talks.is_empty() {
+                stats.last = date
+            }
+            stats.talks.push(clip);
+        }
+        stats.total=self.0.query_row("SELECT COALESCE(sum(stop-start),0.0) FROM words WHERE clip IN(SELECT clip FROM speakers WHERE person=?)",[id],|r|r.get(0))?;
         let mut counts = BTreeMap::<String, usize>::new();
         let mut q=self.0.prepare("SELECT token,stop-start,joined FROM words JOIN speaker_words USING(clip,n) JOIN speakers USING(clip,slot) WHERE person=?")?;
         for row in q.query_map([id], |r| {

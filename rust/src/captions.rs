@@ -76,12 +76,19 @@ impl Captions {
                 .map(|n| ms(n.start as f64))
                 .unwrap_or(duration)
                 .min(duration);
-            let a = (self.offset + start_ms).max(self.previous_end);
-            let b = self.offset + end_ms.max(start_ms + 850).min(until).min(start_ms + 7000);
+            let overlapping = slots.get(start).is_some_and(|s| matches!(s, 3 | 4))
+                && (until < end_ms || self.offset + start_ms < self.previous_end);
+            let a = if overlapping {
+                self.offset + start_ms
+            } else {
+                (self.offset + start_ms).max(self.previous_end)
+            };
+            let limit = if overlapping { duration } else { until };
+            let b = self.offset + end_ms.max(start_ms + 850).min(limit).min(start_ms + 7000);
             let body = lines.join("\n");
             if b > a && !body.trim().is_empty() {
                 self.next += 1;
-                self.previous_end = b;
+                self.previous_end = self.previous_end.max(b);
                 writeln!(
                     self.body,
                     "{}\n{} --> {}\n{}\n",
@@ -144,4 +151,83 @@ fn subtitles_keep_edits_and_shift_next_clip() {
     assert!(result.body.contains("3\n00:00:04,000 --> 00:00:05,600"));
     assert!(result.body.contains("4\n00:00:06,000"));
     assert_eq!(clock(3_661_123), "01:01:01,123");
+}
+
+fn ass_clock(ms: u64) -> String {
+    let cs = (ms + 5) / 10;
+    format!(
+        "{}:{:02}:{:02}.{:02}",
+        cs / 360000,
+        cs / 6000 % 60,
+        cs / 100 % 60,
+        cs % 100
+    )
+}
+impl Library {
+    /// Short-form captions use a separate event for each highlighted word.
+    /// Each label comes from the current edited span and can never supply ASS commands.
+    pub fn active_subtitles(&self, sheet: i64) -> Result<String> {
+        let mut out = String::from(
+            "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Word,Vazirmatn,68,&H00FFFFFF,&H0026BCFF,&H00161212,&H80000000,-1,0,0,0,100,100,0,0,1,4,1,2,70,70,290,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+        );
+        let mut offset = 0;
+        for e in self.recent()?.iter().rev().filter(|e| e.sheet == sheet) {
+            let t = self.load(e)?;
+            let doc = self.document(e.id, &t)?;
+            let units: Vec<_> = doc.body.encode_utf16().collect();
+            let slots = self.word_slots(e.id)?;
+            let mut start = 0;
+            while start < t.words.len() {
+                let mut end = start + 1;
+                while end < t.words.len()
+                    && end - start < 5
+                    && slots.get(end) == slots.get(start)
+                    && t.words[end].start - t.words[end - 1].end < 0.6
+                    && !t.words[end - 1].text.ends_with(['.', '؟', '?', '!'])
+                {
+                    end += 1
+                }
+                let labels = (start..end)
+                    .map(|i| {
+                        let (a, b) = doc.spans[i];
+                        String::from_utf16_lossy(
+                            units.get(a as usize..b as usize).unwrap_or_default(),
+                        )
+                        .replace(['{', '}', '\\', '\n', '\r'], " ")
+                    })
+                    .collect::<Vec<_>>();
+                for (i, w) in t.words[start..end].iter().enumerate() {
+                    if labels[i].trim().is_empty() {
+                        continue;
+                    }
+                    let mut line = String::new();
+                    for (n, label) in labels.iter().enumerate() {
+                        if n > 0 && !t.words[start + n].join {
+                            line.push(' ')
+                        }
+                        if i == n {
+                            line.push_str(r"{\1c&H26BCFF&}")
+                        }
+                        line.push_str(label);
+                        if i == n {
+                            line.push_str(r"{\r}")
+                        }
+                    }
+                    let a = offset + ms(w.start as f64);
+                    let b = (offset + ms(w.end as f64)).max(a + 10);
+                    writeln!(
+                        out,
+                        "Dialogue: 0,{},{},Word,,0,0,0,,{}",
+                        ass_clock(a),
+                        ass_clock(b),
+                        line
+                    )?;
+                }
+                start = end;
+            }
+            offset += ms(t.duration);
+        }
+        ensure!(out.contains("Dialogue: "), "No timed words available");
+        Ok(out)
+    }
 }

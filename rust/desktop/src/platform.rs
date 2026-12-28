@@ -57,13 +57,15 @@ mod mac {
         Ok(())
     }
 }
+#[cfg(windows)]
+pub use super::windows::{insert, target};
 #[cfg(target_os = "macos")]
 pub use mac::*;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn target() -> i32 {
     0
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn insert(_: i32, _: &str) -> bool {
     false
 }
@@ -94,13 +96,13 @@ pub fn recover(dir: &Path, path: &Path) -> Result<()> {
     if !path.try_exists()? {
         let raw = path.with_extension("pcm");
         ensure!(raw.symlink_metadata()?.is_file(), "Missing recording data");
-        finish(&raw)?;
+        finish(&raw, true)?;
     }
     ensure!(path.symlink_metadata()?.is_file(), "Recording unavailable");
     Ok(())
 }
 
-fn finish(raw: &Path) -> Result<PathBuf> {
+fn finish(raw: &Path, keep: bool) -> Result<PathBuf> {
     let file = File::open(raw)?;
     let mic_path = raw.with_extension("mic");
     let mut second = if mic_path.try_exists()? {
@@ -160,6 +162,9 @@ fn finish(raw: &Path) -> Result<PathBuf> {
     }
     writer.finalize()?;
     std::fs::rename(partial, &path)?;
+    if keep && second.is_some() {
+        return Ok(path);
+    }
     if second.is_some() {
         std::fs::remove_file(mic_path)?;
     }
@@ -171,7 +176,9 @@ pub fn record(
     dir: &Path,
     mode: Mode,
     id: &str,
-    started: impl FnOnce(),
+    sheet: Option<i64>,
+    title: &str,
+    started: impl FnOnce(&Path),
     stop: std::sync::mpsc::Receiver<()>,
 ) -> Result<PathBuf> {
     let raw = dir.join(format!(
@@ -193,8 +200,8 @@ pub fn record(
     if mode == Mode::Both {
         File::create_new(&mic)?;
     }
-    db.begin_capture(&wav)?;
-    let result = capture(mode, id, &raw, started, stop);
+    db.register_capture(&wav, sheet, title)?;
+    let result = capture(mode, id, &raw, || started(&raw), stop);
     if raw.metadata()?.len() == 0 && (mode != Mode::Both || mic.metadata()?.len() == 0) {
         db.forget_pending(&wav)?;
         std::fs::remove_file(&raw)?;
@@ -205,7 +212,7 @@ pub fn record(
         anyhow::bail!("صدایی دریافت نشد. منبع صدا را بررسی کنید.")
     }
     result?;
-    finish(&raw)
+    finish(&raw, true)
 }
 
 pub fn trash(path: &Path) -> Result<()> {
@@ -265,7 +272,7 @@ fn two_routes_mix_once_and_preserve_tail() -> Result<()> {
         raw.with_extension("mic"),
         (-0.25f32).to_le_bytes().repeat(4096),
     )?;
-    let wav = finish(&raw)?;
+    let wav = finish(&raw, false)?;
     let values = hound::WavReader::open(&wav)?
         .into_samples::<i16>()
         .collect::<Result<Vec<_>, _>>()?;
@@ -305,4 +312,34 @@ pub fn destination_name() -> String {
         }
     }
     String::new()
+}
+
+#[test]
+#[ignore = "uses the staged TinyASR English fixture"]
+fn combined_capture_preserves_both_tracks_for_recognition() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let raw = dir.path().join("Recording-42.pcm");
+    let mic = raw.with_extension("mic");
+    let mut samples = Vec::new();
+    bobnevis_core::audio::decode(
+        Path::new("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav"),
+        |batch| {
+            samples.extend(batch.iter().flat_map(|x| x.to_le_bytes()));
+            true
+        },
+    )?;
+    std::fs::write(&raw, &samples)?;
+    let mut second = vec![0; 32000];
+    second.extend(samples);
+    std::fs::write(&mic, second)?;
+    let mix = finish(&raw, true)?;
+    let mut engine = bobnevis_core::Engine::load(bobnevis_core::models_dir())?;
+    let a = engine.raw_track(&raw, "en", |_, _| {})?;
+    let b = engine.raw_track(&mic, "en", |_, _| {})?;
+    assert!(a.text().to_lowercase().contains("hello") && b.text().to_lowercase().contains("hello"));
+    let (t, slots) = bobnevis_core::writing::combine(a, b);
+    assert!(slots.contains(&3) && slots.contains(&4));
+    assert_eq!(t.words.len(), slots.len());
+    assert!((hound::WavReader::open(mix)?.duration() as f64 / 16000. - t.duration).abs() < 0.01);
+    Ok(())
 }

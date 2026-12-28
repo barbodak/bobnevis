@@ -36,7 +36,7 @@ impl Progress {
             total: None,
             seconds: 0.,
             source: if owned {
-                "ضبط زنده".into()
+                crate::i18n::tr("ضبط زنده").into()
             } else {
                 path.file_name()
                     .unwrap_or_default()
@@ -87,7 +87,7 @@ impl Progress {
                     .justify_between()
                     .text_color(rgb(palette().muted))
                     .child(pct)
-                    .child("در حال تبدیل به متن…"),
+                    .child(crate::i18n::tr("در حال تبدیل به متن…")),
             )
             .when(!self.text.is_empty(), |d| {
                 d.child(
@@ -288,7 +288,7 @@ impl Desktop {
                         })),
                 )
                 .child(if self.player.as_ref().is_some_and(|p| p.preparing) {
-                    "آماده‌سازی…".to_owned()
+                    crate::i18n::tr("آماده‌سازی…").to_owned()
                 } else {
                     time(pos)
                 })
@@ -333,7 +333,9 @@ impl Desktop {
                         })),
                 )
             })
-            .when(e.archived, |d| d.child("صدا بایگانی شده است"))
+            .when(e.archived, |d| {
+                d.child(crate::i18n::tr("صدا بایگانی شده است"))
+            })
             .child(time(length))
             .child(div().max_w(px(155.)).truncate().child(e.source()))
             .child(icon(if e.recording { "mic" } else { "clip" }).text_color(accent))
@@ -423,23 +425,25 @@ impl Desktop {
         self.db
             .write_document(e.id, &Document::from_transcript(&transcript))?;
         self.show(e, transcript);
-        self.state = "متن اصلی بازگردانی شد".into();
+        self.state = crate::i18n::tr("متن اصلی بازگردانی شد").into();
         Ok(())
     }
 }
 
 pub fn tail_pair(stable: &[Word], partial: &[Word]) -> String {
-    let mut reversed = Vec::new();
-    let mut count = 0;
+    let mut out = String::new();
+    let mut chars = 0;
     for w in stable.iter().chain(partial).rev() {
-        count += w.text.chars().count() + 1;
-        if count > 56 {
+        chars += w.text.chars().count() + usize::from(!w.join);
+        if chars > 56 {
             break;
         }
-        reversed.push(w.text.as_str());
+        out.extend(w.text.chars().rev());
+        if !w.join {
+            out.push(' ');
+        }
     }
-    reversed.reverse();
-    reversed.join(" ")
+    out.trim_end().chars().rev().collect()
 }
 
 // Wrap in reading order before the platform shapes each RTL line. Work only on

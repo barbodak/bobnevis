@@ -681,6 +681,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "rusqlite",
+ "serde_json",
  "symphonia",
  "tinyasr",
 ]
