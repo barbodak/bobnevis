@@ -414,6 +414,7 @@ impl Desktop {
 }
 
 struct Panel {
+    levels: [f32; 9],
     owner: WeakEntity<Desktop>,
     focus: FocusHandle,
 }
@@ -426,7 +427,7 @@ fn open(cx: &mut Context<Desktop>) {
         {
             return;
         }
-        let size = size(px(408.), px(85.));
+        let size = size(px(414.), px(96.));
         let mut bounds = Bounds::centered(None, size, cx);
         if let Some(display) = cx.primary_display() {
             bounds.origin.y = display.visible_bounds().bottom() - size.height - px(26.);
@@ -467,10 +468,11 @@ fn open(cx: &mut Context<Desktop>) {
                             .await;
                         if this
                             .update(cx, |s: &mut Panel, cx| {
-                                if s.owner
-                                    .upgrade()
-                                    .is_some_and(|app| app.read(cx).mic.is_some())
+                                if let Some(owner) = s.owner.upgrade()
+                                    && let Some(mic) = owner.read(cx).mic.as_ref()
                                 {
+                                    s.levels.rotate_left(1);
+                                    s.levels[8] = mic.meter().0.sqrt();
                                     cx.notify();
                                 }
                             })
@@ -481,7 +483,11 @@ fn open(cx: &mut Context<Desktop>) {
                     }
                 })
                 .detach();
-                Panel { owner, focus }
+                Panel {
+                    owner,
+                    focus,
+                    levels: [0.; 9],
+                }
             })
         });
         cx.spawn(async move |cx| {
@@ -508,158 +514,245 @@ impl Render for Panel {
         };
         let app = owner.read(cx);
         app.appearance.apply(w.appearance());
-        let stage = app.voice.stage;
-        let listening = stage == Stage::Listening;
-        let label = match stage {
-            Stage::Listening => view::time(app.voice.started.elapsed().as_secs_f32()),
-            Stage::Working => crate::i18n::tr("در حال نوشتن…").into(),
-            Stage::Review => app.voice.last.clone().unwrap_or_default(),
-            Stage::Notice | Stage::Error | Stage::Access => app.voice.message.clone(),
-            Stage::Preview => crate::i18n::tr("پیش‌نمایش دیکته").into(),
-            Stage::Idle => String::new(),
-        };
-        let level = app.mic.as_ref().map(|m| m.meter().0).unwrap_or(0.);
+        let v = &app.voice;
+        let stage = v.stage;
+        let demo = stage == Stage::Preview;
+        let live = stage == Stage::Listening || demo;
+        let rtl = !i18n::english();
         let p = palette();
-        div()
-            .track_focus(&self.focus)
-            .size_full()
-            .p_1()
-            .font_family("Vazirmatn")
-            .on_action(cx.listener(|s, _: &commands::Dismiss, _, cx| s.close(cx)))
-            .on_action(cx.listener(|s, _: &commands::Close, _, cx| s.close(cx)))
-            .child(
-                div()
-                    .size_full()
-                    .rounded_xl()
-                    .bg(rgb(p.raised))
-                    .text_color(rgb(p.ink))
-                    .border_1()
-                    .border_color(rgb(p.line))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .child(
-                        view::button("cancel", "×")
-                            .rounded_full()
-                            .on_click(cx.listener(|s, _, _, cx| s.close(cx))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .text_center()
-                            .flex()
-                            .flex_col()
-                            .justify_center()
-                            .child(div().truncate().child(label))
-                            .when(
-                                listening
-                                    && (!app.voice.preview.is_empty()
-                                        || !app.voice.partial.is_empty()),
-                                |d| {
-                                    d.child(
-                                        div()
-                                            .text_color(rgb(p.muted))
-                                            .text_right()
-                                            .line_height(px(19.))
-                                            .max_h(px(39.))
-                                            .overflow_hidden()
-                                            .flex()
-                                            .flex_col()
-                                            .items_end()
-                                            .when(!app.voice.preview.is_empty(), |d| {
-                                                d.child(
-                                                    div().text_color(rgb(p.ink)).truncate().child(
-                                                        timeline::preview_lines(
-                                                            &app.voice.preview,
-                                                            23,
-                                                        )
-                                                        .pop()
-                                                        .unwrap_or_default(),
-                                                    ),
-                                                )
-                                            })
-                                            .when(!app.voice.partial.is_empty(), |d| {
-                                                d.child(
-                                                    div().truncate().child(
-                                                        timeline::preview_lines(
-                                                            &app.voice.partial,
-                                                            23,
-                                                        )
-                                                        .pop()
-                                                        .unwrap_or_default(),
-                                                    ),
-                                                )
-                                            }),
-                                    )
-                                },
-                            ),
-                    )
-                    .when(listening || stage == Stage::Preview, |d| {
-                        d.child(div().flex().gap_1().items_center().children(
-                            [0.3, 0.65, 1., 0.55, 0.8, 0.4].into_iter().map(|weight| {
-                                let amplitude = if listening { level } else { 0.65 };
-                                div()
-                                    .w(px(3.))
-                                    .h(px(4. + weight * 25. * amplitude))
-                                    .rounded_full()
-                                    .bg(rgb(p.accent))
-                            }),
-                        ))
-                    })
-                    .when(listening, |d| {
-                        d.child(
-                            view::button("finish", crate::i18n::tr("پایان"))
+        let status = match stage {
+            Stage::Listening => i18n::tr("در حال شنیدن"),
+            Stage::Working => i18n::tr("در حال نوشتن…"),
+            Stage::Preview => i18n::tr("پیش‌نمایش دیکته"),
+            Stage::Error => i18n::tr("دیکته"),
+            _ => i18n::tr("باب‌نویس"),
+        };
+        let meter = if demo {
+            [0.12, 0.42, 0.73, 0.23, 1., 0.62, 0.28, 0.54, 0.08]
+        } else {
+            self.levels
+        };
+        let elapsed = if demo {
+            8.
+        } else {
+            v.started.elapsed().as_secs_f32()
+        };
+        let header =
+            div()
+                .flex()
+                .items_center()
+                .h(px(20.))
+                .gap(px(8.))
+                .when(rtl, |d| d.flex_row_reverse())
+                .text_size(px(12.))
+                .line_height(px(19.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(if stage == Stage::Error {
+                    p.warning
+                } else {
+                    p.ink
+                }))
+                .child(status)
+                .when(live, |d| {
+                    d.child(div().flex().items_center().gap(px(2.)).children(
+                        meter.into_iter().map(|sample| {
+                            div()
+                                .w(px(2.5))
+                                .h(px(3. + sample * 14.))
                                 .rounded_full()
                                 .bg(rgb(p.accent))
-                                .text_color(rgb(p.on_accent))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    let _ = s.owner.update(cx, |app, cx| app.dictate(false, cx));
-                                })),
-                        )
-                    })
-                    .when(stage == Stage::Review, |d| {
-                        d.child(
-                            view::button("copy", crate::i18n::tr("کپی"))
-                                .rounded_full()
-                                .text_color(rgb(p.accent))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    let _ = s.owner.update(cx, |app, cx| {
+                        }),
+                    ))
+                    .child(div().text_color(rgb(p.muted)).child(view::time(elapsed)))
+                });
+        let (fixed, pending) = match stage {
+            Stage::Preview => (i18n::tr("این یک نمونهٔ"), i18n::tr("دیکته است.")),
+            Stage::Listening | Stage::Working => (v.preview.as_str(), v.partial.as_str()),
+            Stage::Review => (v.last.as_deref().unwrap_or_default(), ""),
+            _ => (v.message.as_str(), ""),
+        };
+        let lines = if fixed.is_empty() && pending.is_empty() && live {
+            vec![(i18n::tr("شروع به صحبت کنید…").to_owned(), 0)]
+        } else {
+            preview_rows(fixed, pending)
+        };
+        let text = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(2.))
+            .child(header)
+            .children(lines.into_iter().map(|(line, stable)| {
+                let rtl_line = line
+                    .chars()
+                    .find(|c| c.is_alphabetic())
+                    .map(|c| matches!(c, '\u{0600}'..='\u{08ff}'))
+                    .unwrap_or(rtl);
+                let len = line.len();
+                let styled = StyledText::new(line).with_highlights((stable < len).then_some((
+                    stable..len,
+                    HighlightStyle {
+                        color: Some(rgb(p.muted).into()),
+                        ..Default::default()
+                    },
+                )));
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .truncate()
+                    .when(rtl_line, |d| d.text_right())
+                    .child(styled)
+            }));
+        let close = div()
+            .id("cancel")
+            .size(px(30.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(p.hover)))
+            .active(|s| s.bg(rgb(p.selected)))
+            .child(view::icon("close").size(px(16.)))
+            .on_click(cx.listener(|s, _, _, cx| s.close(cx)));
+        let actions = div()
+            .flex()
+            .items_center()
+            .gap(px(3.))
+            .flex_none()
+            .when(!rtl, |d| d.flex_row_reverse())
+            .child(close)
+            .when(
+                live || matches!(stage, Stage::Access | Stage::Review),
+                |d| {
+                    let label = match stage {
+                        Stage::Access => i18n::tr("دسترسی"),
+                        Stage::Review => i18n::tr("کپی"),
+                        _ => i18n::tr("پایان"),
+                    };
+                    d.child(
+                        div()
+                            .id("voice-primary")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .h(px(31.))
+                            .px(px(13.))
+                            .rounded_full()
+                            .bg(rgb(p.accent))
+                            .text_color(rgb(p.on_accent))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .shadow(vec![
+                                BoxShadow::new(px(0.), px(2.), rgb(p.accent).opacity(0.25).into())
+                                    .blur_radius(px(7.)),
+                            ])
+                            .hover(|v| v.bg(rgb(p.active)))
+                            .active(|v| v.opacity(0.8))
+                            .cursor_pointer()
+                            .child(label)
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                let _ = s.owner.update(cx, |app, cx| match app.voice.stage {
+                                    Stage::Listening => app.finish_voice(false, cx),
+                                    Stage::Preview => app.dismiss_preview(cx),
+                                    Stage::Access => {
+                                        app.cancel_voice(cx);
+                                        #[cfg(target_os = "macos")]
+                                        editor::permission(2);
+                                    }
+                                    Stage::Review => {
                                         if let Some(text) = &app.voice.last {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 text.clone(),
                                             ));
                                         }
                                         app.cancel_voice(cx);
-                                    });
-                                })),
-                        )
-                    })
-                    .when(stage == Stage::Access, |d| {
-                        d.child(
-                            view::button("allow-insertion", crate::i18n::tr("دسترسی"))
-                                .rounded_full()
-                                .bg(rgb(p.accent))
-                                .text_color(rgb(p.on_accent))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.close(cx);
-                                    #[cfg(target_os = "macos")]
-                                    editor::permission(2);
-                                })),
-                        )
-                    })
-                    .when(
-                        !listening && stage != Stage::Review && stage != Stage::Access,
-                        |d| d.child(view::icon("mic").text_color(rgb(p.accent))).pr_2(),
-                    ),
+                                    }
+                                    _ => {}
+                                });
+                            })),
+                    )
+                },
+            );
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .p(px(9.))
+            .font_family("Vazirmatn")
+            .on_action(cx.listener(|s, _: &commands::Dismiss, _, cx| s.close(cx)))
+            .on_action(cx.listener(|s, _: &commands::Close, _, cx| s.close(cx)))
+            .child(
+                div()
+                    .size_full()
+                    .rounded(px(19.))
+                    .bg(rgb(p.raised))
+                    .text_color(rgb(p.ink))
+                    .border_1()
+                    .border_color(rgb(p.line))
+                    .shadow(vec![
+                        BoxShadow::new(px(0.), px(3.), rgba(0x00000030).into()).blur_radius(px(9.)),
+                    ])
+                    .flex()
+                    .items_center()
+                    .when(rtl, |d| d.flex_row_reverse())
+                    .gap(px(9.))
+                    .px(px(11.))
+                    .child(icons::penguin(48.))
+                    .child(text)
+                    .child(div().h(px(30.)).w(px(1.)).bg(rgb(p.line)))
+                    .child(actions),
             )
     }
+}
+
+// Shape the rolling transcript as one phrase, then dim only tentative bytes.
+// Keep each logical line separate so bidi shaping cannot reverse their order.
+fn preview_rows(fixed: &str, pending: &str) -> Vec<(String, usize)> {
+    let mut rows = Vec::new();
+    let mut line = String::new();
+    let mut stable = 0;
+    let mut width = 0;
+    for (part, committed) in [(fixed, true), (pending, false)] {
+        for word in part.split_whitespace() {
+            let count = word.chars().count();
+            if width > 0 && width + 1 + count > 24 {
+                rows.push((std::mem::take(&mut line), stable));
+                stable = 0;
+                width = 0;
+            }
+            if width > 0 {
+                line.push(' ');
+                width += 1;
+            }
+            line.push_str(word);
+            width += count;
+            if committed {
+                stable = line.len();
+            }
+        }
+    }
+    if !line.is_empty() {
+        rows.push((line, stable));
+    }
+    rows.drain(..rows.len().saturating_sub(2));
+    rows
 }
 #[cfg(test)]
 mod tests {
     use super::{Duration, Instant, Library, Voice};
+    #[test]
+    fn single_preview_keeps_the_stable_boundary_and_latest_words() {
+        let rows = super::preview_rows("سلام دنیا", "این یک تست");
+        assert_eq!(rows, vec![("سلام دنیا این یک تست".into(), "سلام دنیا".len())]);
+        let rows = super::preview_rows(
+            "one two three four five six seven eight nine ten eleven twelve",
+            "🐧 thirteen",
+        );
+        assert_eq!(rows.len(), 2);
+        let (last, boundary) = rows.last().unwrap();
+        assert_eq!(last[*boundary..].trim(), "🐧 thirteen");
+    }
     #[test]
     fn tap_hold_and_repeat_edges() {
         let db = Library::open(std::path::Path::new(":memory:")).unwrap();

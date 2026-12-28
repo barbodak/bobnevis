@@ -667,6 +667,18 @@ private final class SheetText: NSTextView {
             if let row {row.send(-10,String(originalIndex(at)))}else{callback?(generation,nil,at)}
         }
     }
+    // A single retained layer moves in visual coordinates. Its leading edge
+    // reaches forward first, even on a right-to-left line. Limit the stretch so
+    // a seek never paints a ribbon across the document.
+    static func bridge(_ from:CGRect,_ to:CGRect) -> CGRect? {
+        let dx=to.midX-from.midX
+        guard abs(to.midY-from.midY)<min(from.height,to.height)*0.45,
+              abs(dx)<(from.width+to.width)*0.5+22 else{return nil}
+        let width=(from.width+to.width)*0.5 + min(18,abs(dx)*0.42)
+        let height=(from.height+to.height)*0.49
+        return CGRect(x:from.midX+dx*0.52-width/2,y:(from.midY+to.midY-height)/2,
+                      width:width,height:height)
+    }
     private let marker=CALayer()
     private var lastWidth:CGFloat=0
     func mark(_ range:NSRange?,follow:Bool) {
@@ -682,29 +694,41 @@ private final class SheetText: NSTextView {
         if follow && (enclosingScrollView as? DocumentScroll)?.suspended != true {scrollRangeToVisible(range)}
         let glyphs=layout.glyphRange(forCharacterRange:range,actualCharacterRange:nil)
         let origin=textContainerOrigin
-        let box=layout.boundingRect(forGlyphRange:glyphs,in:container)
-            .offsetBy(dx:origin.x,dy:origin.y).insetBy(dx:-2,dy:0).integral
-        guard box.width>0,box.height>0 else{return}
+        let textBox=layout.boundingRect(forGlyphRange:glyphs,in:container)
+            .offsetBy(dx:origin.x,dy:origin.y)
+        guard textBox.width>0,textBox.height>0 else{marker.removeFromSuperlayer();return}
+        let box=textBox.insetBy(dx:-3,dy:0).integral
         if layer==nil{wantsLayer=true}
         let prior=marker.presentation()?.frame ?? marker.frame
-        let slide=old != nil && marker.superlayer != nil && abs(box.midY-prior.midY)<8 &&
-                  abs(box.midX-prior.midX)<max(115,box.width+prior.width)
+        let connected=old != nil && marker.superlayer != nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if marker.superlayer==nil {layer?.addSublayer(marker)}
-        marker.frame=box
-        marker.cornerRadius=min(6,box.height/4)
-        marker.backgroundColor=playbackColor.withAlphaComponent(0.26).cgColor
         marker.removeAllAnimations()
+        marker.frame=box
+        marker.cornerRadius=min(box.width,box.height)*0.48
+        marker.cornerCurve = .continuous
+        marker.backgroundColor=playbackColor.withAlphaComponent(0.28).cgColor
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            for key in slide ? ["position","bounds"] : ["opacity"] {
-                let anim=CABasicAnimation(keyPath:key)
-                if key=="position" {anim.fromValue=NSValue(point:CGPoint(x:prior.midX,y:prior.midY))}
-                else if key=="bounds" {anim.fromValue=NSValue(rect:CGRect(origin:.zero,size:prior.size))}
-                else {anim.fromValue=0.1}
-                anim.duration=0.115
-                anim.timingFunction=CAMediaTimingFunction(name:.easeOut)
-                marker.add(anim,forKey:key)
+            if connected,let middle=Self.bridge(prior,box) {
+                let frames=[prior,middle,box]
+                func morph(_ key:String,_ values:[Any]){
+                    let animation=CAKeyframeAnimation(keyPath:key)
+                    animation.values=values
+                    animation.keyTimes=[0,0.42,1]
+                    animation.timingFunctions=[CAMediaTimingFunction(controlPoints:0.35,0,0.75,0.65),
+                                               CAMediaTimingFunction(controlPoints:0.22,0.42,0.48,1)]
+                    animation.duration=0.135
+                    marker.add(animation,forKey:key)
+                }
+                morph("position",frames.map{NSValue(point:CGPoint(x:$0.midX,y:$0.midY))})
+                morph("bounds",frames.map{NSValue(rect:CGRect(origin:.zero,size:$0.size))})
+                morph("cornerRadius",frames.map{NSNumber(value:Double(min($0.width,$0.height)*0.48))})
+            } else {
+                let appear=CABasicAnimation(keyPath:"opacity")
+                appear.fromValue=0.15
+                appear.duration=0.08
+                marker.add(appear,forKey:"opacity")
             }
         }
         CATransaction.commit()
@@ -957,6 +981,32 @@ func testDestination() {
     speech.insertText("new ",replacementRange:NSRange(location:at,length:0))
     speech.refreshBadges()
     precondition(speech.plainText=="hello new world","\(speech.string) / \(speech.plainText) / \(speech.badges)")
+    let rtl=SheetText(frame:NSRect(x:0,y:0,width:380,height:120))
+    rtl.string="سلام به شما"
+    rtl.font=NSFont.systemFont(ofSize:17)
+    rtl.alignment = .right
+    rtl.baseWritingDirection = .rightToLeft
+    rtl.wantsLayer=true
+    rtl.mark((rtl.string as NSString).range(of:"سلام"),follow:false)
+    let bubble=rtl.layer!.sublayers!.last!
+    let beginning=bubble.frame
+    rtl.mark((rtl.string as NSString).range(of:"به"),follow:false)
+    precondition(bubble === rtl.layer?.sublayers?.last)
+    precondition(bubble.frame.midX<beginning.midX && bubble.cornerRadius>6)
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        precondition(bubble.animation(forKey:"bounds") is CAKeyframeAnimation)
+    }
+    rtl.mark(nil,follow:false)
+    precondition(bubble.superlayer==nil)
+    let left=CGRect(x:30,y:0,width:40,height:24)
+    let right=CGRect(x:74,y:0,width:25,height:24)
+    for (from,to) in [(right,left),(left,right)] {
+        let middle=SheetText.bridge(from,to)!
+        precondition(middle.midX>left.midX && middle.midX<right.midX)
+        precondition(middle.width>40 && middle.width<65)
+        precondition(SheetText.bridge(from,to.offsetBy(dx:0,dy:30))==nil)
+        precondition(SheetText.bridge(from,to.offsetBy(dx:350,dy:0))==nil)
+    }
     precondition(herdrWindow("dev.herdr.app",kAXWindowRole))
     precondition(!herdrWindow("dev.herdr.app",kAXButtonRole))
     precondition(!herdrWindow("com.apple.finder",kAXWindowRole))

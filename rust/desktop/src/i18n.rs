@@ -360,6 +360,10 @@ pub fn tr(s: &str) -> &str {
         "در حال نوشتن…" => "Writing…",
         "پیش‌نمایش دیکته" => "Dictation preview",
         "پایان" => "Finish",
+        "در حال شنیدن" => "Listening",
+        "شروع به صحبت کنید…" => "Start speaking…",
+        "این یک نمونهٔ" => "Here is a",
+        "دیکته است." => "sample dictation.",
         "زیرنویس برگه (SRT)" => "Sheet subtitles (SRT)",
         "صدای سیستم (همهٔ برنامه‌ها)" => "System audio (all apps)",
         "میکروفون و صدای سیستم (همهٔ برنامه‌ها)" => {

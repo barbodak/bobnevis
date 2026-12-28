@@ -3,6 +3,7 @@ pub fn icon(key: &str) -> Svg {
     let path = match key {
         "sidebar" => "M5 4H19Q21 4 21 6V18Q21 20 19 20H5Q3 20 3 18V6Q3 4 5 4Z M15 4V20",
         "search" => "M16 16l5 5 M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0",
+        "close" => "M6 6l12 12 M18 6L6 18",
         "plus" => "M5 12h14 M12 5v14",
         "info" => "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18 M12 11v5 M12 7.5v.5",
         "history" => "M12 3a9 9 0 1 1-9 9 9 9 0 0 1 9-9 M12 7v5l3 2",

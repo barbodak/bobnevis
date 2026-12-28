@@ -926,7 +926,7 @@ impl Desktop {
     fn playing_word(&self, seconds: f32) -> Option<usize> {
         let t = self.transcript.as_ref()?;
         if self.order.is_empty() {
-            return t.active_word(seconds);
+            return t.marker_word(seconds);
         }
         let i = self.order.partition_point(|&i| t.words[i].start <= seconds);
         self.order[..i]

@@ -38,6 +38,20 @@ impl Transcript {
         }
         text
     }
+    /// Bridge only small gaps between adjacent words for the visual playhead.
+    /// The recognizer's timings remain authoritative for seeking and subtitles.
+    pub fn marker_word(&self, seconds: f32) -> Option<usize> {
+        let i = self
+            .words
+            .partition_point(|w| w.start <= seconds)
+            .checked_sub(1)?;
+        let word = &self.words[i];
+        let bridge = self
+            .words
+            .get(i + 1)
+            .is_some_and(|next| next.start - word.end <= 0.16);
+        (seconds < word.end || bridge).then_some(i)
+    }
     pub fn active_word(&self, seconds: f32) -> Option<usize> {
         let index = self
             .words
@@ -368,6 +382,14 @@ mod tests {
         assert_eq!(t.text(), "One two");
         assert_eq!(t.active_word(1.5), None);
         assert_eq!(t.active_word(2.), Some(1));
+        assert_eq!(t.marker_word(1.05), None);
+        let mut t = t;
+        t.words[1].start = 1.12;
+        assert_eq!(t.marker_word(-0.2), None);
+        assert_eq!(t.active_word(1.05), None);
+        assert_eq!(t.marker_word(1.05), Some(0));
+        assert_eq!(t.marker_word(1.12), Some(1));
+        assert_eq!(t.marker_word(3.), None);
     }
     #[test]
     #[ignore = "requires staged speech models and the local fixture"]
