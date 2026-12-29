@@ -20,7 +20,6 @@ pub fn tail(words: &[Word]) -> String {
     text.chars().rev().collect()
 }
 pub struct Progress {
-    pub animating: bool,
     total: Option<f64>,
     seconds: f64,
     source: String,
@@ -32,7 +31,6 @@ pub struct Progress {
 impl Progress {
     pub fn new(path: &std::path::Path, owned: bool) -> Self {
         Self {
-            animating: false,
             total: None,
             seconds: 0.,
             source: if owned {
@@ -63,14 +61,17 @@ impl Progress {
             self.to = (seconds / duration).clamp(0., 0.995) as f32;
         }
     }
-    pub fn render(&self, width: Pixels) -> AnyElement {
-        let lines = if self.text.is_empty() { 5 } else { 2 };
-        let shown = self.shown();
-        let pct = if self.total.is_some() {
+    pub fn status(&self) -> String {
+        if self.total.is_some() {
             format!("{}٪", digits((self.to * 100.) as u32))
         } else {
             time(self.seconds as f32)
-        };
+        }
+    }
+    pub fn render(&self, width: Pixels) -> AnyElement {
+        let lines = if self.text.is_empty() { 5 } else { 2 };
+        let shown = self.shown();
+        let pct = self.status();
         let accent = rgb(palette().accent);
         div()
             .id("live-preview")
@@ -221,7 +222,7 @@ impl Desktop {
                                 .child(icon("play").text_color(rgb(palette().accent)))
                                 .on_click(cx.listener(move |s, _, _, cx| {
                                     cx.stop_propagation();
-                                    if !s.active() {
+                                    if s.stop.is_none() {
                                         s.select(play.clone());
                                         if let Err(err) = s.play(None, cx) {
                                             s.state = err.to_string()

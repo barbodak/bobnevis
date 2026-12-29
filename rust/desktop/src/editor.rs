@@ -335,11 +335,18 @@ impl TextSurface {
         let y = unsafe { bn_page_offset(self.ptr.as_ptr(), &mut bottom) };
         (y as f32, bottom)
     }
-    pub fn paper_inset(&self, heading: &Self, height: f32) {
+    pub fn paper_inset(&self, heading: &Self, height: f32, bottom: f32) {
         unsafe extern "C" {
-            fn bn_page_inset(ptr: *mut c_void, heading: *mut c_void, height: f64);
+            fn bn_page_inset(ptr: *mut c_void, heading: *mut c_void, height: f64, bottom: f64);
         }
-        unsafe { bn_page_inset(self.ptr.as_ptr(), heading.ptr.as_ptr(), height.into()) }
+        unsafe {
+            bn_page_inset(
+                self.ptr.as_ptr(),
+                heading.ptr.as_ptr(),
+                height.into(),
+                bottom.into(),
+            )
+        }
     }
     pub fn paper_wheel(&self, delta: f32) {
         unsafe extern "C" {

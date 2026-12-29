@@ -489,7 +489,7 @@ impl Render for Popup {
 }
 impl Desktop {
     fn open_list(&mut self, at: Point<Pixels>, width: f32, rows: Vec<Row>, cx: &mut Context<Self>) {
-        if self.busy || self.dictating() {
+        if self.dictating() {
             return;
         }
         self.close_edit();
@@ -568,7 +568,7 @@ impl Desktop {
                 true,
             ),
         ];
-        if self.stop.is_some() {
+        if self.active() {
             rows.pop();
         }
         self.open_list(at, 195., rows, cx)
@@ -611,7 +611,7 @@ impl Desktop {
         )
     }
     pub fn section_menu(&mut self, id: i64, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.busy || self.dictating() {
+        if self.dictating() {
             return;
         }
         let Some(e) = self.history.iter().find(|e| e.id == id) else {
@@ -703,9 +703,12 @@ impl Desktop {
                 .group()
                 .confirm(warning, true),
         );
-        if self.stop.is_some() {
+        if self.active() {
             rows.retain(|row| {
-                !matches!(row.action, Action::Section(_, "trash" | "remove" | "retry"))
+                !matches!(
+                    row.action,
+                    Action::Section(_, "trash" | "remove" | "retry" | "restore")
+                )
             });
         }
         self.open_list(at, if i18n::english() { 258. } else { 213. }, rows, cx)
@@ -716,7 +719,7 @@ impl Desktop {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if self.busy || self.dictating() {
+        if self.dictating() {
             return Ok(());
         }
         match action {

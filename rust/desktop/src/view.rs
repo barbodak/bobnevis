@@ -3,6 +3,7 @@ use super::*;
 const SIDEBAR_WIDTH: f32 = 244.;
 const SIDEBAR_ROW: f32 = 32.;
 const PILL_ACTION: f32 = 34.;
+const TOOLBAR_SPACE: f32 = 76.;
 fn sheet_margin(compact: bool) -> f32 {
     if compact { 20. } else { 32. }
 }
@@ -239,16 +240,27 @@ impl Desktop {
                 short.push('…');
             }
             format!("{}  ·  {}  ·  {}", i18n::tr("توقف ضبط"), timer, short)
-        } else if self.capture.is_some() {
-            if self.progress.is_some() {
-                i18n::tr("در حال تبدیل صدا به متن…").to_string()
+        } else if self.active_target().is_some() {
+            if let Some(progress) = &self.progress {
+                format!(
+                    "{} · {}",
+                    if i18n::english() {
+                        "Transcribing"
+                    } else {
+                        "رونویسی"
+                    },
+                    progress.status()
+                )
             } else {
                 i18n::tr("در حال ذخیرهٔ صدا…").to_string()
             }
         } else {
             crate::i18n::tr("ضبط").to_owned()
         };
-        if self.capture.is_none() && !compact && matches!(self.mode, Mode::System | Mode::Both) {
+        if self.active_target().is_none()
+            && !compact
+            && matches!(self.mode, Mode::System | Mode::Both)
+        {
             if let Some((id, name)) = &self.source
                 && !id.is_empty()
             {
@@ -259,12 +271,16 @@ impl Desktop {
                 }
             }
         }
-        let can_share = self.current.is_some() && self.org.pane == Pane::Project && !self.busy;
+        let can_share = self.current.is_some() && self.org.pane == Pane::Project;
         div()
             .flex()
             .flex_none()
             .items_center()
-            .px(px(sheet_margin(compact)))
+            .px(px(if self.org.pane == Pane::Project {
+                24.
+            } else {
+                sheet_margin(compact)
+            }))
             .py_4()
             .gap_3()
             .child(
@@ -278,7 +294,8 @@ impl Desktop {
                     .border_color(rgb(palette().line))
                     .rounded_full()
                     .p_1()
-                    .shadow_sm()
+                    .occlude()
+                    .shadow_md()
                     .when(self.capture.is_none(), |d| {
                         d.child(
                             button(
@@ -322,7 +339,7 @@ impl Desktop {
                                         .inset(),
                                 ])
                                 .text_color(rgb(0xffffff))
-                                .when(self.capture.is_none(), |d| {
+                                .when(self.active_target().is_none(), |d| {
                                     d.child(
                                         div()
                                             .id("apps")
@@ -350,7 +367,13 @@ impl Desktop {
                                     action(
                                         "record",
                                         &label,
-                                        if rec { "stop" } else { self.mode.icon() },
+                                        if rec {
+                                            "stop"
+                                        } else if self.progress.is_some() {
+                                            "wave"
+                                        } else {
+                                            self.mode.icon()
+                                        },
                                     )
                                     .rounded_full()
                                     .h(px(32.))
@@ -364,27 +387,43 @@ impl Desktop {
                                     .active(|v| v.bg(rgba(0x00000026)))
                                     .on_click(cx.listener(
                                         |s, _, _, cx| {
-                                            s.record(cx);
+                                            if s.progress.is_some() {
+                                                s.go_to_work()
+                                            } else {
+                                                s.record(cx);
+                                            }
                                             cx.notify()
                                         },
                                     )),
                                 ),
                         )
                     })
-                    .when(self.capture.is_none(), |d| {
+                    .map(|d| {
                         d.child(
-                            action("import", crate::i18n::tr("افزودن فایل"), "clip")
-                                .h(px(PILL_ACTION))
-                                .py_0()
-                                .gap(px(6.))
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .bg(rgb(palette().ink))
-                                .text_color(rgb(palette().paper))
-                                .rounded_full()
-                                .hover(|v| v.bg(rgb(palette().inverted)))
-                                .active(|v| v.opacity(0.82))
-                                .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
+                            action(
+                                "import",
+                                if self.active() {
+                                    if i18n::english() {
+                                        "Queue file"
+                                    } else {
+                                        "افزودن به صف"
+                                    }
+                                } else {
+                                    crate::i18n::tr("افزودن فایل")
+                                },
+                                "clip",
+                            )
+                            .h(px(PILL_ACTION))
+                            .py_0()
+                            .gap(px(6.))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .bg(rgb(palette().ink))
+                            .text_color(rgb(palette().paper))
+                            .rounded_full()
+                            .hover(|v| v.bg(rgb(palette().inverted)))
+                            .active(|v| v.opacity(0.82))
+                            .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
                         )
                     }),
             )
@@ -393,6 +432,7 @@ impl Desktop {
                 d.child(
                     div()
                         .id("share-pill")
+                        .occlude()
                         .h(px(PILL_ACTION + 6.))
                         .flex_none()
                         .flex()
@@ -404,7 +444,7 @@ impl Desktop {
                         .bg(rgb(palette().raised))
                         .border_1()
                         .border_color(rgb(palette().line))
-                        .shadow_sm()
+                        .shadow_md()
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(if can_share {
@@ -488,39 +528,46 @@ impl Desktop {
             .into_any_element()
     }
     fn content(&self, width: Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        if (self.capture.is_none() || self.viewing_capture())
-            && (self.progress.is_some() || self.live.is_some())
-        {
+        let visible = self.viewing_work();
+        let waiting = self
+            .queue
+            .iter()
+            .enumerate()
+            .filter(|(_, job)| self.on_target(&job.target))
+            .collect::<Vec<_>>();
+        if self.org.pane == Pane::Project && (visible || !waiting.is_empty()) {
             return div()
                 .flex()
                 .flex_col()
                 .size_full()
-                .when(self.current.is_some() || self.live.is_some(), |d| {
-                    d.child(div().flex_1().min_h_0().child(self.paper(cx)))
+                .child(div().flex_1().min_h_0().child(self.paper(cx)))
+                .when(visible, |d| {
+                    d.when_some(self.live.as_ref(), |d, l| d.child(l.render(width, window)))
+                        .when_some(self.progress.as_ref(), |d, p| {
+                            d.child(
+                                div()
+                                    .h(px(244.))
+                                    .max_h(relative(0.55))
+                                    .child(p.render(width)),
+                            )
+                        })
                 })
-                .when_some(self.live.as_ref(), |d, l| d.child(l.render(width, window)))
-                .when_some(self.progress.as_ref(), |d, p| {
-                    d.child(
-                        div()
-                            .when(self.current.is_some(), |d| d.h(px(244.)))
-                            .when(self.current.is_none(), |d| d.flex_1().min_h_0())
-                            .child(p.render(width)),
-                    )
-                })
-                .when(!self.queue.is_empty(), |d| {
+                .when(!waiting.is_empty(), |d| {
                     d.child(
                         div()
                             .id("waiting-files")
                             .max_h(px(94.))
                             .overflow_y_scroll()
                             .px_7()
+                            .py_2()
                             .text_sm()
                             .text_color(rgb(palette().muted))
-                            .children(self.queue.iter().enumerate().map(|(n, p)| {
+                            .children(waiting.into_iter().map(|(n, job)| {
                                 div().text_right().truncate().child(format!(
-                                    "{}  ·  {}",
-                                    p.file_name().unwrap_or_default().to_string_lossy(),
-                                    digits(n + 1)
+                                    "{} · {}  ·  {}",
+                                    i18n::tr("در صف"),
+                                    digits(n + 1),
+                                    job.path.file_name().unwrap_or_default().to_string_lossy()
                                 ))
                             })),
                     )
@@ -531,6 +578,13 @@ impl Desktop {
     }
     // A native sheet owns its scroll offset. Keep the GPUI heading in the same
     // coordinate system, including wrapped tags and the clear title-bar inset.
+    // A player or live transcript already displaces the scroll view above
+    // the floating controls. Otherwise the last line must scroll clear of them.
+    fn has_paper_footer(&self) -> bool {
+        self.player.is_some()
+            || (self.viewing_work() && (self.live.is_some() || self.progress.is_some()))
+            || self.queue.iter().any(|job| self.on_target(&job.target))
+    }
     fn paper_position(&self) -> (f32, bool) {
         if self.org.pane != Pane::Project || self.current.is_none() {
             return (0., true);
@@ -563,6 +617,11 @@ impl Desktop {
     fn native_paper(&self, editor: &editor::Editor, cx: &mut Context<Self>) -> AnyElement {
         let top = self.paper_top();
         let travel = editor.body.paper_offset().0;
+        let bottom = if self.has_paper_footer() {
+            0.
+        } else {
+            TOOLBAR_SPACE
+        };
         let owner = cx.weak_entity();
         let heading = div()
             .absolute()
@@ -581,6 +640,7 @@ impl Desktop {
                             editor.body.paper_inset(
                                 &editor.title,
                                 top + 33. + f32::from(bounds.size.height).ceil(),
+                                bottom,
                             )
                         }
                     },
@@ -600,8 +660,8 @@ impl Desktop {
             .child(
                 div()
                     .absolute()
-                    .left(px(29.))
-                    .right(px(29.))
+                    .left(px(9.))
+                    .right(px(9.))
                     .top(px(clip))
                     .bottom(px(1.))
                     .overflow_hidden()
@@ -643,7 +703,10 @@ impl Desktop {
                 .text_right()
                 .child(self.title_row(cx))
                 .when(
-                    self.live.is_none() && self.history.is_empty() && self.doc.body.is_empty(),
+                    self.live.is_none()
+                        && self.progress.is_none()
+                        && self.history.is_empty()
+                        && self.doc.body.is_empty(),
                     |d| {
                         d.child(
                             div()
@@ -796,7 +859,7 @@ impl Desktop {
             .size_full()
             .px_7()
             .pt(px(self.paper_top() + 20.))
-            .pb_5()
+            .pb(px(TOOLBAR_SPACE))
             .gap_3()
             .child(self.title_row(cx))
             .child(self.sections(e, true, cx))
@@ -873,11 +936,8 @@ impl Render for Desktop {
             self.focus_editor = false;
             window.focus(&surface.view.focus_handle(cx), cx);
         }
-        if (self.capture.is_none() || self.viewing_capture())
-            && let Some(progress) = &mut self.progress
-            && !progress.animating
-        {
-            progress.animating = true;
+        if self.viewing_work() && self.progress.is_some() && !self.progress_animating {
+            self.progress_animating = true;
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor()
@@ -885,18 +945,12 @@ impl Render for Desktop {
                         .await;
                     if !this
                         .update(cx, |s, cx| {
-                            if s.capture.is_some() && !s.viewing_capture() {
-                                if let Some(p) = &mut s.progress {
-                                    p.animating = false;
-                                }
+                            if !s.viewing_work() || s.progress.is_none() {
+                                s.progress_animating = false;
                                 return false;
                             }
-                            if s.progress.as_ref().is_some_and(|p| p.animating) {
-                                cx.notify();
-                                true
-                            } else {
-                                false
-                            }
+                            cx.notify();
+                            true
                         })
                         .unwrap_or(false)
                     {
@@ -907,38 +961,102 @@ impl Render for Desktop {
             .detach();
         }
         let current = self.current.as_ref().map(|e| e.sheet);
-        let recording = self.capture.as_ref().and_then(|c| c.sheet);
+        let recording = self
+            .capture
+            .as_ref()
+            .filter(|_| self.stop.is_some())
+            .and_then(|c| c.target.sheet);
+        let working = self.active_target().and_then(|t| t.sheet);
+        let status = |active: bool, waiting: Option<usize>| {
+            let mut line = String::new();
+            if active && let Some(p) = &self.progress {
+                line = format!(
+                    "{} · {}",
+                    if i18n::english() {
+                        "Transcribing"
+                    } else {
+                        "رونویسی"
+                    },
+                    p.status()
+                );
+            }
+            if let Some(index) = waiting {
+                if !line.is_empty() {
+                    line.push_str("   ·   ")
+                }
+                line.push_str(&format!("{} {}", i18n::tr("در صف"), digits(index + 1)));
+            }
+            div().when(!line.is_empty(), |d| {
+                d.text_color(rgb(palette().accent))
+                    .text_size(px(11.5))
+                    .line_height(px(17.))
+                    .child(line)
+            })
+        };
+        let mut queue_positions = std::collections::HashMap::new();
+        for (index, job) in self.queue.iter().enumerate() {
+            if let Some(id) = job.target.sheet {
+                queue_positions.entry(id).or_insert(index);
+            }
+        }
         let mut recent = self
             .history
             .iter()
-            .filter(|e| self.org.visible(e) || Some(e.id) == recording)
+            .filter(|e| {
+                self.org.visible(e) || Some(e.id) == working || queue_positions.contains_key(&e.id)
+            })
             .collect::<Vec<_>>();
         recent.sort_by_key(|e| std::cmp::Reverse((e.modified, e.id)));
         let mut previous = "";
         let mut items = Vec::new();
-        if let Some(c) = &self.capture
-            && (c.sheet.is_none() || !recent.iter().any(|e| Some(e.id) == c.sheet))
+        let mut drafts = std::collections::HashSet::new();
+        for c in self
+            .active_target()
+            .into_iter()
+            .chain(self.queue.iter().map(|j| &j.target))
         {
+            let id = c.generation;
+            if c.sheet.is_some() || !drafts.insert(id) {
+                continue;
+            }
+            let active = self.active_target().is_some_and(|t| t.owns(None, id));
+            let selected = self.org.pane == Pane::Project && self.on_target(c);
+            let waiting = self.queue.iter().position(|j| j.target.owns(None, id));
             let name = if c.title.trim().is_empty() {
                 i18n::tr("برگه جدید").to_owned()
             } else {
                 c.title.clone()
             };
+            let file = self
+                .file
+                .iter()
+                .chain(&self.queue)
+                .find(|j| j.target.owns(None, id))
+                .and_then(|j| j.path.file_name())
+                .map(|n| n.to_string_lossy().to_string());
             items.push(
                 div()
-                    .id("live-draft")
+                    .id(("working-draft", id as usize))
                     .rounded_md()
                     .mb_1()
                     .px(px(10.))
                     .py_2()
                     .cursor_pointer()
-                    .when(self.viewing_capture(), |d| d.bg(rgb(palette().selected)))
-                    .when(!self.viewing_capture(), |d| {
-                        d.hover(|h| h.bg(rgb(palette().hover)))
+                    .when(selected, |d| d.bg(rgb(palette().selected)))
+                    .when(!selected, |d| d.hover(|h| h.bg(rgb(palette().hover))))
+                    .child(sheet_label(name, active && self.stop.is_some()))
+                    .child(status(active, waiting))
+                    .when_some(file, |d, label| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(palette().muted))
+                                .child(label),
+                        )
                     })
-                    .child(sheet_label(name, true))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.return_to_capture();
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.open_draft(id);
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -996,6 +1114,10 @@ impl Render for Desktop {
                         entry.title.clone(),
                         Some(entry.id) == recording,
                     ))
+                    .child(status(
+                        working == Some(entry.id),
+                        queue_positions.get(&entry.id).copied(),
+                    ))
                     .when(!preview.is_empty(), |d| {
                         d.child(
                             div()
@@ -1018,12 +1140,12 @@ impl Render for Desktop {
         let top = self.paper_top();
         let moving = self.current.is_some() && self.org.pane == Pane::Project;
         let inset = if moving { top - travel } else { 0. };
-        let footer = (self.capture.is_none() || self.viewing_capture())
-            && (self.live.is_some() || self.progress.is_some());
+        let project = self.org.pane == Pane::Project;
+        let footer = project && (self.current.is_none() || self.has_paper_footer());
         #[cfg(target_os = "macos")]
         let native_header = editor::sidebar(
             self,
-            if self.org.hidden { 0. } else { SIDEBAR_WIDTH },
+            SIDEBAR_WIDTH,
             if top > 0. && !self.org.palette_open {
                 (travel / 50.).clamp(0., 1.)
             } else {
@@ -1065,16 +1187,11 @@ impl Render for Desktop {
                 .on_click(cx.listener(|s, _, w, cx| s.toggle_search(w, cx))),
         );
         let compact = window.viewport_size().width < px(940.);
-        let sidebar_space = if !self.org.hidden {
-            SIDEBAR_WIDTH
-        } else if native_header {
-            0.
-        } else {
-            41.
-        };
+        let sidebar_space = if self.org.hidden { 0. } else { SIDEBAR_WIDTH };
         let paper_width =
             window.viewport_size().width - px(sidebar_space + sheet_margin(compact) * 2. + 58.);
         self.commands(cx)
+            .relative()
             .size_full()
             .flex()
             .when(!i18n::english(), |d| d.flex_row_reverse())
@@ -1122,26 +1239,6 @@ impl Render for Desktop {
                 .absolute()
                 .size_0()
             })
-            .when(self.org.hidden && !native_header, |d| {
-                d.child(
-                    div()
-                        .pt(px(if cfg!(target_os = "macos") && i18n::english() {
-                            55.
-                        } else {
-                            10.
-                        }))
-                        .pr_2()
-                        .child(
-                            button("show-sidebar", "")
-                                .p_2()
-                                .child(icon("sidebar"))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.org.hidden = false;
-                                    cx.notify()
-                                })),
-                        ),
-                )
-            })
             .when(!self.org.hidden, |d| {
                 d.child(
                     div()
@@ -1153,22 +1250,7 @@ impl Render for Desktop {
                         .flex_col()
                         .px(px(10.))
                         .pb(px(10.))
-                        .when(
-                            !native_header && i18n::english() && cfg!(target_os = "macos"),
-                            |d| d.pt(px(48.)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .h(px(52.))
-                                .items_center()
-                                .when(native_header, |d| {
-                                    d.pl(px(if i18n::english() { 147. } else { 66. }))
-                                })
-                                .when(!native_header, |d| d.child(controls))
-                                .child(icons::penguin(22.)),
-                        )
+                        .child(div().flex_none().h(px(52.)))
                         .child(self.nav(cx))
                         .child(
                             div()
@@ -1254,6 +1336,15 @@ impl Render for Desktop {
                                     .into(),
                                 ))
                                 .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .h(px(30.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icons::penguin(22.)),
                         ),
                 )
             })
@@ -1349,7 +1440,12 @@ impl Render for Desktop {
                             .flex_1()
                             .min_h_0()
                             .mx(px(sheet_margin(compact)))
-                            .when(!cfg!(target_os = "macos") && !moving, |d| d.mt_5())
+                            .when(!native_header && self.org.hidden, |d| d.mt(px(48.)))
+                            .when(
+                                !cfg!(target_os = "macos") && !moving && !self.org.hidden,
+                                |d| d.mt_5(),
+                            )
+                            .when(project, |d| d.mb(px(12.)))
                             .relative()
                             .overflow_hidden()
                             .child(
@@ -1365,7 +1461,15 @@ impl Render for Desktop {
                                     .border_color(rgb(palette().line))
                                     .shadow_sm(),
                             )
-                            .child(self.content(paper_width, window, cx))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .right_0()
+                                    .bottom(px(if footer { TOOLBAR_SPACE } else { 0. }))
+                                    .child(self.content(paper_width, window, cx)),
+                            )
                             .when(!cfg!(target_os = "macos") && travel > 0., |d| {
                                 d.child(
                                     div()
@@ -1377,10 +1481,48 @@ impl Render for Desktop {
                                         .bg(rgb(palette().bg))
                                         .opacity((travel / 20.).min(1.) * 0.85),
                                 )
+                            })
+                            .when(project && !footer && !at_end, |d| {
+                                let paper = rgb(palette().paper);
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .bottom_0()
+                                        .left(px(1.))
+                                        .right(px(1.))
+                                        .h(px(TOOLBAR_SPACE + 18.))
+                                        .bg(linear_gradient(
+                                            180.,
+                                            linear_color_stop(paper.opacity(0.), 0.),
+                                            linear_color_stop(paper.opacity(0.94), 1.),
+                                        )),
+                                )
+                            })
+                            .when(project, |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .bottom_0()
+                                        .left_0()
+                                        .right_0()
+                                        .child(self.toolbar(compact, cx)),
+                                )
                             }),
                     )
-                    .child(self.toolbar(compact, cx)),
+                    .when(!project, |d| d.child(self.toolbar(compact, cx))),
             )
+            .when(!native_header, |d| {
+                d.child(
+                    controls
+                        .absolute()
+                        .top(px(11.))
+                        .occlude()
+                        .when(i18n::english(), |d| {
+                            d.left(px(if cfg!(target_os = "macos") { 91. } else { 10. }))
+                        })
+                        .when(!i18n::english(), |d| d.right(px(SIDEBAR_WIDTH - 70.))),
+                )
+            })
             .when(self.tools.edit != Edit::Closed, |d| {
                 let viewport = window.viewport_size();
                 let width = px(370.);
@@ -1436,7 +1578,11 @@ impl Render for Desktop {
                             .gap_3()
                             .text_lg()
                             .child(if self.active() {
-                                crate::i18n::tr("ابتدا کار جاری را تمام کنید")
+                                if i18n::english() {
+                                    "Drop to queue files"
+                                } else {
+                                    "برای افزودن به صف، فایل را رها کنید"
+                                }
                             } else {
                                 crate::i18n::tr("برای تبدیل به متن، فایل را رها کنید")
                             })

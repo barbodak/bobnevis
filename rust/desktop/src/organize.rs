@@ -71,10 +71,6 @@ impl Organize {
 }
 impl Desktop {
     pub fn panel(&mut self, pane: Pane) {
-        if self.navigation_locked() {
-            return;
-        }
-
         self.clear_search();
         self.player = None;
         self.state.clear();
@@ -83,9 +79,6 @@ impl Desktop {
         self.org.history_offset = 0;
         self.org.confirming = None;
         self.org.group = None;
-        if self.capture.is_none() {
-            self.retry = None;
-        }
     }
     pub fn refresh(&mut self) -> Result<()> {
         self.history = self.db.recent()?;
@@ -95,9 +88,6 @@ impl Desktop {
         self.reload_people()
     }
     pub fn group(&mut self, name: String, person: bool) {
-        if self.navigation_locked() {
-            return;
-        }
         self.close_edit();
         self.org.confirming = None;
         self.org.group = Some((person, name));
@@ -376,7 +366,7 @@ impl Desktop {
     }
 
     pub fn section_action(&mut self, id: &'static str, cx: &mut Context<Self>) -> Result<()> {
-        if self.busy || (self.stop.is_some() && matches!(id, "remove" | "retry" | "trash")) {
+        if self.active() && matches!(id, "remove" | "retry" | "trash" | "restore") {
             return Ok(());
         }
         let Some(e) = self.current.clone() else {
@@ -442,9 +432,6 @@ impl Desktop {
         self.save_file("md", false, cx)
     }
     pub fn save_file(&mut self, ext: &'static str, section: bool, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
         let Some(e) = &self.current else {
             return;
         };
@@ -607,9 +594,6 @@ impl Desktop {
         rows
     }
     fn open_hit(&mut self, sheet: i64) {
-        if self.navigation_locked() {
-            return;
-        }
         let section = self.org.matches.get(&sheet).map_or(sheet, |hit| hit.0);
         self.clear_search();
         self.org.group = None;

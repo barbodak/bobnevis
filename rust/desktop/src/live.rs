@@ -256,20 +256,22 @@ mod tests {
     fn only_the_recording_target_follows_capture() {
         let mut capture = Capture {
             path: None,
-            sheet: None,
-            generation: 4,
-            title: String::new(),
-            tags: vec![],
+            target: crate::Target {
+                sheet: None,
+                generation: 4,
+                title: String::new(),
+                tags: vec![],
+            },
             language: "auto".into(),
             limit: 0,
         };
-        assert!(capture.owns(None, 4));
-        assert!(!capture.owns(None, 5));
-        assert!(!capture.owns(Some(8), 4));
-        capture.sheet = Some(8);
-        assert!(capture.owns(Some(8), 9));
-        assert!(!capture.owns(Some(7), 4));
-        assert!(!capture.owns(None, 4));
+        assert!(capture.target.owns(None, 4));
+        assert!(!capture.target.owns(None, 5));
+        assert!(!capture.target.owns(Some(8), 4));
+        capture.target.sheet = Some(8);
+        assert!(capture.target.owns(Some(8), 9));
+        assert!(!capture.target.owns(Some(7), 4));
+        assert!(!capture.target.owns(None, 4));
     }
 
     #[test]

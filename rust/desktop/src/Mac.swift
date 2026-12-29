@@ -64,15 +64,19 @@ private final class PaperFrost: NSView {
         wantsLayer=true
         clipsToBounds=true
         layer?.masksToBounds=true
-        let color=inkColor(dark ? 0x141a2e : 0xf4f6fb)
-        edge.colors=[color.withAlphaComponent(opaque ? 1 : 0.48).cgColor,color.cgColor]
-        edge.locations=[0.78,1]
+        // A tinted scroll edge keeps white text from bleeding through the
+        // toolbar. Keep the lower edge slightly more legible than the top.
+        let color=inkColor(dark ? 0x1d2542 : 0xf4f6fb)
+        edge.colors=[CGFloat(0.86),0.79,0.87,1].map {
+            color.withAlphaComponent(opaque ? 1 : $0).cgColor
+        }
+        edge.locations=[0,0.28,0.86,1]
         edge.startPoint=CGPoint(x:0.5,y:0)
         edge.endPoint=CGPoint(x:0.5,y:1)
         if edge.superlayer == nil {layer?.addSublayer(edge)}
         edge.frame=bounds
         if !opaque, let filter=CIFilter(name:"CIGaussianBlur") {
-            filter.setValue(5.5,forKey:kCIInputRadiusKey)
+            filter.setValue(3.2,forKey:kCIInputRadiusKey)
             backgroundFilters=[filter]
         } else {backgroundFilters=[]}
     }
@@ -84,19 +88,19 @@ private final class SidebarControls: NSView {
     private let frost=PaperFrost()
     private var frostLeft:NSLayoutConstraint!
     private var frostRight:NSLayoutConstraint!
-    func place(_ sidebarWidth:CGFloat, _ amount:CGFloat, _ dark:Bool) {
+    func place(_ width:CGFloat, _ hidden:Bool, _ amount:CGFloat, _ dark:Bool) {
         guard let frameView=superview else{return}
-        let left=english || sidebarWidth == 0
-        let inset=left ? 91 : 72-sidebarWidth
+        let sidebarWidth=hidden ? 0 : width
+        let inset=english ? 91 : 72-width
         if position?.constant != inset {
             position?.isActive=false
-            position=left ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:inset)
+            position=english ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:inset)
                           : rightAnchor.constraint(equalTo:frameView.rightAnchor,constant:inset)
             position?.isActive=true
         }
         guard amount > 0 else {frost.hide();return}
-        frostLeft.constant=(english ? sidebarWidth : 0)+8
-        frostRight.constant=(english ? 0 : -sidebarWidth)-8
+        frostLeft.constant=english ? sidebarWidth : 0
+        frostRight.constant=english ? 0 : -sidebarWidth
         frost.tint(dark)
         frost.alphaValue=amount
         frost.isHidden=false
@@ -162,7 +166,7 @@ private final class SidebarControls: NSView {
 private weak var sidebarControls: SidebarControls?
 @_cdecl("bn_sidebar") public func sidebar(_ callback:@escaping MenuChoice,_ english:Bool,_ hidden:Bool,_ searching:Bool,_ muted:UInt32,_ accent:UInt32,_ width:Double,_ frost:Double,_ dark:Bool)->Bool{
     if let controls=sidebarControls, controls.english == english {
-        controls.place(width,frost,dark)
+        controls.place(width,hidden,frost,dark)
         controls.update(hidden,searching,muted,accent)
         return true
     }
@@ -173,7 +177,7 @@ private weak var sidebarControls: SidebarControls?
     controls.english=english
     controls.callback=callback
     controls.attach(to:frameView)
-    controls.place(width,frost,dark)
+    controls.place(width,hidden,frost,dark)
     controls.update(hidden,searching,muted,accent)
     sidebarControls=controls
     return true
@@ -558,9 +562,10 @@ private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
 public typealias TextChange = @convention(c) (Int64, UnsafePointer<CChar>?, Int) -> Void
 private final class SheetText: NSTextView {
     var headingInset:CGFloat=0
+    var bottomInset:CGFloat=0
     override var textContainerOrigin:NSPoint {
         var origin=super.textContainerOrigin
-        origin.y+=headingInset/2
+        origin.y+=(headingInset-bottomInset)/2
         return origin
     }
     // The title lives in its own text storage, outside timed transcript offsets.
@@ -807,6 +812,7 @@ private final class DocumentScroll: NSScrollView {
     var suspended=false
     weak var scrollTarget:DocumentScroll?
     var paperInset:CGFloat=0
+    var toolbarInset:CGFloat=0
     var travel:CGFloat {min(paperInset,max(0,documentVisibleRect.minY))}
     var atBottom:Bool {(documentView?.frame.height ?? 0)-documentVisibleRect.maxY <= 0.5}
     private var lastHeader:CGFloat = -1
@@ -1096,11 +1102,13 @@ func testDestination() {
     defer {editorRelease(draft)}
     let note=Unmanaged<DocumentScroll>.fromOpaque(draft).takeUnretainedValue()
     let original=note.editor.textContainerOrigin.y
-    pageInset(draft,nil,154)
+    pageInset(draft,nil,154,76)
     note.layoutSubtreeIfNeeded()
     precondition(note.editor.textContainerOrigin.y==original+154 && note.editor.string=="Start typing")
-    pageInset(root,nil,154)
+    pageInset(root,nil,154,76)
     page.arrange()
+    precondition(field.frame.minX==20 && abs(scroll.bounds.width-field.frame.maxX-20)<1)
+    precondition(page.frame.height-field.frame.maxY>=76)
     var bottom=true
     precondition(pageOffset(root,&bottom)==0 && !bottom && page.rows[0].header.frame.minY==154)
     pageWheel(root,-75)
@@ -1179,18 +1187,19 @@ func testDestination() {
 
 // The document scrolls as a unit. Each text storage has its own edit and timing
 // coordinates. Headings and actions are native siblings, never transcript text.
-@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double) {
+@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double,_ bottom:Double) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
     if let heading {
         Unmanaged<DocumentScroll>.fromOpaque(heading).takeUnretainedValue().scrollTarget=scroll
     }
-    guard scroll.paperInset != height else{return}
+    guard scroll.paperInset != height || scroll.toolbarInset != bottom else{return}
+    scroll.toolbarInset=bottom
     scroll.paperInset=height
     if scroll.documentView === scroll.editor {
         // A newly typed note keeps the original text storage and undo stack.
-        // Shift its text origin while retaining the same bottom padding.
         scroll.editor.headingInset=height
-        scroll.editor.textContainerInset=NSSize(width:1,height:6+height/2)
+        scroll.editor.bottomInset=bottom
+        scroll.editor.textContainerInset=NSSize(width:21,height:6+(height+bottom)/2)
         scroll.editor.invalidateTextContainerOrigin()
         scroll.editor.sizeToFit()
     }
@@ -1221,12 +1230,15 @@ private final class SectionPage: NSView {
         guard !layingOut, let scroll=enclosingScrollView, scroll.contentSize.width>10 else{return}
         layingOut=true
         defer{layingOut=false}
-        let width=scroll.contentSize.width
+        // Both gutters belong to the paper margin. Even a permanently visible
+        // scroller fits in the trailing one without shifting the text column.
+        let margin:CGFloat=20
+        let width=max(1,min(scroll.bounds.width-margin*2,scroll.contentSize.width-margin))
         let changed=lastWidth != width
         lastWidth=width
         var y=(scroll as? DocumentScroll)?.paperInset ?? 0
         for row in rows {
-            row.header.frame=NSRect(x:0,y:y,width:width,height:38)
+            row.header.frame=NSRect(x:margin,y:y,width:width,height:38)
             y+=40
             let field=row.field
             if changed || row.dirty {
@@ -1237,11 +1249,11 @@ private final class SectionPage: NSView {
                 }
                 row.dirty=false
             }
-            field.frame=NSRect(x:0,y:y,width:width,height:row.height)
+            field.frame=NSRect(x:margin,y:y,width:width,height:row.height)
             y+=row.height+12
         }
-        y+=12
-        setFrameSize(NSSize(width:width,height:max(scroll.contentSize.height,y)))
+        y+=max(12,((scroll as? DocumentScroll)?.toolbarInset ?? 0)-12)
+        setFrameSize(NSSize(width:scroll.contentSize.width,height:max(scroll.contentSize.height,y)))
         if let savedY, width>200,scroll.contentSize.height>60{
             self.savedY=nil
             anchor=nil

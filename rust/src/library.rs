@@ -677,6 +677,21 @@ impl Entry {
     }
 }
 impl Library {
+    /// A draft may have gained its first typed note while its first file
+    /// was being decoded. Only attach a newly stored, standalone transcript.
+    pub fn attach_transcript(&self, part: i64, sheet: i64) -> Result<()> {
+        ensure!(
+            self.0.execute(
+                "INSERT INTO sections(part,sheet) SELECT ?1,?2 WHERE ?1<>?2
+             AND EXISTS (SELECT 1 FROM words WHERE clip=?1)
+             AND EXISTS (SELECT 1 FROM clips WHERE id=?2)
+             AND NOT EXISTS (SELECT 1 FROM sections WHERE part IN (?1,?2) OR sheet=?1)",
+                params![part, sheet],
+            )? == 1,
+            "Invalid transcript destination"
+        );
+        Ok(())
+    }
     /// Rename only the sheet, leaving its labels and transcript untouched.
     pub fn rename(&mut self, id: i64, title: &str) -> Result<()> {
         let tx = self.0.transaction()?;
@@ -1055,6 +1070,29 @@ impl Library {
         Ok(first.markdown(body.trim_end()))
     }
 }
+#[test]
+fn attach_transcript_to_a_note_created_during_import() -> Result<()> {
+    let mut db = Library::open(Path::new(":memory:"))?;
+    let root = db.create_note_named("First note", "Meeting")?;
+    let other = db.create_note_named("Other note", "Meeting")?;
+    let t = Transcript {
+        language: "en".into(),
+        duration: 1.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "Audio".into(),
+            join: false,
+        }],
+    };
+    let clip = db.store(Path::new("one.wav"), &t, false, None)?;
+    db.attach_transcript(clip.id, root.id)?;
+    assert!(db.attach_transcript(clip.id, other.id).is_err());
+    assert_eq!(db.sheet_text(root.id)?, "First note\n\nAudio");
+    assert_eq!(db.sheet_text(other.id)?, "Other note");
+    Ok(())
+}
+
 #[test]
 fn sections_share_identity_and_export_in_order() -> Result<()> {
     let mut db = Library::open(Path::new(":memory:"))?;

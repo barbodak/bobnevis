@@ -5,6 +5,8 @@ mod commands;
 mod editor;
 mod i18n;
 mod icons;
+mod imports;
+use imports::{FileJob, Target};
 mod menus;
 #[cfg(windows)]
 mod windows;
@@ -110,21 +112,11 @@ enum Event {
 
     Progress(f64, String, Option<f64>),
 }
-// A draft has no database id until its first words arrive. Its generation
-// distinguishes it from any new draft opened while audio is being captured.
 struct Capture {
     path: Option<PathBuf>,
-    sheet: Option<i64>,
-    generation: i64,
-    title: String,
-    tags: Vec<String>,
+    target: Target,
     language: String,
     limit: u64,
-}
-impl Capture {
-    fn owns(&self, sheet: Option<i64>, generation: i64) -> bool {
-        self.sheet == sheet && (sheet.is_some() || self.generation == generation)
-    }
 }
 struct Desktop {
     capture: Option<Capture>,
@@ -137,7 +129,9 @@ struct Desktop {
     org: Organize,
     tools: people::Tools,
     progress: Option<timeline::Progress>,
-    queue: std::collections::VecDeque<PathBuf>,
+    progress_animating: bool,
+    file: Option<FileJob>,
+    queue: std::collections::VecDeque<FileJob>,
     retry_owned: bool,
     root: PathBuf,
     db: Library,
@@ -157,7 +151,7 @@ struct Desktop {
     resident: bool,
     missing_source: bool,
     denied: Option<i32>,
-    failed: Vec<PathBuf>,
+    failed: Vec<FileJob>,
     live: Option<live::Live>,
     resume: std::collections::VecDeque<PathBuf>,
     recording_since: Option<std::time::Instant>,
@@ -256,7 +250,8 @@ impl Desktop {
                             return;
                         }
                         let offscreen = matches!(event, Event::Level(..) | Event::Live(..))
-                            && !app.viewing_capture();
+                            && !app.viewing_capture()
+                            || matches!(event, Event::Progress(..)) && !app.viewing_work();
                         if let Err(e) = app.receive(event, cx) {
                             app.state = format!("{e:#}");
                         }
@@ -308,6 +303,8 @@ impl Desktop {
         let mut app = Self {
             tools: people::Tools::default(),
             progress: None,
+            progress_animating: false,
+            file: None,
             queue: Default::default(),
             appearance: Appearance::from_pref(db.preference("appearance").ok().flatten()),
             doc: Document::default(),
@@ -389,7 +386,7 @@ impl Desktop {
             .map(PathBuf::from)
             .filter(|p| p.is_file())
         {
-            app.import(path);
+            app.enqueue(&[path]);
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
             for path in app.db.pending().unwrap_or_default().iter().rev() {
@@ -440,9 +437,7 @@ impl Desktop {
                         }
                     }
                 }
-                20..=22
-                    if !self.busy && !self.dictating() && (code != 22 || self.stop.is_none()) =>
-                {
+                20..=22 if !self.dictating() && (code != 22 || !self.active()) => {
                     let sheet: i64 = key.parse()?;
                     let Some(entry) = self.history.iter().find(|e| e.id == sheet).cloned() else {
                         return Ok(());
@@ -501,7 +496,10 @@ impl Desktop {
                     self.missing_source = false;
                     self.state.clear();
                 }
-                7 if !self.in_progress() && matches!(key.as_str(), "fa" | "en" | "auto") => {
+                7 if self.capture.is_none()
+                    && !self.dictating()
+                    && matches!(key.as_str(), "fa" | "en" | "auto") =>
+                {
                     self.db.remember("language", &key)?;
                     self.language = key;
                 }
@@ -629,9 +627,6 @@ impl Desktop {
                     }
                     return Ok(());
                 }
-                if self.busy {
-                    return Ok(());
-                }
                 if action == -8 {
                     if let Some((x, y)) = data.split_once(',') {
                         self.section_menu(id, point(px(x.parse()?), px(y.parse()?)), cx)
@@ -707,12 +702,10 @@ impl Desktop {
                     self.commit_draft_tags(&mut entry)?;
                     self.draft_title.clear();
                     self.transcript = Some(self.db.load(&entry)?);
-                    if self.viewing_capture()
-                        && let Some(c) = &mut self.capture
-                    {
-                        c.sheet = Some(entry.id);
-                        c.tags.clear();
-                        self.save_capture_target()?;
+                    let recording = self.viewing_capture();
+                    self.bind_draft(self.generation, entry.sheet);
+                    if recording {
+                        self.save_capture_target()?
                     }
                     self.current = Some(entry);
                     self.history = self.db.recent()?;
@@ -846,83 +839,15 @@ impl Desktop {
             Event::Loaded(result) => {
                 self.progress = None;
                 self.busy = false;
-                let follow = self.viewing_capture();
-                let capture = self.capture.take();
-                let (mut entry, t) = match result {
-                    Ok(v) => v,
-                    Err(e) => {
-                        if self.retry_owned
-                            && let Some(path) = &self.retry
-                        {
-                            self.db.failed_capture(path)?;
-                            self.pending = self.db.recoveries()?;
-                        }
-                        if !self.retry_owned
-                            && let Some(path) = &self.retry
-                            && !self.failed.contains(path)
-                        {
-                            self.failed.push(path.clone())
-                        }
-                        self.next_file();
-                        return Err(e);
-                    }
-                };
-                if capture.is_none() && !self.retry_owned {
-                    self.commit_draft_tags(&mut entry)?;
-                }
-                if let Some(path) = &self.retry {
-                    self.failed.retain(|p| p != path);
-                }
-                self.retry = None;
-                self.state.clear();
-                self.pending = self.db.recoveries()?;
-                self.history = self.db.recent()?;
-                if capture.is_some() && !follow {
-                    // Invalidate only an offscreen editor belonging to the
-                    // updated sheet. Never steal the reader's selection.
-                    if self
-                        .current
-                        .as_ref()
-                        .is_some_and(|e| e.sheet == entry.sheet)
-                    {
-                        #[cfg(target_os = "macos")]
-                        {
-                            self.editor = None;
-                        }
-                        self.reload_people()?;
-                    }
-                    self.next_file();
-                    return Ok(());
-                }
-                self.org.pane = Pane::Project;
-                #[cfg(target_os = "macos")]
-                let already_showing = self.tools.show;
-                let visible = self.tools.show
-                    || self
-                        .db
-                        .word_slots(entry.id)?
-                        .first()
-                        .is_some_and(|_| entry.recording);
-                #[cfg(target_os = "macos")]
-                let scroll = self
-                    .current
-                    .as_ref()
-                    .filter(|old| old.sheet == entry.sheet)
-                    .and_then(|_| self.editor.as_ref()?.body.read_position());
-                self.show(entry, t);
-                self.tools.show = visible;
-                #[cfg(target_os = "macos")]
-                {
-                    self.scroll_y = scroll;
-                    if already_showing && self.queue.is_empty() {
-                        self.queue_speakers();
-                    }
-                }
-                if self.queue.is_empty() && !self.failed.is_empty() {
+                let saved = self.finish_file(result);
+                // A failed decode or library update must not strand later jobs.
+                self.next_file();
+                saved?;
+                if !self.active() && !self.failed.is_empty() {
                     let files = self
                         .failed
                         .iter()
-                        .map(|p| p.file_name().unwrap_or_default().to_string_lossy())
+                        .map(|p| p.path.file_name().unwrap_or_default().to_string_lossy())
                         .collect::<Vec<_>>()
                         .join(", ");
                     self.state = format!(
@@ -934,59 +859,124 @@ impl Desktop {
                         }
                     );
                 }
-                self.next_file();
             }
             Event::Dictated(token, result) => self.deliver(token, result, cx),
         }
         Ok(())
     }
+    fn finish_file(&mut self, result: Result<(Entry, Transcript)>) -> Result<()> {
+        let captured = self.capture.take();
+        let job = self.file.take();
+        let (mut entry, t) = match result {
+            Ok(value) => value,
+            Err(error) => {
+                if self.retry_owned
+                    && let Some(path) = &self.retry
+                {
+                    self.db.failed_capture(path)?;
+                    self.pending = self.db.recoveries()?;
+                } else if let Some(job) = job
+                    && !job.replacing
+                {
+                    self.failed.push(job);
+                }
+                return Err(error);
+            }
+        };
+        let recovery = self.retry_owned && captured.is_none();
+        let target = captured
+            .as_ref()
+            .map(|c| &c.target)
+            .or_else(|| job.as_ref().map(|j| &j.target))
+            .context("Missing transcription target")?;
+        let follow = self.on_target(target);
+        self.retry = None;
+        if let Some(sheet) = target.sheet {
+            if !recovery && entry.sheet != sheet {
+                self.db.attach_transcript(entry.id, sheet)?;
+                entry.sheet = sheet;
+            }
+        } else {
+            if !recovery {
+                if !target.title.trim().is_empty() && entry.title != target.title {
+                    self.db.rename(entry.sheet, &target.title)?;
+                }
+                self.db.set_tags(entry.sheet, &target.tags.join(" "))?;
+            }
+            self.bind_draft(target.generation, entry.sheet);
+        }
+        self.pending = self.db.recoveries()?;
+        self.history = self.db.recent()?;
+        if !follow {
+            return Ok(());
+        }
+        // Refresh from the library so title/tag edits made during decoding
+        // survive. Leave other panes, search, and playback where they were.
+        if let Some(saved) = self.history.iter().find(|e| e.id == entry.id) {
+            entry = saved.clone();
+        }
+        if self.org.pane != Pane::Project
+            || self.player.is_some()
+            || self.tools.edit != Edit::Closed
+            || self.org.palette_open
+        {
+            #[cfg(target_os = "macos")]
+            {
+                self.scroll_y = self.editor.as_ref().and_then(|e| e.body.read_position());
+                self.editor = None;
+            }
+            if self.current.as_ref().is_none_or(|old| old.id == entry.id) {
+                self.doc = self.db.document(entry.id, &t)?;
+                self.current = Some(entry);
+                self.set_transcript(t);
+                self.draft_title.clear();
+                self.tools.draft_tags.clear();
+            }
+            self.reload_people()?;
+            return Ok(());
+        }
+        self.state.clear();
+        #[cfg(target_os = "macos")]
+        let already_showing = self.tools.show;
+        let visible = self.tools.show
+            || self
+                .db
+                .word_slots(entry.id)?
+                .first()
+                .is_some_and(|_| entry.recording);
+        #[cfg(target_os = "macos")]
+        let scroll = self
+            .current
+            .as_ref()
+            .filter(|old| old.sheet == entry.sheet)
+            .and_then(|_| self.editor.as_ref()?.body.read_position());
+        self.show(entry, t);
+        self.tools.show = visible;
+        #[cfg(target_os = "macos")]
+        {
+            self.scroll_y = scroll;
+            if already_showing && self.queue.is_empty() {
+                self.queue_speakers();
+            }
+        }
+        Ok(())
+    }
     fn save_capture_target(&self) -> Result<()> {
-        if let Some(c) = &self.capture
+        if !self.busy
+            && let Some(c) = &self.capture
             && let Some(path) = &c.path
         {
-            self.db.update_capture(path, c.sheet, &c.title, &c.tags)?;
+            self.db
+                .update_capture(path, c.target.sheet, &c.target.title, &c.target.tags)?;
         }
         Ok(())
     }
     fn draft_name(&mut self, title: String) -> Result<()> {
         self.draft_title = title;
-        if self.viewing_capture() && self.current.is_none() && !self.busy {
-            self.capture.as_mut().unwrap().title = self.draft_title.clone();
-            self.save_capture_target()?;
-        }
-        Ok(())
-    }
-    fn navigation_locked(&self) -> bool {
-        // File imports still belong to the visible editor. A capture has a
-        // persisted target, including while its final transcript is running.
-        self.busy && self.capture.is_none()
+        self.sync_draft()
     }
     fn viewing_capture(&self) -> bool {
-        self.org.pane == Pane::Project
-            && self
-                .capture
-                .as_ref()
-                .is_some_and(|c| c.owns(self.current.as_ref().map(|e| e.sheet), self.generation))
-    }
-    fn return_to_capture(&mut self) {
-        if self.viewing_capture() || self.navigation_locked() {
-            return;
-        }
-        let Some(c) = &self.capture else { return };
-        let sheet = c.sheet;
-        self.org.group = None;
-        if let Some(id) = sheet {
-            if let Some(e) = self.history.iter().find(|e| e.id == id).cloned() {
-                self.select(e);
-            }
-        } else {
-            self.new_sheet();
-            let c = self.capture.as_mut().unwrap();
-            c.generation = self.generation;
-            self.draft_title = c.title.clone();
-            self.tools.draft_tags = c.tags.clone();
-            self.focus_title = false;
-        }
+        self.capture.is_some() && self.viewing_work()
     }
     fn dictating(&self) -> bool {
         self.mic.is_some() || self.voice.working()
@@ -1032,12 +1022,8 @@ impl Desktop {
         }
     }
     fn new_sheet(&mut self) {
-        if self.navigation_locked() {
-            return;
-        }
         self.panel(Pane::Project);
         self.reset_editor();
-        self.failed.clear();
         self.draft_title.clear();
         #[cfg(target_os = "macos")]
         {
@@ -1092,15 +1078,7 @@ impl Desktop {
             .ordered_marker_word(seconds, &self.order)
     }
     fn select(&mut self, e: Entry) {
-        if self.navigation_locked() {
-            return;
-        }
         self.state.clear();
-        self.failed.clear();
-        if self.capture.is_none() {
-            self.retry = None;
-        }
-
         self.org.pane = Pane::Project;
         match self.db.load(&e) {
             Ok(t) => self.show(e, t),
@@ -1108,9 +1086,6 @@ impl Desktop {
         }
     }
     fn choose(&mut self, cx: &mut Context<Self>) {
-        if self.active() {
-            return;
-        }
         let result = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -1128,28 +1103,23 @@ impl Desktop {
         .detach();
     }
     fn drop_files(&mut self, paths: &[PathBuf]) {
-        if self.active() && (self.progress.is_none() || self.capture.is_some()) {
-            self.state = crate::i18n::tr("پس از پایان کار جاری، فایل را دوباره رها کنید.").into();
-        } else if paths.is_empty() || paths.iter().any(|p| !p.is_file()) {
+        if paths.is_empty() || paths.iter().any(|p| !p.is_file()) {
             self.state = crate::i18n::tr("فایل صوتی یا ویدیویی را رها کنید.").into();
         } else {
-            self.queue.extend(paths.iter().cloned());
-            self.next_file();
+            self.enqueue(paths);
         }
     }
     fn next_file(&mut self) {
-        if !self.active()
-            && let Some(path) = self.queue.pop_front()
-        {
-            self.import(path)
-        } else if !self.active()
-            && let Some(path) = self.resume.pop_front()
-        {
+        if self.active() {
+            return;
+        }
+        if let Some(job) = self.queue.pop_front() {
+            let path = job.path.clone();
+            self.file = Some(job);
+            self.start_file(path, false);
+        } else if let Some(path) = self.resume.pop_front() {
             self.start_file(path, true)
         }
-    }
-    fn import(&mut self, path: PathBuf) {
-        self.start_file(path, false)
     }
     fn start_file(&mut self, path: PathBuf, owned: bool) {
         self.process_file(path, owned, None);
@@ -1158,30 +1128,47 @@ impl Desktop {
         if self.active() {
             return;
         }
-        self.player = None;
-
-        if self.capture.is_none() {
-            self.org.pane = Pane::Project;
-            self.close_edit();
+        if self.active_target().is_none() {
+            // Recovered recordings use their saved destination, even when
+            // another sheet happens to be open. A replacement keeps its root.
+            let target = if owned {
+                let row = self.pending.iter().find(|r| r.path == path);
+                Target {
+                    sheet: row.and_then(|r| r.sheet),
+                    generation: -1,
+                    title: row.map(|r| r.title.clone()).unwrap_or_default(),
+                    tags: vec![],
+                }
+            } else {
+                self.target()
+            };
+            self.file = Some(FileJob {
+                path: path.clone(),
+                target,
+                language: self.language.clone(),
+                replacing: replace.is_some(),
+            });
         }
-        self.busy = true;
-        self.state.clear();
-        let parent = self
+        let target = self.active_target().unwrap();
+        let parent = target.sheet;
+        let draft_title = target.title.clone();
+        let language = self
             .capture
             .as_ref()
-            .map(|c| c.sheet)
-            .unwrap_or_else(|| self.current.as_ref().map(|e| e.sheet));
+            .map(|c| &c.language)
+            .or_else(|| self.file.as_ref().map(|j| &j.language))
+            .unwrap()
+            .clone();
+        if self.viewing_work() {
+            self.state.clear()
+        }
+        self.busy = true;
         if owned {
             self.pending.retain(|row| row.path != path);
         }
         self.progress = Some(timeline::Progress::new(&path, owned));
-        self.retry = replace.is_none().then(|| path.clone());
+        self.retry = owned.then(|| path.clone());
         self.retry_owned = owned;
-        let (draft_title, language) = self
-            .capture
-            .as_ref()
-            .map(|c| (c.title.clone(), c.language.clone()))
-            .unwrap_or_else(|| (self.draft_title.clone(), self.language.clone()));
         let (tx, engine, db) = (
             self.events.clone(),
             self.engine.clone(),
@@ -1368,10 +1355,7 @@ impl Desktop {
             self.close_edit();
             self.capture = Some(Capture {
                 path: None,
-                sheet: self.current.as_ref().map(|e| e.sheet),
-                generation: self.generation,
-                title: self.draft_title.clone(),
-                tags: self.tools.draft_tags.clone(),
+                target: self.target(),
                 language: self.language.clone(),
                 limit: self.limit_secs,
             });
@@ -1395,7 +1379,7 @@ impl Desktop {
         }
     }
     fn play(&mut self, at: Option<f32>, cx: &mut Context<Self>) -> Result<()> {
-        if self.active() {
+        if self.stop.is_some() {
             return Ok(());
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_some() {

@@ -187,9 +187,6 @@ impl Desktop {
                 }
             }))
             .on_action(cx.listener(|s, _: &Save, _, cx| {
-                if s.busy {
-                    return;
-                }
                 let result = if s.tools.edit != Edit::Closed {
                     s.submit_edit()
                 } else if let Some(entry) = &s.current {
@@ -213,7 +210,7 @@ impl Desktop {
                     cx.notify()
                 } else if s.voice.visible() {
                     s.cancel_voice(cx);
-                } else if !s.navigation_locked() {
+                } else {
                     s.org.pane = Pane::Project;
                     s.org.group = None;
 

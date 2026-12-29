@@ -89,9 +89,6 @@ impl Desktop {
         self.tools.replace = false;
     }
     pub fn edit(&mut self, mode: Edit, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
         let old = self.tools.edit;
         self.close_edit();
         if mode != old {
@@ -173,13 +170,8 @@ impl Desktop {
             self.db.set_tags(e.sheet, &selected.join(" "))?;
             self.refresh()?;
         } else {
-            if self.viewing_capture()
-                && let Some(c) = &mut self.capture
-            {
-                c.tags = selected.clone();
-                self.save_capture_target()?;
-            }
             self.tools.draft_tags = selected;
+            self.sync_draft()?;
         }
         self.tools.query.clear();
         #[cfg(target_os = "macos")]
@@ -504,9 +496,6 @@ impl Desktop {
         self.edit(Edit::Speaker(slot), w, cx)
     }
     fn speakers(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
         self.close_edit();
         self.tools.show = !self.tools.show;
         #[cfg(target_os = "macos")]
