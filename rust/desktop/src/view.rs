@@ -642,20 +642,31 @@ impl Desktop {
             .bg(rgb(palette().paper))
             .occlude()
             .child(self.title_row(cx))
-            // The title is an embedded native editor. Fade the entire action
-            // row together before the frosted edge can bisect its controls.
-            .when(travel > 14., |d| {
-                let fade = ((travel - 14.) / 14.).min(1.);
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .top_0()
-                        .h(px(48.))
-                        .bg(rgb(palette().paper).opacity(fade))
-                        .when(fade >= 1., |d| d.occlude()),
-                )
+            // Fade the native title and its actions together. A sheet with
+            // only a few points of overflow can stop anywhere in this band,
+            // so the fade must finish even after the wheel stops moving.
+            .when(travel < top + 69., |d| {
+                let hide = travel >= 24.;
+                let mask = div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top_0()
+                    .h(px(48.))
+                    .when(hide, |d| d.occlude());
+                let paper = rgb(palette().paper);
+                if travel >= 30. || editor::reduce_motion() {
+                    return d.when(hide, |d| d.child(mask.bg(paper)));
+                }
+                d.child(mask.with_spring(
+                    "sheet-heading-fade",
+                    SpringAnimation::new(SpringConfig::new(3600., 120., 1.)).to(if hide {
+                        1_f32
+                    } else {
+                        0.
+                    }),
+                    move |mask, opacity| mask.bg(paper.opacity(opacity)),
+                ))
             })
             .child(
                 canvas(

@@ -639,22 +639,16 @@ private final class SheetText: NSTextView {
         let box = bounds.insetBy(dx: textContainerInset.width + 7, dy: textContainerInset.height)
         (hint as NSString).draw(in:box, withAttributes:[.font:font, .foregroundColor:hintColor, .paragraphStyle:paragraph])
     }
-    private func editingChanged(_ editing:Bool) {
-        guard let row,row.editing != editing else{return}
-        row.editing=editing
-        if string.last?.isNewline == true {
-            row.dirty=true
-            (superview as? SectionPage)?.arrange()
-        }
-    }
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else{return false}
-        editingChanged(true)
+        row?.editing=true
+        row?.selectionChanged()
         return true
     }
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
-        editingChanged(false)
+        row?.editing=false
+        row?.selectionChanged()
         if let dateHint {
             let value = string.trimmingCharacters(in:.whitespacesAndNewlines)
             let committed = value.isEmpty ? dateHint : value
@@ -844,8 +838,9 @@ private final class DocumentScroll: NSScrollView {
         let width=max(1,bounds.width-gutter)
         if contentView.frame.width != width {contentView.setFrameSize(NSSize(width:width,height:contentView.frame.height))}
     }
-    var travel:CGFloat {min(paperInset,max(0,documentVisibleRect.minY))}
-    var atBottom:Bool {(documentView?.frame.height ?? 0)-documentVisibleRect.maxY <= 0.5}
+    var maxScrollY:CGFloat {max(0,(documentView?.frame.height ?? 0)-contentView.bounds.height)}
+    var travel:CGFloat {min(paperInset,maxScrollY,max(0,contentView.bounds.minY))}
+    var atBottom:Bool {maxScrollY-max(0,contentView.bounds.minY) <= 0.5}
     private var lastHeader:CGFloat = -1
     private var lastBottom=false
     override func reflectScrolledClipView(_ clip:NSClipView) {
@@ -861,6 +856,9 @@ private final class DocumentScroll: NSScrollView {
     }
     override func scrollWheel(with event:NSEvent) {
         if let scrollTarget {scrollTarget.scrollWheel(with:event);return}
+        // A fitting sheet has no scroll range. A trackpad bounce must not
+        // move the text independently of its heading or suspend playback follow.
+        if paperInset>0 && maxScrollY==0 {return}
         if event.scrollingDeltaY != 0 && liveField?.playing==true {suspended=true}
         super.scrollWheel(with:event)
     }
@@ -1176,8 +1174,22 @@ func testDestination() {
     let first=parts.rows[0]
     precondition(first.height==parts.rows[1].height,"\(first.height) vs \(parts.rows[1].height)")
     let next=parts.rows[1].header.frame.minY
+    // Give the sheet just enough clearance to fit, like a short two-clip sheet.
+    let fit=parts.frame.height+10
+    short.setFrameSize(NSSize(width:short.frame.width,height:fit))
+    short.layoutSubtreeIfNeeded()
+    parts.arrange()
+    first.field.setSelectedRange(NSRange(location:2,length:0))
     precondition(first.field.becomeFirstResponder())
-    precondition(parts.rows[1].header.frame.minY>next)
+    pageWheel(edited,-21)
+    precondition(short.maxScrollY==0 && short.atBottom && short.travel==0)
+    precondition(parts.rows[1].header.frame.minY==next)
+    first.field.setSelectedRange(NSRange(location:(extra as NSString).length,length:0))
+    precondition(parts.rows[1].header.frame.minY>next && short.maxScrollY>0)
+    pageWheel(edited,-21)
+    precondition(short.travel==21)
+    first.field.setSelectedRange(NSRange(location:3,length:0))
+    precondition(short.maxScrollY==0 && short.travel==0 && short.contentView.bounds.minY==0)
     precondition(first.field.resignFirstResponder())
     precondition(parts.rows[1].header.frame.minY==next && first.field.plainText==extra)
     let mid=page.frame.height*0.52
@@ -1278,9 +1290,9 @@ func testDestination() {
 }
 @_cdecl("bn_page_wheel") public func pageWheel(_ ptr:UnsafeMutableRawPointer,_ delta:Double) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
-    guard let page=scroll.documentView, delta != 0 else{return}
+    guard scroll.maxScrollY>0, delta != 0 else{return}
     if scroll.liveField?.playing==true {scroll.suspended=true}
-    let y=min(max(0,scroll.documentVisibleRect.minY-delta),max(0,page.frame.height-scroll.contentSize.height))
+    let y=min(max(0,scroll.contentView.bounds.minY-delta),scroll.maxScrollY)
     scroll.contentView.scroll(to:NSPoint(x:0,y:y))
     scroll.reflectScrolledClipView(scroll.contentView)
 }
@@ -1314,21 +1326,7 @@ private final class SectionPage: NSView {
                 field.setFrameSize(NSSize(width:width,height:max(44,field.frame.height)))
                 if let manager=field.layoutManager, let box=field.textContainer {
                     manager.ensureLayout(for:box)
-                    // Preserve trailing returns for editing and timed offsets.
-                    // In reading mode only the last line with ink needs space.
-                    var end=manager.usedRect(for:box).maxY
-                    if row.editing {
-                        end=max(end,manager.extraLineFragmentRect.maxY)
-                    } else if field.string.last?.isNewline == true {
-                        let last=(field.string as NSString).rangeOfCharacter(from:.whitespacesAndNewlines.inverted,options:.backwards)
-                        if last.location != NSNotFound {
-                            let glyph=manager.glyphIndexForCharacter(at:last.location)
-                            // TextKit includes line spacing before a trailing return.
-                            let style=field.textStorage?.attribute(.paragraphStyle,at:last.location,effectiveRange:nil) as? NSParagraphStyle
-                            end=manager.lineFragmentUsedRect(forGlyphAt:glyph,effectiveRange:nil).maxY-(style?.lineSpacing ?? 0)
-                        } else {end=0}
-                    }
-                    row.height=max(52,ceil(end)+20)
+                    row.measure(manager,box)
                 }
                 row.dirty=false
             }
@@ -1362,7 +1360,45 @@ private final class SectionRow: NSObject {
     let id:Int64
     var dirty=true
     var editing=false
-    var height:CGFloat=52
+    private var lastTextEnd:Int?
+    private var readingHeight:CGFloat=52
+    private var editingHeight:CGFloat=52
+    private(set) var height:CGFloat=52
+
+    // Focus can change on an app switch or a click anywhere in the sheet.
+    // Only reveal trailing empty lines if the caret actually enters them.
+    private var requiredHeight:CGFloat {
+        guard editing,let lastTextEnd else{return readingHeight}
+        let selection=field.selectedRange()
+        return selection.length==0 && selection.location>lastTextEnd ? editingHeight : readingHeight
+    }
+    @objc func selectionChanged(_ notification:Notification? = nil) {
+        let next=requiredHeight
+        guard height != next else{return}
+        height=next
+        (field.superview as? SectionPage)?.arrange()
+    }
+    func measure(_ manager:NSLayoutManager,_ box:NSTextContainer) {
+        let end=manager.usedRect(for:box).maxY
+        readingHeight=max(52,ceil(end)+20)
+        lastTextEnd=nil
+        if field.string.last?.isNewline == true {
+            editingHeight=max(readingHeight,ceil(manager.extraLineFragmentRect.maxY)+20)
+            let last=(field.string as NSString).rangeOfCharacter(from:.whitespacesAndNewlines.inverted,options:.backwards)
+            if last.location != NSNotFound {
+                lastTextEnd=NSMaxRange(last)
+                let glyph=manager.glyphIndexForCharacter(at:last.location)
+                let line=manager.lineFragmentUsedRect(forGlyphAt:glyph,effectiveRange:nil)
+                // TextKit includes line spacing before a trailing return.
+                let style=field.textStorage?.attribute(.paragraphStyle,at:last.location,effectiveRange:nil) as? NSParagraphStyle
+                readingHeight=max(52,ceil(line.maxY-(style?.lineSpacing ?? 0))+20)
+            } else {
+                lastTextEnd=0
+                readingHeight=52
+            }
+        }
+        height=requiredHeight
+    }
     let header=SectionHeader()
     let label=NSTextField(labelWithString:"")
     let play=NSButton()
@@ -1384,6 +1420,7 @@ private final class SectionRow: NSObject {
         self.field=field;self.id=id
         super.init()
         field.row=self
+        NotificationCenter.default.addObserver(self,selector:#selector(selectionChanged(_:)),name:NSTextView.didChangeSelectionNotification,object:field)
         header.row=self
         header.frame=NSRect(x:0,y:0,width:400,height:38)
         button(NSButton(),"ellipsis",(englishUI ? "Section options" : "گزینه‌های بخش"),-8,0)
