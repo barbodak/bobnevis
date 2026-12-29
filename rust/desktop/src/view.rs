@@ -1250,6 +1250,8 @@ impl Render for Desktop {
                 let width = px(370.);
                 let max_h = px(if matches!(self.tools.edit, Edit::Speaker(_)) {
                     318.
+                } else if matches!(self.tools.edit, Edit::Recovery(_)) {
+                    255.
                 } else if self.tools.edit == Edit::Tags {
                     172.
                 } else {

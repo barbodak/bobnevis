@@ -137,7 +137,7 @@ impl Editor {
                 let media = !e.path.as_os_str().is_empty();
                 let title = CString::new(format!(
                     "{}   ·   {}{}",
-                    if i18n::english() && e.recording {
+                    if i18n::english() && e.recording && e.recording_name.is_none() {
                         "Recording".into()
                     } else if i18n::english() && !media {
                         "Note".into()

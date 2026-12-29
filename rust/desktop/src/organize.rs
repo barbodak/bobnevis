@@ -14,6 +14,7 @@ pub enum Pane {
 }
 pub struct Organize {
     pub pane: Pane,
+    pub recovery_player: Option<i64>,
     pub hidden: bool,
     #[cfg(target_os = "macos")]
     pub search: Option<NativeView>,
@@ -39,6 +40,7 @@ impl Organize {
             .and_then(|v| v.parse().ok());
         Self {
             pane: Pane::Project,
+            recovery_player: None,
             limit,
             hidden: false,
             #[cfg(target_os = "macos")]
@@ -243,37 +245,18 @@ impl Desktop {
                     .into_any_element()
             }
             Pane::Recovery => panel
-                .child(heading(crate::i18n::tr("بازیابی ضبط‌ها")))
-                .child(note(crate::i18n::tr(
-                    "متن این ضبط‌ها ذخیره نشده است. می‌توانید دوباره تلاش کنید.",
+                .child(heading(i18n::tr("بازیابی ضبط‌ها")))
+                .child(note(i18n::tr(
+                    "ضبط‌های ناتمام اینجا می‌مانند تا متنشان ذخیره شود.",
                 )))
-                .children(self.pending.iter().enumerate().map(|(i, path)| {
-                    let path = path.clone();
-                    let name = path
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-                    div()
-                        .id(("recover", i))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(rgb(palette().line))
-                        .cursor_pointer()
-                        .child(name)
-                        .child(
-                            div()
-                                .text_color(rgb(palette().accent))
-                                .child(crate::i18n::tr("تلاش دوباره")),
-                        )
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.start_file(path.clone(), true);
-                            cx.notify()
-                        }))
-                }))
+                .when(self.stop.is_some(), |d| {
+                    d.child(note(i18n::tr("صدای پخش ممکن است در ضبط فعلی شنیده شود.")))
+                })
+                .children(
+                    self.pending
+                        .iter()
+                        .map(|recording| self.recovery_row(recording, cx)),
+                )
                 .into_any_element(),
             Pane::People | Pane::Tags => {
                 let person = self.org.pane == Pane::People;
@@ -443,6 +426,7 @@ impl Desktop {
                     )?;
                 }
                 let next = self.db.remove_section(&e)?;
+                self.pending = self.db.recoveries()?;
                 self.history = self.db.recent()?;
                 if let Some(e) = self.history.iter().find(|e| Some(e.id) == next).cloned() {
                     self.select(e)

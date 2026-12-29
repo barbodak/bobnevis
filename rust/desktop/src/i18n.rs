@@ -111,8 +111,18 @@ pub fn tr(s: &str) -> &str {
         "جدیدتر" => "Newer",
         "قدیمی‌تر" => "Older",
         "بازیابی ضبط‌ها" => "Recover recordings",
-        "متن این ضبط‌ها ذخیره نشده است. می‌توانید دوباره تلاش کنید." => {
-            "These recordings still need transcription. Select one to retry."
+        "ضبط‌های ناتمام اینجا می‌مانند تا متنشان ذخیره شود." => {
+            "These recordings stay here until their transcripts are saved."
+        }
+        "پخش" => "Play",
+        "مکث" => "Pause",
+        "رونویسی ناتمام" => "Unfinished transcript",
+        "نیاز به تلاش دوباره" => "Retry needed",
+        "مقصد" => "Destination",
+        "پس از رونویسی ذخیره شود در" => "Save transcript to",
+        "در صف" => "Queued",
+        "صدای پخش ممکن است در ضبط فعلی شنیده شود." => {
+            "Playback may be picked up by the current recording."
         }
         "تلاش دوباره" => "Retry",
         "همهٔ افراد  →" => "← All people",

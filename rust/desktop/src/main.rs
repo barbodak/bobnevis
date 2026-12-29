@@ -11,6 +11,7 @@ mod windows;
 use bobnevis_core::document::Document;
 mod organize;
 mod people;
+mod recovery;
 mod timeline;
 use people::Edit;
 mod live;
@@ -166,7 +167,7 @@ struct Desktop {
     focus_title: bool,
     focus_editor: bool,
     source: Option<(String, String)>,
-    pending: Vec<PathBuf>,
+    pending: Vec<bobnevis_core::library::Recovery>,
     dropped: Option<Vec<PathBuf>>,
 
     engine: Arc<Mutex<Option<Engine>>>,
@@ -292,7 +293,7 @@ impl Desktop {
             } else {
                 Mode::Microphone
             });
-        let pending = db.pending().unwrap_or_default();
+        let pending = db.recoveries().unwrap_or_default();
         let history_empty = history.is_empty();
         let mut app = Self {
             tools: people::Tools::default(),
@@ -380,7 +381,7 @@ impl Desktop {
             app.import(path);
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
-            for path in app.pending.iter().rev() {
+            for path in app.db.pending().unwrap_or_default().iter().rev() {
                 if let Ok(Some((_, _, pid, false))) = app.db.capture_info(path)
                     && !live::owner_alive(pid)
                 {
@@ -441,12 +442,7 @@ impl Desktop {
                             self.player = None;
                         }
                         anyhow::ensure!(
-                            !self.pending.iter().any(|p| self
-                                .db
-                                .capture_info(p)
-                                .ok()
-                                .flatten()
-                                .is_some_and(|v| v.0 == Some(sheet))),
+                            !self.db.has_capture_for(sheet)?,
                             "Recover pending recordings first"
                         );
                         for e in self.history.iter().filter(|e| {
@@ -807,8 +803,9 @@ impl Desktop {
                 if result.is_err() {
                     self.capture = None;
                 }
-                self.pending = self.db.pending()?;
                 if let Err(e) = &result {
+                    self.pending = self.db.recoveries()?;
+                    self.next_file();
                     let reason = e.to_string().to_lowercase();
                     if reason.contains("اجازه")
                         || reason.contains("allow")
@@ -845,6 +842,7 @@ impl Desktop {
                             && let Some(path) = &self.retry
                         {
                             self.db.failed_capture(path)?;
+                            self.pending = self.db.recoveries()?;
                         }
                         if !self.retry_owned
                             && let Some(path) = &self.retry
@@ -864,7 +862,7 @@ impl Desktop {
                 }
                 self.retry = None;
                 self.state.clear();
-                self.pending = self.db.pending()?;
+                self.pending = self.db.recoveries()?;
                 self.history = self.db.recent()?;
                 if capture.is_some() && !follow {
                     // Invalidate only an offscreen editor belonging to the
@@ -1159,6 +1157,9 @@ impl Desktop {
             .as_ref()
             .map(|c| c.sheet)
             .unwrap_or_else(|| self.current.as_ref().map(|e| e.sheet));
+        if owned {
+            self.pending.retain(|row| row.path != path);
+        }
         self.progress = Some(timeline::Progress::new(&path, owned));
         self.retry = replace.is_none().then(|| path.clone());
         self.retry_owned = owned;
@@ -1183,6 +1184,9 @@ impl Desktop {
                         );
                         anyhow::ensure!(library.claim_capture(&path, pid)?, "Recording in use");
                         (sheet, title)
+                    } else if owned {
+                        // A legacy recovery must not inherit the currently visible sheet.
+                        (None, String::new())
                     } else {
                         (parent, draft_title)
                     };
@@ -1429,7 +1433,9 @@ impl Desktop {
                             return false;
                         }
                         let now = p.pos;
-                        if let Some(i) = s.playing_word(now) {
+                        if s.org.pane == Pane::Project
+                            && let Some(i) = s.playing_word(now)
+                        {
                             s.page = i / PAGE
                         }
                         cx.notify();

@@ -5,6 +5,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
 pub struct Library(pub(crate) Connection);
+
+#[derive(Debug)]
+pub struct Recovery {
+    pub id: i64,
+    pub path: PathBuf,
+    pub title: String,
+    pub sheet: Option<i64>,
+    pub created: String,
+    pub failed: bool,
+    pub duration: Option<f64>,
+}
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub sheet: i64,
@@ -20,6 +31,7 @@ pub struct Entry {
     pub tags: Vec<String>,
     pub people: Vec<String>,
     pub recording: bool,
+    pub recording_name: Option<String>,
     pub pinned: bool,
     pub archived: bool,
 }
@@ -43,6 +55,7 @@ impl Library {
             END;
             CREATE TABLE IF NOT EXISTS automatic_titles(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS pending(path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS recording_names(clip INTEGER PRIMARY KEY REFERENCES recordings(clip) ON DELETE CASCADE,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS capture_tags(path TEXT REFERENCES pending ON DELETE CASCADE,value TEXT,PRIMARY KEY(path,value)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS capture_jobs(path TEXT PRIMARY KEY REFERENCES pending ON DELETE CASCADE,sheet INTEGER REFERENCES clips ON DELETE SET NULL,title TEXT,owner INTEGER,failed INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS dictations(id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT(unixepoch()), body TEXT NOT NULL);
@@ -169,6 +182,69 @@ impl Library {
             .query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
+    // Pending is a crash journal, not the user-facing recovery list. During
+    // normal capture and automatic retries the journal must stay invisible.
+    pub fn recoveries(&self) -> Result<Vec<Recovery>> {
+        let mut stmt = self.0.prepare(
+            "SELECT p.rowid,p.path,coalesce(j.title,''),j.sheet,j.failed,
+             coalesce(strftime('%Y/%m/%d  %H:%M',cast(substr(p.path,-17,13) AS INTEGER)/1000,'unixepoch','localtime'),'')
+             FROM pending p LEFT JOIN capture_jobs j ON j.path=p.path
+             WHERE (j.path IS NULL OR j.failed=1)
+             AND NOT EXISTS (SELECT 1 FROM recordings r JOIN clips c ON r.clip=c.id WHERE c.path=p.path)
+             ORDER BY p.rowid DESC")?;
+        let mut rows = stmt
+            .query_map([], |r| {
+                Ok(Recovery {
+                    id: r.get(0)?,
+                    path: PathBuf::from(r.get::<_, String>(1)?),
+                    title: r.get(2)?,
+                    sheet: r.get(3)?,
+                    failed: r.get::<_, Option<bool>>(4)?.unwrap_or(false),
+                    created: r.get(5)?,
+                    duration: None,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for row in &mut rows {
+            if row.path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                row.duration = crate::audio::duration(&row.path);
+            }
+        }
+        Ok(rows)
+    }
+
+    pub fn edit_recovery(&self, path: &Path, sheet: Option<i64>, name: &str) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        if let Some(id) = sheet {
+            ensure!(tx.query_row("SELECT EXISTS(SELECT 1 FROM clips WHERE id=? AND id NOT IN(SELECT part FROM sections))",
+                [id],|r|r.get::<_,bool>(0))?, "Sheet unavailable");
+        }
+        // Older recordings have a journal row but no job. Give them a real
+        // destination. Never reassign an active recording or resurrect a clip.
+        ensure!(
+            tx.execute(
+                "INSERT INTO capture_jobs(path,sheet,title,owner,failed)
+            SELECT path,?1,?2,?3,1 FROM pending WHERE path=?4
+              AND NOT EXISTS(SELECT 1 FROM recordings r JOIN clips c ON r.clip=c.id WHERE c.path=?4)
+            ON CONFLICT(path) DO UPDATE SET sheet=excluded.sheet,title=excluded.title
+            WHERE capture_jobs.failed=1",
+                params![sheet, name.trim(), std::process::id(), path.to_str()]
+            )? == 1,
+            "Recording unavailable"
+        );
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn has_capture_for(&self, sheet: i64) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM capture_jobs WHERE sheet=?)",
+            [sheet],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn forget_pending(&self, path: &Path) -> Result<()> {
         self.0.execute(
             "DELETE FROM pending WHERE path=?",
@@ -342,13 +418,14 @@ impl Library {
                 ) SELECT c.id,c.path,coalesce(root.title,c.title),c.lang,c.duration,r.clip IS NOT NULL,coalesce(pinned,0),coalesce(archived,0),coalesce(s.sheet,c.id),strftime('%Y/%m/%d  %H:%M',c.created,'unixepoch','localtime'),
                 latest.changed, CAST(julianday(date('now','localtime')) - julianday(date(latest.changed,'unixepoch','localtime')) AS INTEGER),
                 CASE WHEN c.id=latest.sheet THEN coalesce((SELECT substr(body,1,100) FROM documents WHERE clip=c.id),
-                  (SELECT group_concat(token,' ') FROM (SELECT token FROM words WHERE clip=c.id ORDER BY n LIMIT 20)), '') ELSE '' END
+                  (SELECT group_concat(token,' ') FROM (SELECT token FROM words WHERE clip=c.id ORDER BY n LIMIT 20)), '') ELSE '' END, (SELECT name FROM recording_names WHERE clip=c.id)
                 FROM clips c LEFT JOIN recordings r ON r.clip=c.id LEFT JOIN sections s ON s.part=c.id LEFT JOIN clips root ON root.id=s.sheet JOIN latest ON latest.sheet=coalesce(s.sheet,c.id)
                 WHERE EXISTS(SELECT 1 FROM words WHERE words.clip=c.id) OR EXISTS(SELECT 1 FROM documents d WHERE d.clip=c.id AND length(trim(d.body))>0) OR EXISTS(SELECT 1 FROM sections WHERE sections.sheet=c.id) ORDER BY c.id DESC")?;
         Ok(stmt
             .query_map([], |r| {
                 Ok(Entry {
                     sheet: r.get(8)?,
+                    recording_name: r.get(13)?,
                     created: r.get(9)?,
                     modified: r.get(10)?,
                     age: r.get(11)?,
@@ -476,6 +553,16 @@ impl Library {
             )?;
         }
         let mut saved_tags = vec![];
+        let recording_name = if owned && parent.is_some() {
+            tx.query_row(
+                "SELECT title FROM capture_jobs WHERE path=? AND trim(title)<>''",
+                [path.to_str()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
         if owned {
             if parent.is_none() {
                 let mut stmt =
@@ -498,6 +585,12 @@ impl Library {
                 "INSERT INTO recordings(clip,bytes) VALUES(?,?)",
                 params![id, path.metadata()?.len()],
             )?;
+            if let Some(name) = recording_name {
+                tx.execute(
+                    "INSERT INTO recording_names(clip,name) VALUES(?,?)",
+                    params![id, name],
+                )?;
+            }
         }
         tx.commit()?;
         if parent.is_some() {
@@ -518,6 +611,7 @@ impl Library {
             tags: saved_tags,
             people: vec![],
             recording: owned,
+            recording_name:None,
             pinned: false,
             archived: false,
         })
@@ -892,7 +986,9 @@ fn dictations_default_to_local_history_and_stay_out_of_sheets() -> Result<()> {
 
 impl Entry {
     pub fn source(&self) -> String {
-        if self.recording {
+        if let Some(name) = &self.recording_name {
+            name.clone()
+        } else if self.recording {
             "ضبط زنده".into()
         } else if self.path.as_os_str().is_empty() {
             "یادداشت".into()
@@ -1170,5 +1266,79 @@ fn search_uses_edited_body_and_links_to_child() -> Result<()> {
     assert_eq!(Library::search(&path, "lecture")?[&root.id].0, root.id);
     drop(db);
     std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn recovery_excludes_inflight_and_deleted_sections() -> Result<()> {
+    let mut db = Library::open(Path::new(":memory:"))?;
+    let path = Path::new("../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav");
+    let other = Path::new("Recording-1798521649053.wav");
+    let first = db.create_note_named("First", "Class")?;
+    let t = Transcript {
+        language: "en".into(),
+        duration: 1.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "Hello".into(),
+            join: false,
+        }],
+    };
+    db.register_capture(path, Some(first.id), "")?;
+    assert!(db.recoveries()?.is_empty());
+    assert!(db.edit_recovery(path, None, "Busy").is_err());
+    let saved = db.store(path, &t, true, Some(first.id))?;
+    assert!(db.recoveries()?.is_empty());
+    db.register_capture(other, Some(first.id), "")?;
+    db.failed_capture(other)?;
+    let list = db.recoveries()?;
+    assert_eq!(list.len(), 1);
+    assert!(list[0].created.starts_with("2026/12/"));
+    assert_eq!(db.remove_section(&saved)?, Some(first.id));
+    assert_eq!(db.recoveries()?.len(), 1);
+    assert_eq!(db.recoveries()?[0].path, other);
+    db.edit_recovery(other, None, "New")?;
+    db.delete_sheet(first.id)?;
+    assert_eq!(db.recoveries()?.len(), 1);
+    assert_eq!(db.recoveries()?[0].sheet, None);
+    Ok(())
+}
+
+#[test]
+fn legacy_recovery_edits_and_retry_keep_the_chosen_target() -> Result<()> {
+    let mut db = Library::open(Path::new(":memory:"))?;
+    let path = Path::new("../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav");
+    db.begin_capture(path)?;
+    assert!(db.recoveries()?[0].duration.is_some_and(|s| s > 0.));
+    let dest = db.create_note_named("Class notes", "Class")?;
+    db.edit_recovery(path, Some(dest.id), " Part one ")?;
+    assert!(db.has_capture_for(dest.id)?);
+    let row = db.recoveries()?.remove(0);
+    assert_eq!(row.title, "Part one");
+    assert_eq!(row.sheet, Some(dest.id));
+    assert!(db.claim_capture(path, std::process::id())?);
+    assert!(db.recoveries()?.is_empty());
+    db.failed_capture(path)?;
+    assert_eq!(db.recoveries()?.len(), 1);
+    assert!(db.claim_capture(path, std::process::id())?);
+    let t = Transcript {
+        language: "en".into(),
+        duration: 1.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "Example".into(),
+            join: false,
+        }],
+    };
+    let saved = db.store(path, &t, true, row.sheet)?;
+    assert_eq!(saved.source(), "Part one");
+    assert_eq!(saved.title, "Class");
+    assert!(db.recoveries()?.is_empty());
+    assert!(db.edit_recovery(path, None, "Gone").is_err());
+    db.remove_section(&saved)?;
+    assert!(db.pending()?.is_empty());
+    assert!(db.recoveries()?.is_empty());
     Ok(())
 }

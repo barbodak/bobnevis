@@ -215,8 +215,11 @@ pub fn record(
         result?;
         anyhow::bail!("صدایی دریافت نشد. منبع صدا را بررسی کنید.")
     }
-    result?;
-    finish(&raw, true)
+    let saved = result.and_then(|_| finish(&raw, true));
+    if saved.is_err() {
+        db.failed_capture(&wav)?;
+    }
+    saved
 }
 
 pub fn trash(path: &Path) -> Result<()> {

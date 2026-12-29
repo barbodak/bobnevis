@@ -9,12 +9,14 @@ pub enum Edit {
     Tags,
     Speaker(i64),
     Rename(i64),
+    Recovery(i64),
     Sheet(i64),
     Title,
 }
 #[derive(Default)]
 pub struct Tools {
     pub edit: Edit,
+    pub recovery_sheet: Option<i64>,
     pub picker_at: Option<Point<Pixels>>,
     #[cfg(target_os = "macos")]
     pub field: Option<NativeView>,
@@ -96,6 +98,14 @@ impl Desktop {
             self.tools.edit = mode;
             self.tools.picker_at = Some(w.mouse_position());
             match mode {
+                Edit::Recovery(id) => {
+                    let Some(row) = self.pending.iter().find(|r| r.id == id) else {
+                        self.close_edit();
+                        return;
+                    };
+                    self.tools.query = row.title.clone();
+                    self.tools.recovery_sheet = row.sheet;
+                }
                 Edit::Title => {
                     self.tools.query = self
                         .current
@@ -196,11 +206,18 @@ impl Desktop {
     }
     pub fn submit_edit(&mut self) -> Result<()> {
         let name = self.tools.query.trim().to_owned();
-        if name.is_empty() {
+        if name.is_empty() && !matches!(self.tools.edit, Edit::Recovery(_)) {
             self.close_edit();
             return Ok(());
         }
         match self.tools.edit {
+            Edit::Recovery(id) => {
+                if let Some(row) = self.pending.iter().find(|r| r.id == id) {
+                    self.db
+                        .edit_recovery(&row.path, self.tools.recovery_sheet, &name)?;
+                    self.pending = self.db.recoveries()?;
+                }
+            }
             Edit::Tags => return self.toggle_tags(&name, false),
             Edit::Speaker(slot) => return self.assign_speaker(slot, &name, false),
             Edit::Sheet(id) => {
@@ -550,7 +567,7 @@ impl Desktop {
                     cx.notify()
                 })),
             )
-            .when(!raw.is_empty(), |r| {
+            .when(!raw.is_empty() || matches!(mode, Edit::Recovery(_)), |r| {
                 r.child(
                     button(
                         "submit-editor",
@@ -616,6 +633,9 @@ impl Desktop {
                 s.close_edit();
                 cx.notify()
             }));
+        if matches!(mode, Edit::Recovery(_)) {
+            box_ = box_.child(self.recovery_destinations(cx));
+        }
         if mode == Edit::Tags {
             let selected = self.selected_tags();
             let known = self
