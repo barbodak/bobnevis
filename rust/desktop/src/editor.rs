@@ -25,7 +25,14 @@ unsafe extern "C" {
         date: *const c_char,
         change: Change,
     ) -> *mut c_void;
-    fn bn_editor_palette(ptr: *mut c_void, paper: u32, ink: u32, accent: u32, muted: u32);
+    fn bn_editor_palette(
+        ptr: *mut c_void,
+        paper: u32,
+        ink: u32,
+        accent: u32,
+        muted: u32,
+        workspace: u32,
+    );
     fn bn_today() -> *mut c_char;
     fn bn_free(s: *mut c_char);
     fn bn_sheet_name(ptr: *mut c_void, text: *const c_char);
@@ -325,7 +332,7 @@ impl TextSurface {
         }
         self.paper = p.paper;
         self.view.set_background(rgb(p.paper), cx);
-        unsafe { bn_editor_palette(self.ptr.as_ptr(), p.paper, p.ink, p.accent, p.muted) }
+        unsafe { bn_editor_palette(self.ptr.as_ptr(), p.paper, p.ink, p.accent, p.muted, p.bg) }
     }
     pub fn paper_offset(&self) -> (f32, bool) {
         unsafe extern "C" {
@@ -335,9 +342,16 @@ impl TextSurface {
         let y = unsafe { bn_page_offset(self.ptr.as_ptr(), &mut bottom) };
         (y as f32, bottom)
     }
-    pub fn paper_inset(&self, heading: &Self, height: f32, bottom: f32) {
+    pub fn paper_inset(&self, heading: &Self, height: f32, bottom: f32, gutter: f32, top: f32) {
         unsafe extern "C" {
-            fn bn_page_inset(ptr: *mut c_void, heading: *mut c_void, height: f64, bottom: f64);
+            fn bn_page_inset(
+                ptr: *mut c_void,
+                heading: *mut c_void,
+                height: f64,
+                bottom: f64,
+                gutter: f64,
+                top: f64,
+            );
         }
         unsafe {
             bn_page_inset(
@@ -345,6 +359,8 @@ impl TextSurface {
                 heading.ptr.as_ptr(),
                 height.into(),
                 bottom.into(),
+                gutter.into(),
+                top.into(),
             )
         }
     }

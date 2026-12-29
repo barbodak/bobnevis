@@ -527,7 +527,13 @@ impl Desktop {
             )
             .into_any_element()
     }
-    fn content(&self, width: Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn content(
+        &self,
+        width: Pixels,
+        gutter: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let visible = self.viewing_work();
         let waiting = self
             .queue
@@ -540,7 +546,7 @@ impl Desktop {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(div().flex_1().min_h_0().child(self.paper(cx)))
+                .child(div().flex_1().min_h_0().child(self.paper(gutter, cx)))
                 .when(visible, |d| {
                     d.when_some(self.live.as_ref(), |d, l| d.child(l.render(width, window)))
                         .when_some(self.progress.as_ref(), |d, p| {
@@ -574,7 +580,7 @@ impl Desktop {
                 })
                 .into_any_element();
         }
-        self.paper(cx)
+        self.paper(gutter, cx)
     }
     // A native sheet owns its scroll offset. Keep the GPUI heading in the same
     // coordinate system, including wrapped tags and the clear title-bar inset.
@@ -614,7 +620,12 @@ impl Desktop {
         }
     }
     #[cfg(target_os = "macos")]
-    fn native_paper(&self, editor: &editor::Editor, cx: &mut Context<Self>) -> AnyElement {
+    fn native_paper(
+        &self,
+        editor: &editor::Editor,
+        margin: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let top = self.paper_top();
         let travel = editor.body.paper_offset().0;
         let bottom = if self.has_paper_footer() {
@@ -626,11 +637,26 @@ impl Desktop {
         let heading = div()
             .absolute()
             .left(px(29.))
-            .right(px(29.))
+            .right(px(29. + margin))
             .top(px(top + 21. - travel))
             .bg(rgb(palette().paper))
             .occlude()
             .child(self.title_row(cx))
+            // The title is an embedded native editor. Fade the entire action
+            // row together before the frosted edge can bisect its controls.
+            .when(travel > 14., |d| {
+                let fade = ((travel - 14.) / 14.).min(1.);
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top_0()
+                        .h(px(48.))
+                        .bg(rgb(palette().paper).opacity(fade))
+                        .when(fade >= 1., |d| d.occlude()),
+                )
+            })
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -641,6 +667,8 @@ impl Desktop {
                                 &editor.title,
                                 top + 33. + f32::from(bounds.size.height).ceil(),
                                 bottom,
+                                margin + 9.,
+                                top,
                             )
                         }
                     },
@@ -656,12 +684,15 @@ impl Desktop {
             .relative()
             .flex_1()
             .min_h_0()
+            // AppKit owns the scroller in the workspace gutter. The text
+            // column and heading stay centered on the paper.
+            .mr(px(-margin))
             .overflow_hidden()
             .child(
                 div()
                     .absolute()
                     .left(px(9.))
-                    .right(px(9.))
+                    .right_0()
                     .top(px(clip))
                     .bottom(px(1.))
                     .overflow_hidden()
@@ -688,7 +719,7 @@ impl Desktop {
             }))
             .into_any_element()
     }
-    fn paper(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn paper(&self, _gutter: f32, cx: &mut Context<Self>) -> AnyElement {
         if self.org.pane != Pane::Project {
             return self.organization(cx);
         }
@@ -760,7 +791,7 @@ impl Desktop {
                 active.and_then(|i| self.doc.playback_span(i)),
                 self.player.is_some(),
             );
-            self.native_paper(editor, cx)
+            self.native_paper(editor, _gutter, cx)
         });
         #[cfg(not(target_os = "macos"))]
         let native: Option<AnyElement> = None;
@@ -1188,6 +1219,21 @@ impl Render for Desktop {
         );
         let compact = window.viewport_size().width < px(940.);
         let sidebar_space = if self.org.hidden { 0. } else { SIDEBAR_WIDTH };
+        let gutter = if cfg!(target_os = "macos") && moving {
+            sheet_margin(compact)
+        } else {
+            0.
+        };
+        let paper_surface = || {
+            div()
+                .absolute()
+                .top(px(inset.max(-20.)))
+                .bottom(px(if at_end || footer { 0. } else { -20. }))
+                .rounded_xl()
+                .bg(rgb(palette().paper))
+                .border_1()
+                .border_color(rgb(palette().line))
+        };
         let paper_width =
             window.viewport_size().width - px(sidebar_space + sheet_margin(compact) * 2. + 58.);
         self.commands(cx)
@@ -1442,7 +1488,8 @@ impl Render for Desktop {
                         div()
                             .flex_1()
                             .min_h_0()
-                            .mx(px(sheet_margin(compact)))
+                            .ml(px(sheet_margin(compact)))
+                            .mr(px(sheet_margin(compact) - gutter))
                             .when(!native_header && self.org.hidden, |d| d.mt(px(48.)))
                             .when(
                                 !cfg!(target_os = "macos") && !moving && !self.org.hidden,
@@ -1451,28 +1498,29 @@ impl Render for Desktop {
                             .when(project, |d| d.mb(px(12.)))
                             .relative()
                             .overflow_hidden()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .right_0()
-                                    .top(px(inset.max(-20.)))
-                                    .bottom(px(if at_end || footer { 0. } else { -20. }))
-                                    .rounded_xl()
-                                    .bg(rgb(palette().paper))
-                                    .border_1()
-                                    .border_color(rgb(palette().line))
-                                    .shadow_sm(),
-                            )
+                            .child(paper_surface().left_0().right(px(gutter)).shadow_sm())
                             .child(
                                 div()
                                     .absolute()
                                     .top_0()
                                     .left_0()
-                                    .right_0()
+                                    .right(px(gutter))
                                     .bottom(px(if footer { TOOLBAR_SPACE } else { 0. }))
-                                    .child(self.content(paper_width, window, cx)),
+                                    .child(self.content(paper_width, gutter, window, cx)),
                             )
+                            // Finish the paper edge over the native scroll surface.
+                            .when(gutter > 0., |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .right(px(gutter))
+                                        .w(px(10.))
+                                        .top_0()
+                                        .bottom_0()
+                                        .overflow_hidden()
+                                        .child(paper_surface().right_0().w(px(24.))),
+                                )
+                            })
                             .when(!cfg!(target_os = "macos") && travel > 0., |d| {
                                 d.child(
                                     div()
@@ -1492,7 +1540,7 @@ impl Render for Desktop {
                                         .absolute()
                                         .bottom_0()
                                         .left(px(1.))
-                                        .right(px(1.))
+                                        .right(px(gutter + 1.))
                                         .h(px(TOOLBAR_SPACE + 18.))
                                         .bg(linear_gradient(
                                             180.,
@@ -1507,7 +1555,7 @@ impl Render for Desktop {
                                         .absolute()
                                         .bottom_0()
                                         .left_0()
-                                        .right_0()
+                                        .right(px(gutter))
                                         .child(self.toolbar(compact, cx)),
                                 )
                             }),

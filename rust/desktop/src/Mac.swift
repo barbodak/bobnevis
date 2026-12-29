@@ -639,8 +639,22 @@ private final class SheetText: NSTextView {
         let box = bounds.insetBy(dx: textContainerInset.width + 7, dy: textContainerInset.height)
         (hint as NSString).draw(in:box, withAttributes:[.font:font, .foregroundColor:hintColor, .paragraphStyle:paragraph])
     }
+    private func editingChanged(_ editing:Bool) {
+        guard let row,row.editing != editing else{return}
+        row.editing=editing
+        if string.last?.isNewline == true {
+            row.dirty=true
+            (superview as? SectionPage)?.arrange()
+        }
+    }
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else{return false}
+        editingChanged(true)
+        return true
+    }
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
+        editingChanged(false)
         if let dateHint {
             let value = string.trimmingCharacters(in:.whitespacesAndNewlines)
             let committed = value.isEmpty ? dateHint : value
@@ -820,6 +834,16 @@ private final class DocumentScroll: NSScrollView {
     weak var scrollTarget:DocumentScroll?
     var paperInset:CGFloat=0
     var toolbarInset:CGFloat=0
+    var gutter:CGFloat=0
+    var workspaceColor=NSColor.windowBackgroundColor
+    override func tile() {
+        super.tile()
+        guard gutter>0 else{return}
+        // Keep AppKit's own scroller at the window edge, even with the
+        // system preference for always-visible scrollbars.
+        let width=max(1,bounds.width-gutter)
+        if contentView.frame.width != width {contentView.setFrameSize(NSSize(width:width,height:contentView.frame.height))}
+    }
     var travel:CGFloat {min(paperInset,max(0,documentVisibleRect.minY))}
     var atBottom:Bool {(documentView?.frame.height ?? 0)-documentVisibleRect.maxY <= 0.5}
     private var lastHeader:CGFloat = -1
@@ -941,18 +965,20 @@ private func inkColor(_ rgb:UInt32) -> NSColor {
     blur.setValue(5.0,forKey:kCIInputRadiusKey)
     scroll.contentFilters=[blur]
 }
-@_cdecl("bn_editor_palette") public func editorPalette(_ pointer:UnsafeMutableRawPointer,_ paper:UInt32,_ ink:UInt32,_ accent:UInt32,_ muted:UInt32) {
+@_cdecl("bn_editor_palette") public func editorPalette(_ pointer:UnsafeMutableRawPointer,_ paper:UInt32,_ ink:UInt32,_ accent:UInt32,_ muted:UInt32,_ workspace:UInt32) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
     let rows=(scroll.documentView as? SectionPage)?.rows ?? []
     for row in rows {
         row.label.textColor=inkColor(muted)
         for button in row.header.subviews.compactMap({$0 as? NSButton}){button.contentTintColor=inkColor(accent)}
     }
-    for field in [scroll.editor]+rows.map({$0.field}) {
     let dark=paper != 0xffffff
     scroll.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+    scroll.workspaceColor=inkColor(workspace)
+    scroll.backgroundColor=scroll.gutter>0 ? scroll.workspaceColor : inkColor(paper)
+    (scroll.documentView as? SectionPage)?.paperColor=inkColor(paper)
+    for field in [scroll.editor]+rows.map({$0.field}) {
     field.appearance=scroll.appearance
-    scroll.backgroundColor=inkColor(paper)
     field.backgroundColor=inkColor(paper)
     field.textColor=inkColor(ink)
     field.hintColor=inkColor(muted)
@@ -1109,12 +1135,12 @@ func testDestination() {
     defer {editorRelease(draft)}
     let note=Unmanaged<DocumentScroll>.fromOpaque(draft).takeUnretainedValue()
     let original=note.editor.textContainerOrigin.y
-    pageInset(draft,nil,154,76)
+    pageInset(draft,nil,154,76,41,50)
     note.layoutSubtreeIfNeeded()
     precondition(note.editor.textContainerOrigin.y==original+154 && note.editor.string=="Start typing")
-    pageInset(root,nil,154,76)
+    pageInset(root,nil,154,76,41,50)
     page.arrange()
-    precondition(field.frame.minX==20 && abs(scroll.bounds.width-field.frame.maxX-20)<1)
+    precondition(field.frame.minX==20 && abs(scroll.bounds.width-field.frame.maxX-41-20)<1)
     precondition(page.frame.height-field.frame.maxY>=76)
     var bottom=true
     precondition(pageOffset(root,&bottom)==0 && !bottom && page.rows[0].header.frame.minY==154)
@@ -1126,6 +1152,34 @@ func testDestination() {
     precondition(pageOffset(root,&bottom)==154 && bottom)
     pageWheel(root,page.frame.height)
     precondition(pageOffset(root,&bottom)==0 && !bottom)
+    // The scroller remains in the workspace gutter as the sheet resizes.
+    for margin:CGFloat in [29,41] {
+        pageInset(root,nil,154,76,margin,50)
+        scroll.layoutSubtreeIfNeeded()
+        page.arrange()
+        precondition(scroll.scrollerInsets.top==50)
+        precondition(abs(scroll.contentView.frame.maxX+margin-scroll.bounds.width)<1)
+        precondition(scroll.verticalScroller!.frame.minX>=scroll.contentView.frame.maxX)
+        precondition(abs(scroll.contentView.bounds.width-field.frame.maxX-field.frame.minX)<1)
+    }
+    let edited=editor(1,"",false,nil,{_,_,_ in})
+    defer{editorRelease(edited)}
+    let body="First line\n\nLast line"
+    let extra=body+"\n\n\n\n"
+    addSection(edited,1,"First",extra,false,true,true,"",true)
+    addSection(edited,2,"Second",body,false,true,true,"",false)
+    let short=Unmanaged<DocumentScroll>.fromOpaque(edited).takeUnretainedValue()
+    pageInset(edited,nil,154,76,41,50)
+    short.layoutSubtreeIfNeeded()
+    let parts=short.documentView as! SectionPage
+    parts.arrange()
+    let first=parts.rows[0]
+    precondition(first.height==parts.rows[1].height,"\(first.height) vs \(parts.rows[1].height)")
+    let next=parts.rows[1].header.frame.minY
+    precondition(first.field.becomeFirstResponder())
+    precondition(parts.rows[1].header.frame.minY>next)
+    precondition(first.field.resignFirstResponder())
+    precondition(parts.rows[1].header.frame.minY==next && first.field.plainText==extra)
     let mid=page.frame.height*0.52
     precondition(mid>500)
     scroll.contentView.scroll(to:NSPoint(x:0,y:mid))
@@ -1194,12 +1248,17 @@ func testDestination() {
 
 // The document scrolls as a unit. Each text storage has its own edit and timing
 // coordinates. Headings and actions are native siblings, never transcript text.
-@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double,_ bottom:Double) {
+@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double,_ bottom:Double,_ gutter:Double,_ top:Double) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
     if let heading {
         Unmanaged<DocumentScroll>.fromOpaque(heading).takeUnretainedValue().scrollTarget=scroll
     }
-    guard scroll.paperInset != height || scroll.toolbarInset != bottom else{return}
+    guard scroll.paperInset != height || scroll.toolbarInset != bottom || scroll.gutter != gutter || scroll.scrollerInsets.top != top else{return}
+    scroll.gutter=gutter
+    scroll.backgroundColor=scroll.workspaceColor
+    scroll.automaticallyAdjustsContentInsets=false
+    scroll.scrollerInsets=NSEdgeInsets(top:top,left:0,bottom:0,right:0)
+    scroll.tile()
     scroll.toolbarInset=bottom
     scroll.paperInset=height
     if scroll.documentView === scroll.editor {
@@ -1227,6 +1286,11 @@ func testDestination() {
 }
 private final class SectionPage: NSView {
     override var isFlipped: Bool {true}
+    var paperColor=NSColor.white {didSet{if oldValue != paperColor {needsDisplay=true}}}
+    override func draw(_ dirtyRect:NSRect) {
+        paperColor.setFill()
+        dirtyRect.fill()
+    }
     var rows = [SectionRow]()
     var pendingLabels=[Int64:String]()
     var anchor: Int64?
@@ -1237,10 +1301,8 @@ private final class SectionPage: NSView {
         guard !layingOut, let scroll=enclosingScrollView, scroll.contentSize.width>10 else{return}
         layingOut=true
         defer{layingOut=false}
-        // Both gutters belong to the paper margin. Even a permanently visible
-        // scroller fits in the trailing one without shifting the text column.
         let margin:CGFloat=20
-        let width=max(1,min(scroll.bounds.width-margin*2,scroll.contentSize.width-margin))
+        let width=max(1,scroll.contentView.bounds.width-margin*2)
         let changed=lastWidth != width
         lastWidth=width
         var y=(scroll as? DocumentScroll)?.paperInset ?? 0
@@ -1252,7 +1314,21 @@ private final class SectionPage: NSView {
                 field.setFrameSize(NSSize(width:width,height:max(44,field.frame.height)))
                 if let manager=field.layoutManager, let box=field.textContainer {
                     manager.ensureLayout(for:box)
-                    row.height=max(52,ceil(manager.usedRect(for:box).maxY)+36)
+                    // Preserve trailing returns for editing and timed offsets.
+                    // In reading mode only the last line with ink needs space.
+                    var end=manager.usedRect(for:box).maxY
+                    if row.editing {
+                        end=max(end,manager.extraLineFragmentRect.maxY)
+                    } else if field.string.last?.isNewline == true {
+                        let last=(field.string as NSString).rangeOfCharacter(from:.whitespacesAndNewlines.inverted,options:.backwards)
+                        if last.location != NSNotFound {
+                            let glyph=manager.glyphIndexForCharacter(at:last.location)
+                            // TextKit includes line spacing before a trailing return.
+                            let style=field.textStorage?.attribute(.paragraphStyle,at:last.location,effectiveRange:nil) as? NSParagraphStyle
+                            end=manager.lineFragmentUsedRect(forGlyphAt:glyph,effectiveRange:nil).maxY-(style?.lineSpacing ?? 0)
+                        } else {end=0}
+                    }
+                    row.height=max(52,ceil(end)+20)
                 }
                 row.dirty=false
             }
@@ -1285,6 +1361,7 @@ private final class SectionRow: NSObject {
     let field:SheetText
     let id:Int64
     var dirty=true
+    var editing=false
     var height:CGFloat=52
     let header=SectionHeader()
     let label=NSTextField(labelWithString:"")
@@ -1478,6 +1555,9 @@ private struct ReadingAnchor {
     let field=child.editor
     child.documentView=nil
     field.autoresizingMask=[]
+    // Each section is measured in full. Keep a contiguous glyph layout
+    // through width changes and speaker label insertions.
+    field.layoutManager?.allowsNonContiguousLayout=false
     field.isVerticallyResizable=false
     field.drawsBackground=false
     field.installSpeakers(String(cString:speaker))
