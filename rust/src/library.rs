@@ -43,6 +43,7 @@ impl Library {
             END;
             CREATE TABLE IF NOT EXISTS automatic_titles(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS pending(path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS capture_tags(path TEXT REFERENCES pending ON DELETE CASCADE,value TEXT,PRIMARY KEY(path,value)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS capture_jobs(path TEXT PRIMARY KEY REFERENCES pending ON DELETE CASCADE,sheet INTEGER REFERENCES clips ON DELETE SET NULL,title TEXT,owner INTEGER,failed INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS dictations(id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT(unixepoch()), body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS dictation_apps(id INTEGER PRIMARY KEY REFERENCES dictations ON DELETE CASCADE, name TEXT NOT NULL);
@@ -110,6 +111,30 @@ impl Library {
             "INSERT INTO capture_jobs(path,sheet,title,owner) VALUES(?,?,?,?)",
             params![path.to_str(), sheet, title, std::process::id()],
         )?;
+        tx.commit()?;
+        Ok(())
+    }
+    // A blank recording may acquire a title, tags or its first written note
+    // while the recorder is still writing. Keep recovery on the same target.
+    pub fn update_capture(
+        &self,
+        path: &Path,
+        sheet: Option<i64>,
+        title: &str,
+        tags: &[String],
+    ) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        ensure!(tx.execute("UPDATE capture_jobs SET sheet=?, title=? WHERE path=? AND owner=? AND (sheet IS NULL OR sheet=?)",
+            params![sheet,title,path.to_str(),std::process::id(),sheet])? == 1, "Recording target changed");
+        tx.execute("DELETE FROM capture_tags WHERE path=?", [path.to_str()])?;
+        if sheet.is_none() {
+            for tag in tags {
+                tx.execute(
+                    "INSERT INTO capture_tags VALUES(?,?)",
+                    params![path.to_str(), tag],
+                )?;
+            }
+        }
         tx.commit()?;
         Ok(())
     }
@@ -450,7 +475,18 @@ impl Library {
                 params![id, parent],
             )?;
         }
+        let mut saved_tags = vec![];
         if owned {
+            if parent.is_none() {
+                let mut stmt =
+                    tx.prepare("SELECT value FROM capture_tags WHERE path=? ORDER BY value")?;
+                saved_tags = stmt
+                    .query_map([path.to_str()], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                for tag in &saved_tags {
+                    tx.execute("INSERT INTO labels VALUES(?,'tag',?)", params![id, tag])?;
+                }
+            }
             ensure!(
                 tx.execute(
                     "DELETE FROM pending WHERE path=?",
@@ -479,7 +515,7 @@ impl Library {
             path: path.into(),
             language: t.language.clone(),
             duration: t.duration,
-            tags: vec![],
+            tags: saved_tags,
             people: vec![],
             recording: owned,
             pinned: false,
@@ -654,6 +690,56 @@ impl Library {
     }
 }
 
+#[test]
+fn recording_target_survives_browsing_and_recovery() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("bobnevis-target-{}.wav", std::process::id()));
+    let file = std::fs::File::create_new(&path)?;
+    let mut db = Library::open(Path::new(":memory:"))?;
+    db.register_capture(&path, None, "Draft")?;
+    db.update_capture(
+        &path,
+        None,
+        "Lecture",
+        &["class/math".into(), "exam".into()],
+    )?;
+    db.update_capture(&path, None, "Lecture", &["class/math".into()])?;
+    let unrelated = db.create_note("Elsewhere")?;
+    db.failed_capture(&path)?;
+    assert_eq!(db.capture_info(&path)?.unwrap().1, "Lecture");
+    let t = Transcript {
+        language: "en".into(),
+        duration: 1.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "Example".into(),
+            join: false,
+        }],
+    };
+    let recorded = db.store_tracks(&path, &t, true, None, &[])?;
+    assert_eq!(recorded.tags, ["class/math"]);
+    assert!(
+        db.recent()?
+            .iter()
+            .find(|e| e.id == unrelated.id)
+            .unwrap()
+            .tags
+            .is_empty()
+    );
+    assert!(db.pending()?.is_empty());
+    db.register_capture(&path, None, "New")?;
+    let note = db.create_note("A note made during capture")?;
+    db.update_capture(&path, Some(note.id), "New", &[])?;
+    assert!(
+        db.update_capture(&path, Some(unrelated.id), "Elsewhere", &[])
+            .is_err()
+    );
+    assert_eq!(db.capture_info(&path)?.unwrap().0, Some(note.id));
+    db.forget_pending(&path)?;
+    drop(file);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
 #[test]
 fn organization_and_cleanup() {
     let root = std::env::temp_dir().join(format!("bobnevis-test-{}", std::process::id()));

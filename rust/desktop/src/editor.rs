@@ -194,6 +194,15 @@ impl Editor {
         self.title.refresh_theme(cx);
         self.body.refresh_theme(cx);
     }
+    pub fn search_backdrop(&self, active: bool) {
+        unsafe extern "C" {
+            fn bn_editor_search(ptr: *mut c_void, active: bool);
+        }
+        unsafe {
+            bn_editor_search(self.title.ptr.as_ptr(), active);
+            bn_editor_search(self.body.ptr.as_ptr(), active);
+        }
+    }
     pub fn set_title(&self, title: &str) -> Result<()> {
         let text = CString::new(title)?;
         unsafe { bn_sheet_name(self.title.ptr.as_ptr(), text.as_ptr()) };
@@ -390,15 +399,22 @@ impl Editor {
 
 pub fn search(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<NativeView> {
     unsafe extern "C" {
-        fn bn_search(change: Change) -> *mut c_void;
+        fn bn_search(change: Change, paper: u32, ink: u32, muted: u32) -> *mut c_void;
         fn bn_search_release(p: *mut c_void);
     }
     let _ = SENDER.set(app.events.clone());
     unsafe {
-        let ptr = NonNull::new(bn_search(change)).context("Search unavailable")?;
+        let ptr = NonNull::new(bn_search(
+            change,
+            palette().paper,
+            palette().ink,
+            palette().muted,
+        ))
+        .context("Search unavailable")?;
         let native = NativeView::new(ptr, window, cx);
         bn_search_release(ptr.as_ptr());
         let view = native?;
+        view.set_background(rgb(palette().paper), cx);
         commands::reserve(&view);
         Ok(view)
     }
@@ -457,15 +473,31 @@ pub fn hide_workspace() {
 }
 
 unsafe extern "C" {
-    fn bn_field(id: i64, value: *const c_char, hint: *const c_char, change: Change) -> *mut c_void;
+    fn bn_field(
+        id: i64,
+        value: *const c_char,
+        hint: *const c_char,
+        change: Change,
+        paper: u32,
+        ink: u32,
+        muted: u32,
+    ) -> *mut c_void;
     fn bn_search_release(p: *mut c_void);
     fn bn_font(name: *const c_char, size: f64, english: bool);
     fn bn_login(action: i32) -> i32;
     fn bn_permission(kind: i32);
+    fn bn_permission_status(kind: i32) -> i32;
+    fn bn_reduce_motion() -> bool;
     fn bn_restore();
 }
 pub fn restore() {
     unsafe { bn_restore() }
+}
+pub fn permissions() -> [i32; 3] {
+    [1, 2, 3].map(|kind| unsafe { bn_permission_status(kind) })
+}
+pub fn reduce_motion() -> bool {
+    unsafe { bn_reduce_motion() }
 }
 pub fn permission(kind: i32) {
     if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
@@ -514,11 +546,15 @@ pub fn field(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<NativeV
             value.as_ptr(),
             hint.as_ptr(),
             change,
+            palette().paper,
+            palette().ink,
+            palette().muted,
         ))
         .context("Field unavailable")?;
         let native = NativeView::new(ptr, window, cx);
         bn_search_release(ptr.as_ptr());
         let view = native?;
+        view.set_background(rgb(palette().paper), cx);
         commands::reserve(&view);
         Ok(view)
     }

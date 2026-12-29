@@ -136,8 +136,9 @@ fn finish(raw: &Path, keep: bool) -> Result<PathBuf> {
     };
     ensure!(!path.exists(), "Recording already exists");
     let mut writer = hound::WavWriter::create(&partial, spec)?;
-    let mut block = [0u8; 16384];
-    let mut other = [0u8; 16384];
+    let mut echo = bobnevis_core::echo::EchoGuard::default();
+    let mut block = [0u8; bobnevis_core::echo::FRAME_BYTES];
+    let mut other = [0u8; bobnevis_core::echo::FRAME_BYTES];
     while left > 0 || mic_left > 0 {
         let n = left.min(block.len() as u64) as usize;
         let m = mic_left.min(other.len() as u64) as usize;
@@ -147,6 +148,9 @@ fn finish(raw: &Path, keep: bool) -> Result<PathBuf> {
         reader.read_exact(&mut block[..n])?;
         if let Some(track) = &mut second {
             track.read_exact(&mut other[..m])?
+        }
+        if mix && m > 0 {
+            echo.clean(&block[..size], &mut other[..size]);
         }
         for (x, y) in block[..size]
             .chunks_exact(4)
@@ -341,5 +345,56 @@ fn combined_capture_preserves_both_tracks_for_recognition() -> Result<()> {
     assert!(slots.contains(&3) && slots.contains(&4));
     assert_eq!(t.words.len(), slots.len());
     assert!((hound::WavReader::open(mix)?.duration() as f64 / 16000. - t.duration).abs() < 0.01);
+    Ok(())
+}
+
+#[test]
+#[ignore = "uses the staged TinyASR English fixture"]
+fn delayed_speaker_copy_does_not_create_a_second_voice() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let raw = dir.path().join("Recording-99.pcm");
+    let mic = raw.with_extension("mic");
+    let mut samples = Vec::new();
+    bobnevis_core::audio::decode(
+        Path::new("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav"),
+        |batch| {
+            samples.extend_from_slice(batch);
+            true
+        },
+    )?;
+    std::fs::write(
+        &raw,
+        samples
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>(),
+    )?;
+    let mut bleed = vec![0; 4 * 973];
+    bleed.extend(samples.iter().flat_map(|x| (x * 0.25).to_le_bytes()));
+    std::fs::write(&mic, &bleed)?;
+    let playback = finish(&raw, true)?;
+    let mut engine = bobnevis_core::Engine::load(bobnevis_core::models_dir())?;
+    let a = engine.raw_track(&raw, "en", |_, _| {})?;
+    assert!(a.text().to_lowercase().contains("hello"));
+    let b = engine.microphone_track(&mic, &raw, "en", |_, _| {});
+    match b {
+        Ok(t) => assert!(t.words.is_empty(), "{}", t.text()),
+        Err(e) => assert!(
+            e.to_string().contains("silent")
+                || e.to_string().contains("No speech")
+                || e.to_string().contains("could not transcribe"),
+            "{e}"
+        ),
+    }
+    assert_eq!(std::fs::read(mic)?, bleed);
+    let mix = hound::WavReader::open(playback)?
+        .into_samples::<i16>()
+        .collect::<Result<Vec<_>, _>>()?;
+    let error = samples
+        .iter()
+        .zip(mix)
+        .map(|(x, y)| (x * 0.5 - y as f32 / 32767.).powi(2))
+        .sum::<f32>();
+    assert!(error < 0.01, "playback residual {error}");
     Ok(())
 }

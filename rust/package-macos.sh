@@ -34,14 +34,15 @@ while read -r hash file; do
 done < models.sha256
 cp ../App/Resources/Fonts/Vazirmatn-OFL.txt "$app/Contents/Resources/"
 cp models.sha256 vendor/tinyasr/LICENSE "$app/Contents/Resources/"
-if command -v rsvg-convert >/dev/null; then
-    mkdir -p dist/AppIcon.iconset
-    for s in 16 32 128 256 512; do
-        rsvg-convert -w "$s" desktop/icon.svg > "dist/AppIcon.iconset/icon_${s}x${s}.png"
-        rsvg-convert -w "$((s*2))" desktop/icon.svg > "dist/AppIcon.iconset/icon_${s}x${s}@2x.png"
-    done
-    iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
-fi
+icons="$app/Contents/Resources/AppIcon.iconset"
+mkdir -p "$icons"
+for s in 16 32 128 256 512; do
+    cp "desktop/pip/icon-$s.png" "$icons/icon_${s}x${s}.png"
+    cp "desktop/pip/icon-$((s*2)).png" "$icons/icon_${s}x${s}@2x.png"
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/AppIcon.icns"
+rm -r "$icons"
+cp desktop/pip/icon-64.png "$app/Contents/Resources/Pip.png"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 du -sh "$app"

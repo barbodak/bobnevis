@@ -62,7 +62,7 @@ fn sidebar_row(
     selected: bool,
 ) -> Stateful<Div> {
     let p = palette();
-    let accent = selected || id == "new";
+    let accent = selected;
     div()
         .id(id)
         .w_full()
@@ -92,6 +92,38 @@ fn sidebar_row(
                 .text_color(rgb(if accent { p.accent } else { p.muted })),
         )
         .child(div().truncate().child(label))
+}
+fn sheet_label(title: String, recording: bool) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .when(i18n::english(), |d| d.flex_row_reverse())
+        .when(recording, |d| {
+            let red = rgb(palette().warning);
+            d.child(
+                div()
+                    .flex_none()
+                    .size(px(8.))
+                    .rounded_full()
+                    .bg(red)
+                    .shadow(vec![
+                        BoxShadow::new(px(0.), px(0.), red.opacity(0.65).into())
+                            .blur_radius(px(7.))
+                            .spread_radius(px(2.)),
+                    ]),
+            )
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::MEDIUM)
+                .line_height(px(20.))
+                .truncate()
+                .child(title),
+        )
 }
 fn shortcut_hint(label: String) -> Div {
     div()
@@ -174,11 +206,36 @@ impl Desktop {
         };
 
         let mut label = if rec {
-            crate::i18n::tr("توقف ضبط").to_owned()
+            let elapsed = self.recording_since.map_or(0, |t| t.elapsed().as_secs());
+            let left = self
+                .capture
+                .as_ref()
+                .and_then(|c| (c.limit > 0).then(|| c.limit.saturating_sub(elapsed)));
+            let timer = match left {
+                Some(sec) if sec <= 60 => {
+                    format!("{} ↓ {}", time(elapsed as f32), time(sec as f32))
+                }
+                _ => time(elapsed as f32),
+            };
+            let name = self.source_name();
+            let mut short = name
+                .chars()
+                .take(if compact { 16 } else { 24 })
+                .collect::<String>();
+            if short.len() < name.len() {
+                short.push('…');
+            }
+            format!("{}  ·  {}  ·  {}", i18n::tr("توقف ضبط"), timer, short)
+        } else if self.capture.is_some() {
+            if self.progress.is_some() {
+                i18n::tr("در حال تبدیل صدا به متن…").to_string()
+            } else {
+                i18n::tr("در حال ذخیرهٔ صدا…").to_string()
+            }
         } else {
             crate::i18n::tr("ضبط").to_owned()
         };
-        if !rec && !compact && matches!(self.mode, Mode::System | Mode::Both) {
+        if self.capture.is_none() && !compact && matches!(self.mode, Mode::System | Mode::Both) {
             if let Some((id, name)) = &self.source
                 && !id.is_empty()
             {
@@ -189,7 +246,7 @@ impl Desktop {
                 }
             }
         }
-        let can_share = self.current.is_some() && self.org.pane == Pane::Project && !self.active();
+        let can_share = self.current.is_some() && self.org.pane == Pane::Project && !self.busy;
         div()
             .flex()
             .flex_none()
@@ -209,31 +266,33 @@ impl Desktop {
                     .rounded_full()
                     .p_1()
                     .shadow_sm()
-                    .child(
-                        button(
-                            "language",
-                            match self.language.as_str() {
-                                "en" => "English",
-                                "fa" => crate::i18n::tr("فارسی"),
-                                _ => crate::i18n::tr("خودکار"),
-                            },
+                    .when(self.capture.is_none(), |d| {
+                        d.child(
+                            button(
+                                "language",
+                                match self.language.as_str() {
+                                    "en" => "English",
+                                    "fa" => crate::i18n::tr("فارسی"),
+                                    _ => crate::i18n::tr("خودکار"),
+                                },
+                            )
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .when(!i18n::english(), |d| d.flex_row_reverse())
+                            .h(px(PILL_ACTION))
+                            .py_0()
+                            .px_2()
+                            .text_size(px(13.))
+                            .rounded_full()
+                            .text_color(rgb(palette().muted))
+                            .when(!compact, |d| d.child(icon("down")))
+                            .on_click(cx.listener(
+                                |s, ev: &ClickEvent, w, cx| s.languages(toolbar_anchor(ev, w), cx),
+                            )),
                         )
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .when(!i18n::english(), |d| d.flex_row_reverse())
-                        .h(px(PILL_ACTION))
-                        .py_0()
-                        .px_2()
-                        .text_size(px(13.))
-                        .rounded_full()
-                        .text_color(rgb(palette().muted))
-                        .when(!compact, |d| d.child(icon("down")))
-                        .on_click(cx.listener(
-                            |s, ev: &ClickEvent, w, cx| s.languages(toolbar_anchor(ev, w), cx),
-                        )),
-                    )
-                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
+                        .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
+                    })
                     .when(cfg!(any(windows, target_os = "macos")), |d| {
                         d.child(
                             div()
@@ -250,7 +309,7 @@ impl Desktop {
                                         .inset(),
                                 ])
                                 .text_color(rgb(0xffffff))
-                                .when(!rec, |d| {
+                                .when(self.capture.is_none(), |d| {
                                     d.child(
                                         div()
                                             .id("apps")
@@ -299,20 +358,22 @@ impl Desktop {
                                 ),
                         )
                     })
-                    .child(
-                        action("import", crate::i18n::tr("افزودن فایل"), "clip")
-                            .h(px(PILL_ACTION))
-                            .py_0()
-                            .gap(px(6.))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .bg(rgb(palette().ink))
-                            .text_color(rgb(palette().paper))
-                            .rounded_full()
-                            .hover(|v| v.bg(rgb(palette().inverted)))
-                            .active(|v| v.opacity(0.82))
-                            .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
-                    ),
+                    .when(self.capture.is_none(), |d| {
+                        d.child(
+                            action("import", crate::i18n::tr("افزودن فایل"), "clip")
+                                .h(px(PILL_ACTION))
+                                .py_0()
+                                .gap(px(6.))
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .bg(rgb(palette().ink))
+                                .text_color(rgb(palette().paper))
+                                .rounded_full()
+                                .hover(|v| v.bg(rgb(palette().inverted)))
+                                .active(|v| v.opacity(0.82))
+                                .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
+                        )
+                    }),
             )
             .child(div().flex_1())
             .when(self.org.pane == Pane::Project, |d| {
@@ -413,16 +474,18 @@ impl Desktop {
             )
             .into_any_element()
     }
-    fn content(&self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
-        if self.progress.is_some() || self.live.is_some() {
+    fn content(&self, width: Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if (self.capture.is_none() || self.viewing_capture())
+            && (self.progress.is_some() || self.live.is_some())
+        {
             return div()
                 .flex()
                 .flex_col()
                 .size_full()
-                .when(self.current.is_some(), |d| {
+                .when(self.current.is_some() || self.live.is_some(), |d| {
                     d.child(div().flex_1().min_h_0().child(self.paper(cx)))
                 })
-                .when_some(self.live.as_ref(), |d, l| d.child(l.render()))
+                .when_some(self.live.as_ref(), |d, l| d.child(l.render(width, window)))
                 .when_some(self.progress.as_ref(), |d, p| {
                     d.child(
                         div()
@@ -458,17 +521,18 @@ impl Desktop {
             return self.organization(cx);
         }
         let (Some(t), Some(e)) = (&self.transcript, &self.current) else {
-            let paper =
-                div()
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .px_7()
-                    .py_5()
-                    .gap_3()
-                    .text_right()
-                    .child(self.title_row(cx))
-                    .when(self.history.is_empty() && self.doc.body.is_empty(), |d| {
+            let paper = div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .px_7()
+                .py_5()
+                .gap_3()
+                .text_right()
+                .child(self.title_row(cx))
+                .when(
+                    self.live.is_none() && self.history.is_empty() && self.doc.body.is_empty(),
+                    |d| {
                         d.child(
                             div()
                                 .flex()
@@ -500,7 +564,8 @@ impl Desktop {
                                         })),
                                 ),
                         )
-                    });
+                    },
+                );
             #[cfg(target_os = "macos")]
             if let Some(editor) = &self.editor {
                 return paper
@@ -670,10 +735,12 @@ impl Render for Desktop {
         }
         #[cfg(target_os = "macos")]
         if let Some(editor) = &mut self.editor {
+            editor.search_backdrop(self.org.palette_open);
             editor.refresh_theme(cx)
         }
         #[cfg(target_os = "macos")]
-        if (self.focus_title || self.focus_editor)
+        if !self.org.palette_open
+            && (self.focus_title || self.focus_editor)
             && self.org.pane == Pane::Project
             && let Some(editor) = &self.editor
         {
@@ -686,7 +753,8 @@ impl Render for Desktop {
             self.focus_editor = false;
             window.focus(&surface.view.focus_handle(cx), cx);
         }
-        if let Some(progress) = &mut self.progress
+        if (self.capture.is_none() || self.viewing_capture())
+            && let Some(progress) = &mut self.progress
             && !progress.animating
         {
             progress.animating = true;
@@ -697,6 +765,12 @@ impl Render for Desktop {
                         .await;
                     if !this
                         .update(cx, |s, cx| {
+                            if s.capture.is_some() && !s.viewing_capture() {
+                                if let Some(p) = &mut s.progress {
+                                    p.animating = false;
+                                }
+                                return false;
+                            }
                             if s.progress.as_ref().is_some_and(|p| p.animating) {
                                 cx.notify();
                                 true
@@ -713,29 +787,43 @@ impl Render for Desktop {
             .detach();
         }
         let current = self.current.as_ref().map(|e| e.sheet);
+        let recording = self.capture.as_ref().and_then(|c| c.sheet);
         let mut recent = self
             .history
             .iter()
-            .filter(|e| self.org.visible(e))
+            .filter(|e| self.org.visible(e) || Some(e.id) == recording)
             .collect::<Vec<_>>();
         recent.sort_by_key(|e| std::cmp::Reverse((e.modified, e.id)));
         let mut previous = "";
         let mut items = Vec::new();
-        if self.org.searching || (!self.org.query.is_empty() && recent.is_empty()) {
+        if let Some(c) = &self.capture
+            && (c.sheet.is_none() || !recent.iter().any(|e| Some(e.id) == c.sheet))
+        {
+            let name = if c.title.trim().is_empty() {
+                i18n::tr("برگه جدید").to_owned()
+            } else {
+                c.title.clone()
+            };
             items.push(
                 div()
-                    .text_sm()
-                    .text_color(rgb(palette().muted))
-                    .p_3()
-                    .child(if self.org.searching {
-                        crate::i18n::tr("در حال جست‌وجو…")
-                    } else {
-                        crate::i18n::tr("برگه‌ای پیدا نشد.")
+                    .id("live-draft")
+                    .rounded_md()
+                    .mb_1()
+                    .px(px(10.))
+                    .py_2()
+                    .cursor_pointer()
+                    .when(self.viewing_capture(), |d| d.bg(rgb(palette().selected)))
+                    .when(!self.viewing_capture(), |d| {
+                        d.hover(|h| h.bg(rgb(palette().hover)))
                     })
+                    .child(sheet_label(name, true))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.return_to_capture();
+                        cx.notify();
+                    }))
                     .into_any_element(),
             );
         }
-        let searching = !self.org.query.is_empty();
         for entry in recent {
             let period = match entry.age {
                 ..=0 => crate::i18n::tr("امروز"),
@@ -744,7 +832,7 @@ impl Render for Desktop {
                 8..=30 => crate::i18n::tr("ماه گذشته"),
                 _ => crate::i18n::tr("قدیمی‌تر"),
             };
-            if !searching && previous != period {
+            if previous != period {
                 previous = period;
                 items.push(
                     div()
@@ -759,16 +847,8 @@ impl Render for Desktop {
                         .into_any_element(),
                 );
             }
-            let hit = self.org.matches.get(&entry.id);
-            let e = hit
-                .and_then(|(id, _)| self.history.iter().find(|v| v.id == *id))
-                .unwrap_or(entry)
-                .clone();
-            let preview = hit
-                .map(|(_, v)| v)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(&entry.excerpt)
-                .clone();
+            let e = entry.clone();
+            let preview = entry.excerpt.clone();
             let selected = self.org.pane == Pane::Project && current == Some(entry.id);
             let menu_sheet = entry.sheet;
             items.push(
@@ -792,14 +872,10 @@ impl Render for Desktop {
                             cx.stop_propagation();
                         }),
                     )
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .line_height(px(20.))
-                            .truncate()
-                            .child(entry.title.clone()),
-                    )
+                    .child(sheet_label(
+                        entry.title.clone(),
+                        Some(entry.id) == recording,
+                    ))
                     .when(!preview.is_empty(), |d| {
                         d.child(
                             div()
@@ -841,7 +917,6 @@ impl Render for Desktop {
                     cx.notify()
                 })),
         );
-        #[cfg(target_os = "macos")]
         let controls = controls.child(
             div()
                 .id("search")
@@ -855,19 +930,6 @@ impl Render for Desktop {
                 .child(icon("search").size(px(16.)))
                 .on_click(cx.listener(|s, _, w, cx| s.toggle_search(w, cx))),
         );
-        let mut search_view = None::<AnyElement>;
-        #[cfg(target_os = "macos")]
-        if let Some(view) = &self.org.search {
-            search_view = Some(
-                div()
-                    .w_full()
-                    .h(px(30.))
-                    .mb_2()
-                    .flex_none()
-                    .child(view.clone())
-                    .into_any_element(),
-            );
-        }
         let compact = window.viewport_size().width < px(940.);
         let sidebar_space = if !self.org.hidden {
             SIDEBAR_WIDTH
@@ -972,6 +1034,7 @@ impl Render for Desktop {
                                 .h(px(52.))
                                 .items_center()
                                 .justify_between()
+                                .when(cfg!(windows), |d| d.flex_row_reverse().pr_2())
                                 .when(native_header && i18n::english(), |d| d.justify_end().pr_2())
                                 .child(
                                     div()
@@ -992,7 +1055,6 @@ impl Render for Desktop {
                                 .my_2()
                                 .bg(rgb(palette().line)),
                         )
-                        .children(search_view)
                         .when_some(self.org.group.as_ref(), |d, (person, name)| {
                             d.child(
                                 div()
@@ -1080,7 +1142,7 @@ impl Render for Desktop {
                     .flex_col()
                     .h_full()
                     .when(cfg!(target_os = "macos"), |d| {
-                        d.child(div().flex_none().h(px(72.)).w_full().on_mouse_down(
+                        d.child(div().flex_none().h(px(50.)).w_full().on_mouse_down(
                             MouseButton::Left,
                             |e, w, _| {
                                 if e.click_count == 2 {
@@ -1179,7 +1241,7 @@ impl Render for Desktop {
                             .border_1()
                             .border_color(rgb(palette().line))
                             .overflow_hidden()
-                            .child(self.content(paper_width, cx)),
+                            .child(self.content(paper_width, window, cx)),
                     )
                     .child(self.toolbar(compact, cx)),
             )
@@ -1216,6 +1278,9 @@ impl Render for Desktop {
                         .occlude()
                         .child(self.picker(cx)),
                 )
+            })
+            .when(self.org.palette_open, |d| {
+                d.child(self.search_palette(window, cx))
             })
             .children(self.menu.clone())
             .when(cx.has_active_drag(), |d| {

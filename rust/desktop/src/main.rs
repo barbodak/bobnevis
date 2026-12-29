@@ -107,7 +107,24 @@ enum Event {
 
     Progress(f64, String, Option<f64>),
 }
+// A draft has no database id until its first words arrive. Its generation
+// distinguishes it from any new draft opened while audio is being captured.
+struct Capture {
+    path: Option<PathBuf>,
+    sheet: Option<i64>,
+    generation: i64,
+    title: String,
+    tags: Vec<String>,
+    language: String,
+    limit: u64,
+}
+impl Capture {
+    fn owns(&self, sheet: Option<i64>, generation: i64) -> bool {
+        self.sheet == sheet && (sheet.is_some() || self.generation == generation)
+    }
+}
 struct Desktop {
+    capture: Option<Capture>,
     menu: Option<Entity<menus::Popup>>,
     appearance: Appearance,
     doc: Document,
@@ -227,8 +244,13 @@ impl Desktop {
             while let Ok(event) = rx.recv().await {
                 if this
                     .update(cx, |app, cx| {
+                        let offscreen = matches!(event, Event::Level(..) | Event::Live(..))
+                            && !app.viewing_capture();
                         if let Err(e) = app.receive(event, cx) {
                             app.state = format!("{e:#}");
+                        }
+                        if offscreen {
+                            return;
                         }
                         #[cfg(target_os = "macos")]
                         app.pump_people();
@@ -290,6 +312,7 @@ impl Desktop {
             failed: vec![],
             live: None,
             resume: Default::default(),
+            capture: None,
             recording_since: None,
             limit_secs: db
                 .preference("duration")
@@ -380,7 +403,9 @@ impl Desktop {
             Event::Search(value) => self.search(value, cx),
             #[cfg(target_os = "macos")]
             Event::Field(serial, action, value) => {
-                if serial == self.tools.serial && self.tools.edit != Edit::Closed {
+                if serial == 0 && self.org.palette_open {
+                    self.search_key(action, cx);
+                } else if serial == self.tools.serial && self.tools.edit != Edit::Closed {
                     self.tools.query = value;
                     match action {
                         -15 => self.submit_edit()?,
@@ -403,7 +428,9 @@ impl Desktop {
                         }
                     }
                 }
-                20..=22 if !self.in_progress() => {
+                20..=22
+                    if !self.busy && !self.dictating() && (code != 22 || self.stop.is_none()) =>
+                {
                     let sheet: i64 = key.parse()?;
                     let Some(entry) = self.history.iter().find(|e| e.id == sheet).cloned() else {
                         return Ok(());
@@ -553,7 +580,7 @@ impl Desktop {
                         }
                     }
                 } else {
-                    self.draft_title = title;
+                    self.draft_name(title)?;
                 }
             }
             #[cfg(target_os = "macos")]
@@ -593,7 +620,7 @@ impl Desktop {
                     }
                     return Ok(());
                 }
-                if self.active() {
+                if self.busy {
                     return Ok(());
                 }
                 if action == -8 {
@@ -671,6 +698,13 @@ impl Desktop {
                     self.commit_draft_tags(&mut entry)?;
                     self.draft_title.clear();
                     self.transcript = Some(self.db.load(&entry)?);
+                    if self.viewing_capture()
+                        && let Some(c) = &mut self.capture
+                    {
+                        c.sheet = Some(entry.id);
+                        c.tags.clear();
+                        self.save_capture_target()?;
+                    }
                     self.current = Some(entry);
                     self.history = self.db.recent()?;
                 }
@@ -747,7 +781,9 @@ impl Desktop {
                     && id == l.started
                 {
                     if let Some(text) = text {
-                        l.text = text
+                        if l.enabled() {
+                            l.update_text(text)
+                        }
                     } else {
                         l.slower = true;
                         l.level = 0.
@@ -755,15 +791,22 @@ impl Desktop {
                 }
             }
             Event::Recording(path) => {
+                if let Some(c) = &mut self.capture {
+                    c.path = Some(path.with_extension("wav"));
+                }
                 self.live = Some(live::Live::start(self, path));
                 self.busy = false;
                 self.start_timer(cx);
+                self.save_capture_target()?;
             }
             Event::Saved(result) => {
                 self.live = None;
                 self.recording_since = None;
                 self.stop = None;
                 self.busy = false;
+                if result.is_err() {
+                    self.capture = None;
+                }
                 self.pending = self.db.pending()?;
                 if let Err(e) = &result {
                     let reason = e.to_string().to_lowercase();
@@ -793,6 +836,8 @@ impl Desktop {
             Event::Loaded(result) => {
                 self.progress = None;
                 self.busy = false;
+                let follow = self.viewing_capture();
+                let capture = self.capture.take();
                 let (mut entry, t) = match result {
                     Ok(v) => v,
                     Err(e) => {
@@ -811,7 +856,9 @@ impl Desktop {
                         return Err(e);
                     }
                 };
-                self.commit_draft_tags(&mut entry)?;
+                if capture.is_none() && !self.retry_owned {
+                    self.commit_draft_tags(&mut entry)?;
+                }
                 if let Some(path) = &self.retry {
                     self.failed.retain(|p| p != path);
                 }
@@ -819,6 +866,23 @@ impl Desktop {
                 self.state.clear();
                 self.pending = self.db.pending()?;
                 self.history = self.db.recent()?;
+                if capture.is_some() && !follow {
+                    // Invalidate only an offscreen editor belonging to the
+                    // updated sheet. Never steal the reader's selection.
+                    if self
+                        .current
+                        .as_ref()
+                        .is_some_and(|e| e.sheet == entry.sheet)
+                    {
+                        #[cfg(target_os = "macos")]
+                        {
+                            self.editor = None;
+                        }
+                        self.reload_people()?;
+                    }
+                    self.next_file();
+                    return Ok(());
+                }
                 self.org.pane = Pane::Project;
                 #[cfg(target_os = "macos")]
                 let already_showing = self.tools.show;
@@ -865,8 +929,59 @@ impl Desktop {
         }
         Ok(())
     }
+    fn save_capture_target(&self) -> Result<()> {
+        if let Some(c) = &self.capture
+            && let Some(path) = &c.path
+        {
+            self.db.update_capture(path, c.sheet, &c.title, &c.tags)?;
+        }
+        Ok(())
+    }
+    fn draft_name(&mut self, title: String) -> Result<()> {
+        self.draft_title = title;
+        if self.viewing_capture() && self.current.is_none() && !self.busy {
+            self.capture.as_mut().unwrap().title = self.draft_title.clone();
+            self.save_capture_target()?;
+        }
+        Ok(())
+    }
+    fn navigation_locked(&self) -> bool {
+        // File imports still belong to the visible editor. A capture has a
+        // persisted target, including while its final transcript is running.
+        self.busy && self.capture.is_none()
+    }
+    fn viewing_capture(&self) -> bool {
+        self.org.pane == Pane::Project
+            && self
+                .capture
+                .as_ref()
+                .is_some_and(|c| c.owns(self.current.as_ref().map(|e| e.sheet), self.generation))
+    }
+    fn return_to_capture(&mut self) {
+        if self.viewing_capture() || self.navigation_locked() {
+            return;
+        }
+        let Some(c) = &self.capture else { return };
+        let sheet = c.sheet;
+        self.org.group = None;
+        if let Some(id) = sheet {
+            if let Some(e) = self.history.iter().find(|e| e.id == id).cloned() {
+                self.select(e);
+            }
+        } else {
+            self.new_sheet();
+            let c = self.capture.as_mut().unwrap();
+            c.generation = self.generation;
+            self.draft_title = c.title.clone();
+            self.tools.draft_tags = c.tags.clone();
+            self.focus_title = false;
+        }
+    }
+    fn dictating(&self) -> bool {
+        self.mic.is_some() || self.voice.working()
+    }
     fn in_progress(&self) -> bool {
-        self.active() || self.mic.is_some() || self.voice.working()
+        self.active() || self.dictating()
     }
     fn active(&self) -> bool {
         self.busy || self.stop.is_some()
@@ -905,7 +1020,7 @@ impl Desktop {
         }
     }
     fn new_sheet(&mut self) {
-        if self.active() {
+        if self.navigation_locked() {
             return;
         }
         self.panel(Pane::Project);
@@ -965,12 +1080,14 @@ impl Desktop {
             .ordered_marker_word(seconds, &self.order)
     }
     fn select(&mut self, e: Entry) {
-        if self.active() {
+        if self.navigation_locked() {
             return;
         }
         self.state.clear();
         self.failed.clear();
-        self.retry = None;
+        if self.capture.is_none() {
+            self.retry = None;
+        }
 
         self.org.pane = Pane::Project;
         match self.db.load(&e) {
@@ -999,7 +1116,7 @@ impl Desktop {
         .detach();
     }
     fn drop_files(&mut self, paths: &[PathBuf]) {
-        if self.active() && self.progress.is_none() {
+        if self.active() && (self.progress.is_none() || self.capture.is_some()) {
             self.state = crate::i18n::tr("پس از پایان کار جاری، فایل را دوباره رها کنید.").into();
         } else if paths.is_empty() || paths.iter().any(|p| !p.is_file()) {
             self.state = crate::i18n::tr("فایل صوتی یا ویدیویی را رها کنید.").into();
@@ -1031,19 +1148,25 @@ impl Desktop {
         }
         self.player = None;
 
-        self.org.pane = Pane::Project;
+        if self.capture.is_none() {
+            self.org.pane = Pane::Project;
+            self.close_edit();
+        }
         self.busy = true;
-        self.state = format!(
-            "در حال تبدیل صدا به متن…   {}",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        );
-        self.close_edit();
-        let parent = self.current.as_ref().map(|e| e.sheet);
+        self.state.clear();
+        let parent = self
+            .capture
+            .as_ref()
+            .map(|c| c.sheet)
+            .unwrap_or_else(|| self.current.as_ref().map(|e| e.sheet));
         self.progress = Some(timeline::Progress::new(&path, owned));
         self.retry = replace.is_none().then(|| path.clone());
         self.retry_owned = owned;
-        let draft_title = self.draft_title.clone();
-        let language = self.language.clone();
+        let (draft_title, language) = self
+            .capture
+            .as_ref()
+            .map(|c| (c.title.clone(), c.language.clone()))
+            .unwrap_or_else(|| (self.draft_title.clone(), self.language.clone()));
         let (tx, engine, db) = (
             self.events.clone(),
             self.engine.clone(),
@@ -1087,7 +1210,7 @@ impl Desktop {
                     };
                     if dual {
                         let a = e.raw_track(&raw, &language, |s, w| report(s * 0.5, w));
-                        let b = e.raw_track(&mic, &language, |s, w| {
+                        let b = e.microphone_track(&mic, &raw, &language, |s, w| {
                             report((total.unwrap_or_default() + s) * 0.5, w)
                         });
                         let empty = || Transcript {
@@ -1151,7 +1274,8 @@ impl Desktop {
     fn start_timer(&mut self, cx: &mut Context<Self>) {
         let start = std::time::Instant::now();
         self.recording_since = Some(start);
-        self.state = format!("در حال ضبط از {}", self.source_name());
+        self.state.clear();
+        let limit = self.capture.as_ref().map_or(self.limit_secs, |c| c.limit);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -1161,18 +1285,11 @@ impl Desktop {
                             return false;
                         }
                         let elapsed = start.elapsed().as_secs();
-                        let left = s.limit_secs.saturating_sub(elapsed);
-                        if s.limit_secs > 0 && left == 0 {
+                        if limit > 0 && elapsed >= limit {
                             s.record(cx);
                             cx.notify();
                             return false;
                         }
-                        let message = if s.limit_secs > 0 && left <= 60 {
-                            format!("{} تا توقف خودکار", view::time(left as f32))
-                        } else {
-                            format!("در حال ضبط از {}", s.source_name())
-                        };
-                        s.state = format!("{}  ·  {}", message, view::time(elapsed as f32));
                         cx.notify();
                         true
                     })
@@ -1217,19 +1334,29 @@ impl Desktop {
         }
         self.missing_source = false;
         self.denied = None;
-        self.org.pane = Pane::Project;
         self.busy = true;
+        self.state.clear();
         if let Some(stop) = self.stop.take() {
             self.live = None;
             self.recording_since = None;
-            self.state = crate::i18n::tr("در حال ذخیرهٔ صدا…").into();
+
             let _ = stop.send(());
         } else {
             self.player = None;
             self.retry = None;
             let (stop, rx) = mpsc::channel();
             self.stop = Some(stop);
-            self.state = crate::i18n::tr("در حال شروع ضبط…").into();
+            self.org.pane = Pane::Project;
+            self.close_edit();
+            self.capture = Some(Capture {
+                path: None,
+                sheet: self.current.as_ref().map(|e| e.sheet),
+                generation: self.generation,
+                title: self.draft_title.clone(),
+                tags: self.tools.draft_tags.clone(),
+                language: self.language.clone(),
+                limit: self.limit_secs,
+            });
             let (tx, root) = (self.events.clone(), self.root.join("captures"));
             let sheet = self.current.as_ref().map(|e| e.sheet);
             let title = self.draft_title.clone();

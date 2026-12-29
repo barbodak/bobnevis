@@ -75,8 +75,82 @@ impl Writing {
         out
     }
 }
+fn token(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| match c {
+            'ك' => 'ک',
+            'ي' | 'ى' => 'ی',
+            _ => c.to_ascii_lowercase(),
+        })
+        .collect()
+}
+// A room reflection may be too distorted to subtract in the waveform.
+// Require a multi-word match at almost the same time. Preserve interjections,
+// later repetitions and any independent continuation on the microphone.
+fn remove_bleed(system: &[Word], mic: &mut Vec<Word>) {
+    if system.is_empty() || mic.is_empty() {
+        return;
+    }
+    let reference: Vec<_> = system.iter().map(|w| token(&w.text)).collect();
+    let local: Vec<_> = mic.iter().map(|w| token(&w.text)).collect();
+    let mut matched = vec![false; mic.len()];
+    let mut i = 0;
+    let mut first = 0;
+    while i < mic.len() {
+        while first < system.len() && system[first].start < mic[i].start - 0.32 {
+            first += 1;
+        }
+        let mut best = 0;
+        for j in first..system.len() {
+            let delay = mic[i].start - system[j].start;
+            if delay < -0.2 {
+                break;
+            }
+            let mut n = 0;
+            while i + n < mic.len()
+                && j + n < system.len()
+                && !local[i + n].is_empty()
+                && local[i + n] == reference[j + n]
+                && (mic[i + n].start - system[j + n].start - delay).abs() < 0.27
+                && (n == 0 || mic[i + n].start - mic[i + n - 1].end < 0.7)
+            {
+                n += 1;
+            }
+            best = best.max(n);
+        }
+        if best >= 3 || (best == 2 && local[i].chars().count() + local[i + 1].chars().count() >= 7)
+        {
+            matched[i..i + best].fill(true);
+            i += best;
+        } else {
+            i += 1
+        }
+    }
+    let mut flags = matched.into_iter();
+    mic.retain(|_| !flags.next().unwrap());
+}
+// Require actual, distinct word activity on both channels. A turn's outer
+// bounds include breathing pauses, punctuation and timestamp jitter.
+fn concurrent(left: &[Word], right: &[Word]) -> bool {
+    let (mut i, mut j, mut duration) = (0, 0, 0.);
+    while i < left.len() && j < right.len() {
+        let a = &left[i];
+        let b = &right[j];
+        let overlap = a.end.min(b.end) - a.start.max(b.start);
+        if overlap > 0. && token(&a.text) != token(&b.text) {
+            duration += overlap;
+            if duration >= 0.18 {
+                return true;
+            }
+        }
+        if a.end <= b.end { i += 1 } else { j += 1 }
+    }
+    false
+}
 /// Finish a whole phrase before switching tracks, even during overlap.
-pub fn combine(a: Transcript, b: Transcript) -> (Transcript, Vec<i64>) {
+pub fn combine(a: Transcript, mut b: Transcript) -> (Transcript, Vec<i64>) {
+    remove_bleed(&a.words, &mut b.words);
     let duration = a.duration.max(b.duration);
     let language = if a.language == "fa" || b.language == "fa" {
         "fa"
@@ -106,6 +180,7 @@ pub fn combine(a: Transcript, b: Transcript) -> (Transcript, Vec<i64>) {
         let side = (turns[i].0 - 1) as usize;
         if let Some(j) = last[1 - side]
             && turns[j].1.last().unwrap().end > turns[i].1[0].start
+            && concurrent(&turns[j].1, &turns[i].1)
         {
             turns[i].2 = true;
             turns[j].2 = true
@@ -167,6 +242,24 @@ fn overlap_and_recovery() -> anyhow::Result<()> {
             })
             .collect(),
     };
+    let (echo, ids) = combine(
+        talk(0., "مکانیزم در حقیقت چه کار کنه؟"),
+        talk(0.12, "مکانیزم در حقیقت چه کار کنه"),
+    );
+    assert_eq!(echo.text(), "مکانیزم در حقیقت چه کار کنه؟");
+    assert_eq!(ids, vec![1; 6]);
+    let (repeat, _) = combine(talk(0., "another example"), talk(0.5, "another example"));
+    assert_eq!(repeat.words.len(), 4);
+    let (mixed, _) = combine(
+        talk(0., "a sample sentence."),
+        talk(0.1, "A sample sentence then my reply"),
+    );
+    assert_eq!(mixed.text(), "a sample sentence. then my reply");
+    assert_eq!(combine(talk(0., "one"), talk(0.84, "two")).1, [1, 2]);
+    assert_eq!(
+        combine(talk(0., "hello again"), talk(2., "hello again")).1,
+        [1, 1, 2, 2]
+    );
     let (t, slots) = combine(talk(0., "one two"), talk(0.6, "three four"));
     assert_eq!(t.text(), "one two three four");
     assert_eq!(slots, [3, 3, 4, 4]);

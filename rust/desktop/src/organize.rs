@@ -17,6 +17,9 @@ pub struct Organize {
     pub hidden: bool,
     #[cfg(target_os = "macos")]
     pub search: Option<NativeView>,
+    pub palette_open: bool,
+    pub cursor: usize,
+    scroll: ScrollHandle,
     pub query: String,
     pub matches: std::collections::HashMap<i64, (i64, String)>,
     pub search_epoch: u64,
@@ -40,6 +43,9 @@ impl Organize {
             hidden: false,
             #[cfg(target_os = "macos")]
             search: None,
+            palette_open: false,
+            cursor: 0,
+            scroll: ScrollHandle::new(),
             query: String::new(),
             matches: Default::default(),
             search_epoch: 0,
@@ -51,7 +57,7 @@ impl Organize {
         }
     }
     pub fn visible(&self, e: &Entry) -> bool {
-        if e.sheet != e.id || (!self.query.is_empty() && !self.matches.contains_key(&e.id)) {
+        if e.sheet != e.id {
             return false;
         }
         match &self.group {
@@ -63,7 +69,7 @@ impl Organize {
 }
 impl Desktop {
     pub fn panel(&mut self, pane: Pane) {
-        if self.active() {
+        if self.navigation_locked() {
             return;
         }
 
@@ -75,7 +81,9 @@ impl Desktop {
         self.org.history_offset = 0;
         self.org.confirming = None;
         self.org.group = None;
-        self.retry = None;
+        if self.capture.is_none() {
+            self.retry = None;
+        }
     }
     pub fn refresh(&mut self) -> Result<()> {
         self.history = self.db.recent()?;
@@ -85,7 +93,7 @@ impl Desktop {
         self.reload_people()
     }
     pub fn group(&mut self, name: String, person: bool) {
-        if self.active() {
+        if self.navigation_locked() {
             return;
         }
         self.close_edit();
@@ -385,7 +393,7 @@ impl Desktop {
     }
 
     pub fn section_action(&mut self, id: &'static str, cx: &mut Context<Self>) -> Result<()> {
-        if self.active() {
+        if self.busy || (self.stop.is_some() && matches!(id, "remove" | "retry" | "trash")) {
             return Ok(());
         }
         let Some(e) = self.current.clone() else {
@@ -450,7 +458,7 @@ impl Desktop {
         self.save_file("md", false, cx)
     }
     pub fn save_file(&mut self, ext: &'static str, section: bool, cx: &mut Context<Self>) {
-        if self.active() {
+        if self.busy {
             return;
         }
         let Some(e) = &self.current else {
@@ -520,6 +528,7 @@ impl Desktop {
 
 impl Desktop {
     pub fn clear_search(&mut self) {
+        self.org.palette_open = false;
         self.org.query.clear();
         self.org.matches.clear();
         self.org.searching = false;
@@ -529,38 +538,46 @@ impl Desktop {
             self.org.search = None;
         }
     }
-    #[cfg(target_os = "macos")]
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.org.search.is_some() {
+        if self.org.palette_open {
             self.clear_search();
             w.focus(&self.org.focus, cx);
         } else {
-            self.org.hidden = false;
-            self.org.group = None;
+            self.close_edit();
+            self.org.palette_open = true;
+            self.org.cursor = 0;
+            self.org.scroll = ScrollHandle::new();
+            #[cfg(target_os = "macos")]
             match editor::search(self, w, cx) {
                 Ok(view) => {
                     w.focus(&view.focus_handle(cx), cx);
                     self.org.search = Some(view);
                 }
-                Err(e) => self.state = e.to_string(),
+                Err(e) => {
+                    self.clear_search();
+                    self.state = e.to_string();
+                }
             }
+            #[cfg(not(target_os = "macos"))]
+            w.focus(&self.org.focus, cx);
         }
         cx.notify()
     }
-    #[cfg(target_os = "macos")]
     pub fn search(&mut self, value: String, cx: &mut Context<Self>) {
-        if self.org.search.is_none() {
+        if !self.org.palette_open {
             return;
         }
+        self.org.cursor = 0;
+        self.org.scroll.scroll_to_item(0);
         self.org.search_epoch += 1;
         let epoch = self.org.search_epoch;
-        self.org.query = value.trim().to_owned();
+        self.org.query = value;
         self.org.matches.clear();
-        self.org.searching = !self.org.query.is_empty();
+        self.org.searching = !self.org.query.trim().is_empty();
         if !self.org.searching {
             return;
         }
-        let query = self.org.query.clone();
+        let query = self.org.query.trim().to_owned();
         let db = self.root.join("library.sqlite");
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -589,5 +606,248 @@ impl Desktop {
             });
         })
         .detach()
+    }
+}
+
+impl Desktop {
+    fn results(&self) -> Vec<&Entry> {
+        let mut rows: Vec<_> = self
+            .history
+            .iter()
+            .filter(|e| {
+                e.id == e.sheet
+                    && (self.org.query.trim().is_empty() || self.org.matches.contains_key(&e.id))
+            })
+            .collect();
+        rows.sort_by_key(|e| std::cmp::Reverse((e.modified, e.id)));
+        rows
+    }
+    fn open_hit(&mut self, sheet: i64) {
+        if self.navigation_locked() {
+            return;
+        }
+        let section = self.org.matches.get(&sheet).map_or(sheet, |hit| hit.0);
+        self.clear_search();
+        self.org.group = None;
+        if let Some(e) = self.history.iter().find(|e| e.id == section).cloned() {
+            self.select(e);
+        }
+    }
+    pub fn search_key(&mut self, key: isize, cx: &mut Context<Self>) {
+        let rows = self.results();
+        match key {
+            -16 => self.clear_search(),
+            -15 => {
+                if let Some(row) = rows.get(self.org.cursor) {
+                    self.open_hit(row.id)
+                }
+            }
+            -17 | -18 => {
+                let max = rows.len().saturating_sub(1);
+                self.org.cursor = if key == -17 {
+                    self.org.cursor.saturating_sub(1)
+                } else {
+                    (self.org.cursor + 1).min(max)
+                };
+                self.org.scroll.scroll_to_item(self.org.cursor);
+            }
+            _ => return,
+        }
+        cx.notify()
+    }
+    #[cfg(not(target_os = "macos"))]
+    pub fn search_input(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let k = &event.keystroke;
+        let mut q = self.org.query.clone();
+        match k.key.as_str() {
+            "escape" => return self.search_key(-16, cx),
+            "up" => return self.search_key(-17, cx),
+            "down" => return self.search_key(-18, cx),
+            "enter" => return self.search_key(-15, cx),
+            "backspace" => {
+                q.pop();
+            }
+            "v" if k.modifiers.control => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|v| v.text()) {
+                    q.push_str(&text)
+                }
+            }
+            "space" => q.push(' '),
+            _ if k.modifiers.control || k.modifiers.platform => return,
+            _ => {
+                if let Some(text) = &k.key_char {
+                    q.push_str(text)
+                } else {
+                    return;
+                }
+            }
+        }
+        self.search(
+            q.chars().filter(|c| !c.is_control()).take(200).collect(),
+            cx,
+        );
+        cx.notify()
+    }
+    pub fn search_palette(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let p = palette();
+        let rows = self.results();
+        let en = i18n::english();
+        let input = div().flex_1().min_w_0().h(px(30.));
+        #[cfg(target_os = "macos")]
+        let input = input.children(self.org.search.clone());
+        #[cfg(not(target_os = "macos"))]
+        let input = input
+            .line_height(px(30.))
+            .truncate()
+            .when(!en, |d| d.text_right())
+            .when(self.org.query.is_empty(), |d| {
+                d.text_color(rgb(p.muted))
+                    .child(i18n::tr("جست‌وجو در برگه‌ها"))
+            })
+            .when(!self.org.query.is_empty(), |d| {
+                d.child(self.org.query.clone())
+            });
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .pt(px(68.))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x050918b8))
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|s, _, w, cx| s.toggle_search(w, cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(530.))
+                    .flex()
+                    .flex_col()
+                    .rounded_xl()
+                    .occlude()
+                    .bg(rgb(p.paper))
+                    .border_1()
+                    .border_color(rgb(p.line))
+                    .shadow_lg()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .border_b_1()
+                            .border_color(rgb(p.line))
+                            .when(!en, |d| d.flex_row_reverse())
+                            .child(view::icon("search"))
+                            .child(input)
+                            .child(
+                                button("close-search", "Esc")
+                                    .px_2()
+                                    .py_0p5()
+                                    .text_xs()
+                                    .text_color(rgb(p.muted))
+                                    .bg(rgb(p.raised))
+                                    .on_click(cx.listener(|s, _, w, cx| s.toggle_search(w, cx))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("search-results")
+                            .track_scroll(&self.org.scroll)
+                            .overflow_y_scroll()
+                            .max_h((w.viewport_size().height - px(178.)).min(px(328.)))
+                            .p_1p5()
+                            .when(rows.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .py_6()
+                                        .text_center()
+                                        .text_sm()
+                                        .text_color(rgb(p.muted))
+                                        .child(if self.org.searching {
+                                            i18n::tr("در حال جست‌وجو…")
+                                        } else {
+                                            i18n::tr("برگه‌ای پیدا نشد.")
+                                        }),
+                                )
+                            })
+                            .children(rows.into_iter().enumerate().map(|(i, e)| {
+                                let id = e.id;
+                                let excerpt = self
+                                    .org
+                                    .matches
+                                    .get(&id)
+                                    .map(|h| &h.1)
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or(&e.excerpt);
+                                div()
+                                    .id(("result", id as usize))
+                                    .px_3()
+                                    .h(px(52.))
+                                    .rounded_md()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .cursor_pointer()
+                                    .when(!en, |d| d.flex_row_reverse())
+                                    .when(self.org.cursor == i, |d| {
+                                        d.bg(rgb(p.selected)).text_color(rgb(p.accent))
+                                    })
+                                    .hover(|d| d.bg(rgb(p.hover)))
+                                    .child(view::icon("edit").size(px(15.)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .when(!en, |d| d.text_right())
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .truncate()
+                                                    .child(e.title.clone()),
+                                            )
+                                            .when(!excerpt.is_empty(), |d| {
+                                                d.child(
+                                                    div()
+                                                        .text_xs()
+                                                        .truncate()
+                                                        .text_color(rgb(p.muted))
+                                                        .child(excerpt.clone()),
+                                                )
+                                            }),
+                                    )
+                                    .when(self.org.cursor == i, |d| d.child("↵"))
+                                    .on_click(cx.listener(move |s, _, w, cx| {
+                                        s.open_hit(id);
+                                        w.focus(&s.org.focus, cx);
+                                        cx.notify()
+                                    }))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .border_t_1()
+                            .border_color(rgb(p.line))
+                            .px_4()
+                            .py_2()
+                            .text_xs()
+                            .text_color(rgb(p.muted))
+                            .when(!en, |d| d.text_right())
+                            .child(if en {
+                                "↑ ↓   Navigate       ↵   Open sheet"
+                            } else {
+                                "↑ ↓   جابه‌جایی        ↵   باز کردن برگه"
+                            }),
+                    ),
+            )
     }
 }

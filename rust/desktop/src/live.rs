@@ -4,9 +4,11 @@ use std::io::{BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Live {
     pub started: std::time::Instant,
-    pub text: String,
+    text: String,
+    layout: std::cell::RefCell<Option<(Pixels, Vec<SharedString>)>>,
     pub level: f32,
     pub slower: bool,
+    enabled: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
 }
 impl Drop for Live {
@@ -18,26 +20,36 @@ impl Live {
     pub fn start(app: &Desktop, path: PathBuf) -> Self {
         let started = std::time::Instant::now();
         let done = Arc::new(AtomicBool::new(false));
+        let enabled = Arc::new(AtomicBool::new(
+            app.db.preference("live_preview").ok().flatten().as_deref() != Some("off"),
+        ));
         let state = Self {
+            enabled: enabled.clone(),
             started,
             text: String::new(),
+            layout: Default::default(),
             level: 0.,
             slower: false,
             done: done.clone(),
         };
-        let language = app.language.clone();
+        let language = app
+            .capture
+            .as_ref()
+            .map_or(&app.language, |c| &c.language)
+            .clone();
         let events = app.events.clone();
         let engine = app.engine.clone();
         // Keep the durability path independent. Stop preview if inference lags.
         std::thread::spawn(move || {
-            let result = recognize(engine, |engine| {
+            let result = (|| -> Result<()> {
                 let mut primary = BufReader::new(File::open(&path)?);
                 let mut mic = File::open(path.with_extension("mic"))
                     .ok()
                     .map(BufReader::new);
+                let mut echo = bobnevis_core::echo::EchoGuard::default();
                 let mut read = 0u64;
                 let mut level = 0f32;
-                let blocks = std::iter::from_fn(|| {
+                let mut blocks = std::iter::from_fn(|| {
                     loop {
                         if done.load(Ordering::Acquire) {
                             return None;
@@ -65,7 +77,10 @@ impl Live {
                         let mut aux = [0; 10240];
                         primary.read_exact(&mut buf).ok()?;
                         if let Some(track) = &mut mic {
-                            track.read_exact(&mut aux).ok()?
+                            track.read_exact(&mut aux).ok()?;
+                            if enabled.load(Ordering::Acquire) {
+                                echo.clean(&buf, &mut aux);
+                            }
                         }
                         read += 10240;
                         let audio: Vec<f32> = buf
@@ -83,13 +98,30 @@ impl Live {
                         return Some(audio);
                     }
                 });
-                engine.live(blocks, &language, |a, b| {
-                    let _ = events.try_send(Event::Live(
-                        started,
-                        Some(format!("{} {}", timeline::tail(a), timeline::tail(b))),
-                    ));
-                })
-            });
+                // Keep metering even if live text is disabled. Release the model
+                // between sessions and never transcribe a backlog on re-enable.
+                while let Some(first) = blocks.next() {
+                    if !enabled.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    let segment = std::iter::once(first).chain(
+                        blocks
+                            .by_ref()
+                            .take_while(|_| enabled.load(Ordering::Acquire)),
+                    );
+                    recognize(engine.clone(), |engine| {
+                        engine.preview(segment, &language, |a, b| {
+                            if enabled.load(Ordering::Acquire) && !done.load(Ordering::Acquire) {
+                                let _ = events.try_send(Event::Live(
+                                    started,
+                                    Some(format!("{} {}", timeline::tail(a), timeline::tail(b))),
+                                ));
+                            }
+                        })
+                    })?;
+                }
+                Ok(())
+            })();
             if !done.load(Ordering::Acquire) {
                 if let Err(e) = result {
                     eprintln!("Live preview: {e}")
@@ -99,44 +131,102 @@ impl Live {
         });
         state
     }
-    pub fn render(&self) -> Div {
-        div()
-            .px_7()
-            .py_3()
-            .border_t_1()
-            .border_color(rgb(palette().line))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .items_center()
-                    .children((0..22).map(|i| {
-                        div().w(px(4.)).h(px(10.)).rounded_full().bg(rgb(
-                            if (i as f32) < self.level * 22. {
-                                palette().accent
-                            } else {
-                                palette().line
-                            },
-                        ))
-                    })),
-            )
-            .when(self.slower, |d| {
-                d.child(crate::i18n::tr("پس از پایان ضبط، متن کامل نوشته می‌شود."))
-            })
-            .children(
-                timeline::preview_lines(&self.text, 52)
-                    .into_iter()
-                    .rev()
-                    .take(3)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .map(|line| div().text_right().truncate().child(line)),
-            )
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::Release);
+        if !enabled {
+            self.update_text(String::new());
+        }
     }
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
+    }
+    pub fn update_text(&mut self, text: String) {
+        if self.text != text {
+            self.text = text;
+            self.layout.get_mut().take();
+        }
+    }
+    pub fn render(&self, width: Pixels, window: &Window) -> Div {
+        let p = palette();
+        let mut layout = self.layout.borrow_mut();
+        if layout.as_ref().is_none_or(|(w, _)| *w != width) {
+            let style = TextStyle {
+                font_family: "Vazirmatn".into(),
+                ..Default::default()
+            };
+            let text = self.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            // Measure the shaped text. Farsi joins and Latin glyphs have very
+            // different advances, so a fixed character count wastes half a line.
+            let lines = last_lines(&text, |candidate| {
+                let run = style.to_run(candidate.len());
+                window
+                    .text_system()
+                    .shape_line(candidate.to_owned().into(), px(15.), &[run], None)
+                    .width
+                    <= width
+            });
+            *layout = Some((
+                width,
+                lines
+                    .into_iter()
+                    .map(|s| SharedString::from(s.to_owned()))
+                    .collect(),
+            ));
+        }
+        let lines = &layout.as_ref().unwrap().1;
+        div()
+            .flex_none()
+            .w_full()
+            .child(
+                div().w_full().h(px(3.)).bg(rgb(p.line)).child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(rgb(p.accent))
+                        .w(relative(self.level.clamp(0., 1.))),
+                ),
+            )
+            .when(self.enabled(), |d| {
+                d.child(
+                    div()
+                        .px_7()
+                        .py_2()
+                        .flex()
+                        .flex_col()
+                        .text_size(px(15.))
+                        .line_height(px(24.))
+                        .when(!i18n::english(), |d| d.text_right())
+                        .when(self.slower, |d| {
+                            d.child(i18n::tr("پس از پایان ضبط، متن کامل نوشته می‌شود."))
+                        })
+                        .children(
+                            lines
+                                .iter()
+                                .map(|line| div().truncate().child(line.clone())),
+                        ),
+                )
+            })
+    }
+}
+// Pack from the end so the newest words are always visible, even on resize.
+fn last_lines(mut text: &str, mut fits: impl FnMut(&str) -> bool) -> Vec<&str> {
+    let mut lines = Vec::new();
+    while !text.is_empty() && lines.len() < 3 {
+        let starts: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
+        let first = starts
+            .partition_point(|&i| !fits(&text[i..]))
+            .min(starts.len() - 1);
+        let mut i = starts[first];
+        if i > 0 && !text[..i].ends_with(' ') {
+            if let Some(next) = text[i..].find(' ') {
+                i += next + 1;
+            }
+        }
+        lines.push(&text[i..]);
+        text = text[..i].trim_end();
+    }
+    lines.reverse();
+    lines
 }
 pub fn owner_alive(pid: u32) -> bool {
     #[cfg(unix)]
@@ -155,5 +245,40 @@ pub fn owner_alive(pid: u32) -> bool {
     {
         let _ = pid;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Capture, last_lines};
+
+    #[test]
+    fn only_the_recording_target_follows_capture() {
+        let mut capture = Capture {
+            path: None,
+            sheet: None,
+            generation: 4,
+            title: String::new(),
+            tags: vec![],
+            language: "auto".into(),
+            limit: 0,
+        };
+        assert!(capture.owns(None, 4));
+        assert!(!capture.owns(None, 5));
+        assert!(!capture.owns(Some(8), 4));
+        capture.sheet = Some(8);
+        assert!(capture.owns(Some(8), 9));
+        assert!(!capture.owns(Some(7), 4));
+        assert!(!capture.owns(None, 4));
+    }
+
+    #[test]
+    fn preview_uses_available_width_and_keeps_newest_words() {
+        let text = "یک دو سه چهار پنج شش";
+        assert_eq!(last_lines(text, |_| true), vec![text]);
+        assert_eq!(
+            last_lines(text, |s| s.chars().count() <= 6),
+            vec!["دو سه", "چهار", "پنج شش"]
+        );
     }
 }

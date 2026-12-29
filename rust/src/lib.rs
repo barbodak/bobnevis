@@ -1,6 +1,7 @@
 pub mod audio;
 mod captions;
 pub mod document;
+pub mod echo;
 pub mod library;
 pub mod people;
 pub mod title;
@@ -19,7 +20,7 @@ pub struct Engine {
     directory: PathBuf,
     detector: lid::Model,
     vad: Vec<u8>,
-    recognizer: Option<(String, Models)>,
+    recognizer: Option<(String, Models, usize)>,
 }
 #[derive(Debug)]
 pub struct Transcript {
@@ -114,11 +115,11 @@ impl Engine {
             recognizer: None,
         })
     }
-    fn model(&mut self, lang: &str) -> Result<&Models> {
+    fn model(&mut self, lang: &str, threads: usize) -> Result<&Models> {
         if self
             .recognizer
             .as_ref()
-            .is_none_or(|(code, _)| code != lang)
+            .is_none_or(|(code, _, _)| code != lang)
         {
             let name = match lang {
                 "fa" => "fa.tzf.gz",
@@ -126,15 +127,19 @@ impl Engine {
                 _ => anyhow::bail!("Unsupported language"),
             };
             let asr = read(&self.directory, name)?;
-            let mut model = Models::load(Files {
+            let model = Models::load(Files {
                 asr: &asr,
                 vad: &self.vad,
             })
             .map_err(|e| anyhow!(e))?;
-            model.set_threads(3);
-            self.recognizer = Some((lang.to_owned(), model));
+            self.recognizer = Some((lang.to_owned(), model, 1));
         }
-        Ok(&self.recognizer.as_ref().unwrap().1)
+        let (_, model, active) = self.recognizer.as_mut().unwrap();
+        if *active != threads {
+            model.set_threads(threads);
+            *active = threads;
+        }
+        Ok(model)
     }
     pub fn file(&mut self, path: &Path) -> Result<Transcript> {
         self.file_progress(path, |_, _| {})
@@ -160,15 +165,49 @@ impl Engine {
         language: &str,
         progress: impl FnMut(f64, &[Word]),
     ) -> Result<Transcript> {
+        self.track(path, None, language, progress)
+    }
+    pub fn microphone_track(
+        &mut self,
+        path: &Path,
+        system: &Path,
+        language: &str,
+        progress: impl FnMut(f64, &[Word]),
+    ) -> Result<Transcript> {
+        self.track(path, Some(system), language, progress)
+    }
+    fn track(
+        &mut self,
+        path: &Path,
+        system: Option<&Path>,
+        language: &str,
+        progress: impl FnMut(f64, &[Word]),
+    ) -> Result<Transcript> {
         self.run(
             |emit| {
+                let mut reference = system.map(File::open).transpose()?;
+                let mut reference_left = reference
+                    .as_ref()
+                    .map(|f| f.metadata())
+                    .transpose()?
+                    .map_or(0, |m| m.len() / 4);
+                let mut echo = echo::EchoGuard::default();
+                let mut ref_block = Vec::new();
                 let mut file = File::open(path)?;
                 let mut left = file.metadata()?.len() / 4;
-                let mut bytes = vec![0; 320000];
+                let mut bytes = vec![0; echo::FRAME_BYTES * 32];
                 let mut count = 0;
                 while left > 0 {
-                    let n = left.min(80000) as usize;
+                    let n = left.min((bytes.len() / 4) as u64) as usize;
                     file.read_exact(&mut bytes[..n * 4])?;
+                    if let Some(track) = &mut reference {
+                        let count = reference_left.min(n as u64);
+                        reference_left -= count;
+                        ref_block.resize(n * 4, 0);
+                        ref_block[count as usize * 4..].fill(0);
+                        track.read_exact(&mut ref_block[..count as usize * 4])?;
+                        echo.clean(&ref_block, &mut bytes[..n * 4]);
+                    }
                     let block: Vec<_> = bytes[..n * 4]
                         .chunks_exact(4)
                         .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
@@ -191,6 +230,26 @@ impl Engine {
         &mut self,
         blocks: impl IntoIterator<Item = Vec<f32>>,
         language: &str,
+        preview: impl FnMut(&[Word], &[Word]),
+    ) -> Result<String> {
+        self.stream(blocks, language, false, preview)
+    }
+
+    /// Recording owns the full audio. Only the most recent words are needed here.
+    pub fn preview(
+        &mut self,
+        blocks: impl IntoIterator<Item = Vec<f32>>,
+        language: &str,
+        preview: impl FnMut(&[Word], &[Word]),
+    ) -> Result<()> {
+        self.stream(blocks, language, true, preview).map(drop)
+    }
+
+    fn stream(
+        &mut self,
+        blocks: impl IntoIterator<Item = Vec<f32>>,
+        language: &str,
+        low_cpu: bool,
         mut preview: impl FnMut(&[Word], &[Word]),
     ) -> Result<String> {
         use tinyasr::{Event, Session};
@@ -226,8 +285,12 @@ impl Engine {
                 next_probe = lead.len() + 16000;
             }
         };
-        let model = self.model(&lang)?;
-        let mut session = Session::new(model, &lang, Default::default()).map_err(|e| anyhow!(e))?;
+        let model = self.model(&lang, if low_cpu { 1 } else { 3 })?;
+        let options = tinyasr::Options {
+            low_cpu,
+            ..Default::default()
+        };
+        let mut session = Session::new(model, &lang, options).map_err(|e| anyhow!(e))?;
         let mut final_words = Vec::new();
         let mut partial = Vec::new();
         let mut accept = |batch: Vec<Event>| {
@@ -251,12 +314,19 @@ impl Engine {
                     Event::Eou { .. } => {}
                 }
             }
+            if low_cpu && final_words.len() > 512 {
+                final_words.drain(..final_words.len() - 512);
+            }
             preview(&final_words, &partial);
         };
         for block in std::iter::once(lead).chain(blocks) {
             for chunk in block.chunks(4000) {
                 accept(session.push(chunk))
             }
+        }
+        // Stopping the preview immediately frees the engine for the full pass.
+        if low_cpu {
+            return Ok(String::new());
         }
         accept(session.finish());
         Ok(Transcript {
@@ -307,7 +377,7 @@ impl Engine {
         } else {
             detected.map(|v| v.0).unwrap_or_else(|| "fa".into())
         };
-        let models = self.model(&language)?;
+        let models = self.model(&language, 3)?;
         for beam in [tinyasr::DEFAULT_BEAM, 1] {
             let mut decoder =
                 Transcription::new(models, &language, beam).map_err(|e| anyhow!(e))?;
@@ -355,6 +425,18 @@ mod tests {
             true
         })
         .unwrap();
+        let mut previewed = false;
+        engine
+            .preview(
+                blocks.iter().cloned().chain([vec![0.; 32000]]),
+                "en",
+                |stable, partial| {
+                    previewed |= !stable.is_empty() || !partial.is_empty();
+                },
+            )
+            .unwrap();
+        assert!(previewed);
+        assert_eq!(engine.recognizer.as_ref().unwrap().2, 1);
         let mut saw_preview = false;
         let text = engine
             .live(blocks, "auto", |stable, partial| {
@@ -362,7 +444,9 @@ mod tests {
             })
             .unwrap();
         assert!(
-            saw_preview && text.to_lowercase().contains("hello"),
+            engine.recognizer.as_ref().unwrap().2 == 3
+                && saw_preview
+                && text.to_lowercase().contains("hello"),
             "{text}"
         );
         assert!(

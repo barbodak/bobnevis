@@ -489,7 +489,7 @@ impl Render for Popup {
 }
 impl Desktop {
     fn open_list(&mut self, at: Point<Pixels>, width: f32, rows: Vec<Row>, cx: &mut Context<Self>) {
-        if self.in_progress() {
+        if self.busy || self.dictating() {
             return;
         }
         self.close_edit();
@@ -547,12 +547,31 @@ impl Desktop {
         self.open_list(at, 158., rows, cx)
     }
     pub fn sheet_menu(&mut self, id: i64, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_list(at,195.,vec![
-            Row::new(tr("تغییر نام"),"edit",Action::Sheet(id,20)),
-            Row::new(local("پیشنهاد عنوان","Suggest title"),"spark",Action::Sheet(id,21)),
-            Row::new(local("حذف برگه","Delete sheet"),"trash",Action::Sheet(id,22)).group()
-                .confirm(local("همهٔ بخش‌ها حذف و ضبط‌ها به سطل زباله منتقل می‌شوند. فایل‌های ورودی باقی می‌مانند.","Delete all sections? Recordings move to Trash. Imported files are kept."),true)
-        ],cx)
+        let mut rows = vec![
+            Row::new(tr("تغییر نام"), "edit", Action::Sheet(id, 20)),
+            Row::new(
+                local("پیشنهاد عنوان", "Suggest title"),
+                "spark",
+                Action::Sheet(id, 21),
+            ),
+            Row::new(
+                local("حذف برگه", "Delete sheet"),
+                "trash",
+                Action::Sheet(id, 22),
+            )
+            .group()
+            .confirm(
+                local(
+                    "همهٔ بخش‌ها حذف و ضبط‌ها به سطل زباله منتقل می‌شوند. فایل‌های ورودی باقی می‌مانند.",
+                    "Delete all sections? Recordings move to Trash. Imported files are kept.",
+                ),
+                true,
+            ),
+        ];
+        if self.stop.is_some() {
+            rows.pop();
+        }
+        self.open_list(at, 195., rows, cx)
     }
     pub fn speaker_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let mut rows = self
@@ -592,7 +611,7 @@ impl Desktop {
         )
     }
     pub fn section_menu(&mut self, id: i64, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.in_progress() {
+        if self.busy || self.dictating() {
             return;
         }
         let Some(e) = self.history.iter().find(|e| e.id == id) else {
@@ -684,6 +703,11 @@ impl Desktop {
                 .group()
                 .confirm(warning, true),
         );
+        if self.stop.is_some() {
+            rows.retain(|row| {
+                !matches!(row.action, Action::Section(_, "trash" | "remove" | "retry"))
+            });
+        }
         self.open_list(at, if i18n::english() { 258. } else { 213. }, rows, cx)
     }
     fn run_menu_action(
@@ -692,7 +716,7 @@ impl Desktop {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if self.in_progress() {
+        if self.busy || self.dictating() {
             return Ok(());
         }
         match action {

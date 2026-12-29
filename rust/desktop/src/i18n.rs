@@ -11,6 +11,31 @@ pub fn tr(s: &str) -> &str {
         return s;
     }
     match s {
+        "مجوزها" => "Permissions",
+        "جست‌وجو در برگه‌ها" => "Search sheets",
+        "بررسی دوباره" => "Check again",
+        "مجاز" => "Allowed",
+        "غیرفعال" => "Off",
+        "درخواست نشده" => "Not requested",
+        "محدود" => "Restricted",
+        "مدیریت" => "Manage",
+        "فعال‌سازی" => "Enable",
+        "دسترسی‌پذیری" => "Accessibility",
+        "ضبط صدای سیستم" => "System audio recording",
+        "ضبط صدا و دیکته" => "Voice recording and dictation",
+        "نوشتن دیکته در کادر فعال برنامه‌های دیگر" => {
+            "Insert dictation into the focused field in other apps"
+        }
+        "ضبط صدای یک برنامه یا همهٔ برنامه‌ها" => {
+            "Record audio from one app or all apps"
+        }
+        "وضعیت مجوزهای همین نسخهٔ باب‌نویس" => {
+            "Access for this copy of Bobnevis"
+        }
+        "پس از تغییر مجوز، اگر مک درخواست کرد، برنامه را دوباره باز کنید." => {
+            "If macOS asks you to restart Bobnevis, finish recording first."
+        }
+
         "این میان‌بر در دسترس نیست. ترکیب دیگری را امتحان کنید." => {
             "Shortcut unavailable. Try another combination."
         }
@@ -171,6 +196,10 @@ pub fn tr(s: &str) -> &str {
         "زبان گفتار" => "Speech language",
         "خودکار" => "Auto",
         "انگلیسی" => "English",
+        "متن زنده هنگام ضبط" => "Live text while recording",
+        "برای کاهش مصرف باتری خاموش کنید. پس از توقف ضبط، متن کامل نوشته می‌شود." => {
+            "Turn off to save battery. The full transcript is generated when you stop recording."
+        }
         "توقف خودکار ضبط" => "Recording limit",
         "۱ ساعت" => "1 hour",
         "۲ ساعت" => "2 hours",

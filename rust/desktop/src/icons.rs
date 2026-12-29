@@ -13,6 +13,7 @@ pub fn icon(key: &str) -> Svg {
         "spark" => "M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z M19 2v6 M16 5h6",
         "more" => "M4 12h.6 M12 12h.6 M20 12h.6",
         "plus" => "M5 12h14 M12 5v14",
+        "shield" => "M12 2l8 3v6q0 7-8 11Q4 18 4 11V5z M8 11l3 3 5-6",
         "info" => "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18 M12 11v5 M12 7.5v.5",
         "history" => "M12 3a9 9 0 1 1-9 9 9 9 0 0 1 9-9 M12 7v5l3 2",
         "recover" => "M3 9A9 9 0 1 1 4 17 M3 4v5h5 M12 8v4l3 2",
@@ -48,8 +49,8 @@ pub fn penguin(size: f32) -> gpui::Img {
     img(MASCOT
         .get_or_init(|| {
             Arc::new(Image::from_bytes(
-                ImageFormat::Svg,
-                include_bytes!("penguin.svg").to_vec(),
+                ImageFormat::Png,
+                include_bytes!("../pip/full.png").to_vec(),
             ))
         })
         .clone())

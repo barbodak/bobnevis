@@ -60,23 +60,14 @@ fn windows_icon() {
         out.extend(bytes);
         out.resize(out.len().next_multiple_of(4), 0);
     }
-    let dir = PathBuf::from("../../App/Resources/Assets.xcassets/AppIcon.appiconset");
+    let dir = PathBuf::from("pip");
     let mut res = vec![0; 32];
     res[4] = 32;
     res[8..10].fill(0xff);
     res[12..14].fill(0xff);
     let mut group = vec![0, 0, 1, 0, 5, 0];
-    for (i, (size, name)) in [
-        (16, "16x16"),
-        (32, "32x32"),
-        (64, "32x32@2x"),
-        (128, "128x128"),
-        (256, "256x256"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let path = dir.join(format!("icon_{name}.png"));
+    for (i, size) in [16u16, 32, 64, 128, 256].into_iter().enumerate() {
+        let path = dir.join(format!("icon-{size}.png"));
         println!("cargo:rerun-if-changed={}", path.display());
         let png = std::fs::read(path).unwrap();
         let id = (i + 1) as u16;

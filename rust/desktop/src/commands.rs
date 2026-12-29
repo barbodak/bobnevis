@@ -39,8 +39,8 @@ pub fn install(cx: &mut App) {
         };
     }
     cx.bind_keys([
-        #[cfg(target_os = "macos")]
         KeyBinding::new(key!("f"), FindSheet, None),
+        KeyBinding::new(key!("k"), FindSheet, None),
         KeyBinding::new(key!("n"), NewPage, None),
         KeyBinding::new(key!("o"), OpenAudio, None),
         KeyBinding::new(key!("e"), ExportPage, None),
@@ -155,7 +155,6 @@ impl Desktop {
     pub fn commands(&self, cx: &mut Context<Self>) -> Div {
         div()
             .on_action(cx.listener(|_s, _: &FindSheet, _w, _cx| {
-                #[cfg(target_os = "macos")]
                 _s.toggle_search(_w, _cx);
             }))
             .on_action(cx.listener(|s, _: &NewPage, w, cx| {
@@ -188,7 +187,7 @@ impl Desktop {
                 }
             }))
             .on_action(cx.listener(|s, _: &Save, _, cx| {
-                if s.active() {
+                if s.busy {
                     return;
                 }
                 let result = if s.tools.edit != Edit::Closed {
@@ -208,12 +207,13 @@ impl Desktop {
                 if s.tools.edit != Edit::Closed {
                     s.close_edit();
                     cx.notify()
-                } else if !s.org.query.is_empty() {
+                } else if s.org.palette_open {
                     s.clear_search();
+                    w.focus(&s.org.focus, cx);
                     cx.notify()
                 } else if s.voice.visible() {
                     s.cancel_voice(cx);
-                } else if !s.active() {
+                } else if !s.navigation_locked() {
                     s.org.pane = Pane::Project;
                     s.org.group = None;
 

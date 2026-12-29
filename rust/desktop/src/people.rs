@@ -87,7 +87,7 @@ impl Desktop {
         self.tools.replace = false;
     }
     pub fn edit(&mut self, mode: Edit, w: &mut Window, cx: &mut Context<Self>) {
-        if self.active() {
+        if self.busy {
             return;
         }
         let old = self.tools.edit;
@@ -163,6 +163,12 @@ impl Desktop {
             self.db.set_tags(e.sheet, &selected.join(" "))?;
             self.refresh()?;
         } else {
+            if self.viewing_capture()
+                && let Some(c) = &mut self.capture
+            {
+                c.tags = selected.clone();
+                self.save_capture_target()?;
+            }
             self.tools.draft_tags = selected;
         }
         self.tools.query.clear();
@@ -219,7 +225,7 @@ impl Desktop {
                     self.db.rename(e.sheet, &name)?;
                     self.refresh()?;
                 } else {
-                    self.draft_title = name;
+                    self.draft_name(name)?;
                 }
             }
             Edit::Closed => {}
@@ -229,6 +235,11 @@ impl Desktop {
         Ok(())
     }
     pub fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(not(target_os = "macos"))]
+        if self.org.palette_open {
+            self.search_input(event, cx);
+            return;
+        }
         if self.tools.edit == Edit::Closed {
             return;
         }
@@ -476,7 +487,7 @@ impl Desktop {
         self.edit(Edit::Speaker(slot), w, cx)
     }
     fn speakers(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.active() {
+        if self.busy {
             return;
         }
         self.close_edit();

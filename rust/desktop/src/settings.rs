@@ -5,10 +5,40 @@ use view::{action, button, digits, icon};
 enum Tab {
     General,
     Dictation,
+    #[cfg(target_os = "macos")]
+    Permissions,
     About,
 }
 
+// Do not redraw this window for every audio packet, playback tick, or word.
+#[derive(PartialEq)]
+struct SettingsState {
+    busy: bool,
+    dictating: bool,
+    last: bool,
+    hotkey: bool,
+    source: String,
+    language: String,
+    count: usize,
+}
+impl SettingsState {
+    fn read(app: &Desktop) -> Self {
+        Self {
+            busy: app.active(),
+            dictating: app.dictating(),
+            last: app.voice.last.is_some(),
+            hotkey: app.hotkeys.is_some(),
+            source: app.source_name(),
+            language: app.language.clone(),
+            count: app.history.len(),
+        }
+    }
+}
 struct Settings {
+    observed: SettingsState,
+    #[cfg(target_os = "macos")]
+    permissions: [i32; 3],
+    reduce_motion: bool,
     menu: Option<Entity<menus::Popup>>,
     owner: WeakEntity<Desktop>,
     focus: FocusHandle,
@@ -46,7 +76,7 @@ impl Desktop {
                 titlebar: Some(TitlebarOptions {
                     title: Some(crate::i18n::tr("تنظیمات").into()),
                     appears_transparent: true,
-                    traffic_light_position: None,
+                    traffic_light_position: Some(point(px(16.), px(13.))),
                 }),
                 ..Default::default()
             };
@@ -69,13 +99,33 @@ impl Desktop {
                     })
                     .detach();
                     cx.observe_window_activation(w, |s: &mut Settings, w, cx| {
+                        #[cfg(target_os = "macos")]
+                        if w.is_window_active() {
+                            s.permissions = editor::permissions();
+                            s.reduce_motion = editor::reduce_motion();
+                            cx.notify();
+                        }
                         if s.capturing && !w.is_window_active() {
                             s.finish_binding(None, cx)
                         }
                     })
                     .detach();
-                    cx.observe(&watcher, |_, _, cx| cx.notify()).detach();
+                    cx.observe(&watcher, |s: &mut Settings, owner, cx| {
+                        let next = SettingsState::read(owner.read(cx));
+                        if next != s.observed {
+                            s.observed = next;
+                            cx.notify();
+                        }
+                    })
+                    .detach();
                     Settings {
+                        observed: SettingsState::read(watcher.read(cx)),
+                        #[cfg(target_os = "macos")]
+                        permissions: editor::permissions(),
+                        #[cfg(target_os = "macos")]
+                        reduce_motion: editor::reduce_motion(),
+                        #[cfg(not(target_os = "macos"))]
+                        reduce_motion: false,
                         menu: None,
                         owner,
                         focus,
@@ -145,7 +195,7 @@ impl Settings {
             .owner
             .update(cx, |s, cx| -> Result<()> {
                 anyhow::ensure!(
-                    !s.in_progress(),
+                    !(s.dictating() && matches!(key, "output" | "trigger" | "silence" | "history")),
                     crate::i18n::tr("بعد از پایان کار جاری دوباره تلاش کنید.")
                 );
                 if key == "trigger"
@@ -172,6 +222,11 @@ impl Settings {
                         }
                         s.voice.trigger = value.into();
                         s.voice.reset_key();
+                    }
+                    "live_preview" => {
+                        if let Some(live) = &mut s.live {
+                            live.set_enabled(value == "on");
+                        }
                     }
                     "duration" => s.limit_secs = value.parse()?,
                     "language" => s.language = value.into(),
@@ -268,6 +323,7 @@ impl Settings {
         let target = bounds.clone();
         let keys = [
             (crate::i18n::tr("برگه جدید"), "⌘ N"),
+            (i18n::tr("جست‌وجو در برگه‌ها"), "⌘ F"),
             (crate::i18n::tr("افزودن فایل"), "⌘ O"),
             (crate::i18n::tr("ذخیره"), "⌘ S"),
             (crate::i18n::tr("خروجی مارک‌داون"), "⌘ E"),
@@ -296,6 +352,9 @@ impl Settings {
             &[("0",crate::i18n::tr("نامحدود")),("1000000000",crate::i18n::tr("۱ گیگ")),("5000000000",crate::i18n::tr("۵ گیگ")),("10000000000",crate::i18n::tr("۱۰ گیگ"))],cx))
             .child(hint(if i18n::english(){format!("Using {gb} GB. Older recordings over the limit move to Trash. Imported files, pinned audio, unfinished recordings and the latest recording are kept.")}else{format!("مصرف فعلی {gb} گیگابایت است. ضبط‌های قدیمیِ مازاد به سطل زباله می‌روند.\nفایل‌های ورودی، ضبط‌های سنجاق‌شده، ناتمام و آخرین ضبط حفظ می‌شوند.")}))))
         .child(group().child(self.choices("language",crate::i18n::tr("زبان گفتار"),&app.language,&[("auto",crate::i18n::tr("خودکار")),("fa",crate::i18n::tr("فارسی")),("en",crate::i18n::tr("انگلیسی"))],cx)))
+        .child(group()
+            .child(self.choices("live_preview",i18n::tr("متن زنده هنگام ضبط"),&pref(&app.db,"live_preview","on"),controls,cx))
+            .child(hint(i18n::tr("برای کاهش مصرف باتری خاموش کنید. پس از توقف ضبط، متن کامل نوشته می‌شود."))))
         .when(cfg!(any(windows,target_os="macos")),|d| d.child(group().child(self.choices("duration",crate::i18n::tr("توقف خودکار ضبط"),&app.limit_secs.to_string(),&[("3600",crate::i18n::tr("۱ ساعت")),("7200",crate::i18n::tr("۲ ساعت")),("14400",crate::i18n::tr("۴ ساعت")),("0",crate::i18n::tr("نامحدود"))],cx))))
         .child(group().child(div().flex().justify_between().items_center()
             .child(action("tour",crate::i18n::tr("دیدن راهنما"),"info").bg(rgb(palette().selected)).on_click(cx.listener(|s,_,_,cx|{s.tour=Some(0);cx.notify()})))
@@ -389,7 +448,7 @@ impl Settings {
                 .on_click(cx.listener(|s,_,_,cx|{
                     if s.capturing{s.finish_binding(None,cx);return}
                     if s.owner.update(cx,|app,cx|{
-                        if app.in_progress(){return false}
+                        if app.dictating(){return false}
                         app.hotkeys.take();
                         app.voice.reset_key();
                         cx.notify();
@@ -401,7 +460,7 @@ impl Settings {
                     cx.notify()
                 })))
                 .child(div().flex_1().min_w_0().pl_2().child(hint(status))))
-                .when(app.binding!=binding::default_key() && !app.in_progress(),|d|d.child(
+                .when(app.binding!=binding::default_key() && !app.dictating(),|d|d.child(
                   button("reset-binding",crate::i18n::tr("بازگشت به میان‌بر پیش‌فرض")).on_click(cx.listener(|s,_,_,cx|s.finish_binding(Some(binding::default_key()),cx))))))
           .child(group().child(self.choices("output",crate::i18n::tr("پس از دیکته"),&app.voice.output,
             &[("insert",crate::i18n::tr("درج متن")),("copy",crate::i18n::tr("کپی خودکار"))],cx))
@@ -414,9 +473,9 @@ impl Settings {
             .child(hint(crate::i18n::tr("فقط متن دیکته روی این دستگاه ذخیره می‌شود. خاموش کردن، تاریخچهٔ قبلی را پاک نمی‌کند.")))
             .child(hint(crate::i18n::tr("صدا روی دستگاه پردازش می‌شود و ذخیره نمی‌شود. هر دیکته تا پنج دقیقه ادامه دارد."))));
         #[cfg(target_os="macos")]
-        let panel=panel.child(hint(if editor::accessible() {crate::i18n::tr("دسترسی لازم برای درج در برنامه‌های دیگر فعال است.")}else{crate::i18n::tr("برای درج در برنامه‌های دیگر، دسترسی Accessibility لازم است. در غیر این صورت متن کپی می‌شود.")}));
+        let panel=panel.child(hint(if self.permissions[1]==1 {crate::i18n::tr("دسترسی لازم برای درج در برنامه‌های دیگر فعال است.")}else{crate::i18n::tr("برای درج در برنامه‌های دیگر، دسترسی Accessibility لازم است. در غیر این صورت متن کپی می‌شود.")}));
         #[cfg(target_os="macos")]
-        let panel=panel.when(!preview && !editor::accessible(),|d| d.child(div().flex().justify_end().child(
+        let panel=panel.when(!preview && self.permissions[1]!=1,|d| d.child(div().flex().justify_end().child(
             button("accessibility",crate::i18n::tr("باز کردن تنظیمات دسترسی")).text_color(rgb(palette().accent)).on_click(|_,_,cx|{
                 cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
             })
@@ -447,6 +506,138 @@ impl Settings {
                         })),
                 ),
         )
+    }
+    #[cfg(target_os = "macos")]
+    fn permissions_tab(&self, cx: &Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(i18n::english(), |d| d.flex_row_reverse())
+                    .child(
+                        action("refresh-permissions", i18n::tr("بررسی دوباره"), "recover")
+                            .bg(rgb(palette().raised))
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.permissions = editor::permissions();
+                                cx.notify();
+                            })),
+                    )
+                    .child(heading(i18n::tr("وضعیت مجوزهای همین نسخهٔ باب‌نویس"))),
+            )
+            .child(self.permission_rows(&[1, 2, 3], false, cx))
+            .child(hint(i18n::tr(
+                "پس از تغییر مجوز، اگر مک درخواست کرد، برنامه را دوباره باز کنید.",
+            )))
+    }
+    #[cfg(target_os = "macos")]
+    fn permission_rows(&self, kinds: &[i32], compact: bool, cx: &Context<Self>) -> Div {
+        let p = palette();
+        let en = i18n::english();
+        group()
+            .gap_0()
+            .py_0()
+            .w_full()
+            .when(compact, |d| d.max_w(px(448.)))
+            .children(kinds.iter().enumerate().map(|(index, &kind)| {
+                let (glyph, title, description) = match kind {
+                    1 => ("mic", "میکروفون", "ضبط صدا و دیکته"),
+                    2 => (
+                        "edit",
+                        "دسترسی‌پذیری",
+                        "نوشتن دیکته در کادر فعال برنامه‌های دیگر",
+                    ),
+                    _ => (
+                        "speaker",
+                        "ضبط صدای سیستم",
+                        "ضبط صدای یک برنامه یا همهٔ برنامه‌ها",
+                    ),
+                };
+                let state = self.permissions[kind as usize - 1];
+                let allowed = state == 1;
+                let label = match state {
+                    1 => "مجاز",
+                    2 => "درخواست نشده",
+                    3 => "محدود",
+                    _ => "غیرفعال",
+                };
+                let tint = if allowed {
+                    if p.bg == 0xf4f6fb { 0x197954 } else { 0x71d9ae }
+                } else {
+                    p.muted
+                };
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .when(!en, |d| d.flex_row_reverse())
+                    .when(index > 0, |d| d.border_t_1().border_color(rgb(p.line)))
+                    .py(px(if compact { 6. } else { 14. }))
+                    .child(icon(glyph).text_color(rgb(p.muted)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .when(!en, |d| d.text_right())
+                            .when(en, |d| d.text_left())
+                            .child(div().font_weight(FontWeight::MEDIUM).child(i18n::tr(title)))
+                            .when(!compact, |d| {
+                                d.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(p.muted))
+                                        .child(i18n::tr(description)),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(rgb(tint))
+                            .when(allowed, |d| {
+                                d.child(icon("check").size(px(14.)).text_color(rgb(tint)))
+                            })
+                            .child(i18n::tr(label)),
+                    );
+                row.child(
+                    button(
+                        glyph,
+                        i18n::tr(if allowed {
+                            "مدیریت"
+                        } else {
+                            "فعال‌سازی"
+                        }),
+                    )
+                    .py_1()
+                    .px_2()
+                    .min_w(px(70.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .bg(rgb(p.raised))
+                    .text_color(rgb(if allowed { p.muted } else { p.accent }))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        editor::permission(kind);
+                        s.permissions = editor::permissions();
+                        cx.notify();
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_secs(1)).await;
+                            let _ = this.update(cx, |s, cx| {
+                                s.permissions = editor::permissions();
+                                cx.notify()
+                            });
+                        })
+                        .detach();
+                    })),
+                )
+            }))
     }
     fn about(&self, cx: &Context<Self>) -> Div {
         div()
@@ -509,6 +700,8 @@ impl Render for Settings {
         let content = match self.tab {
             Tab::General => self.general(app, cx),
             Tab::Dictation => self.dictation(app, cx),
+            #[cfg(target_os = "macos")]
+            Tab::Permissions => self.permissions_tab(cx),
             Tab::About => self.about(cx),
         };
         div()
@@ -584,6 +777,8 @@ impl Render for Settings {
                                 [
                                     (Tab::General, crate::i18n::tr("عمومی"), "settings"),
                                     (Tab::Dictation, crate::i18n::tr("دیکته"), "mic"),
+                                    #[cfg(target_os = "macos")]
+                                    (Tab::Permissions, i18n::tr("مجوزها"), "shield"),
                                     (Tab::About, crate::i18n::tr("درباره"), "info"),
                                 ]
                                 .into_iter()
@@ -596,6 +791,10 @@ impl Render for Settings {
                                         .on_click(cx.listener(move |s, _, _, cx| {
                                             if s.capturing {
                                                 s.finish_binding(None, cx)
+                                            }
+                                            #[cfg(target_os = "macos")]
+                                            if tab == Tab::Permissions {
+                                                s.permissions = editor::permissions();
                                             }
                                             s.tab = tab;
                                             s.message.clear();
@@ -649,6 +848,7 @@ impl Settings {
                 self.end_tour(w, cx);
                 return;
             }
+            self.message.clear();
             self.tour = Some(if next {
                 step + 1
             } else {
@@ -699,8 +899,10 @@ impl Settings {
             .size_full()
             .flex()
             .flex_col()
-            .p_8()
-            .gap_4()
+            .px_7()
+            .pb_5()
+            .pt(px(32.))
+            .gap_2()
             .font_family("Vazirmatn")
             .bg(rgb(p.bg))
             .text_color(rgb(p.ink))
@@ -737,7 +939,7 @@ impl Settings {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .mt_2()
+                    .flex_none()
                     .child(
                         button("skip", crate::i18n::tr("رد کردن"))
                             .text_color(rgb(p.muted))
@@ -756,6 +958,7 @@ impl Settings {
                 div()
                     .flex()
                     .flex_row_reverse()
+                    .flex_none()
                     .gap_1()
                     .children((0..STEPS.len()).map(|i| {
                         div()
@@ -767,141 +970,155 @@ impl Settings {
             )
             .child(
                 div()
+                    .id(("tour-body", step))
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .items_center()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_5()
-                            .py_3()
-                            .rounded_full()
-                            .bg(rgb(p.raised))
-                            .child(icon(glyph).size(px(26.)).text_color(rgb(p.accent)))
-                            .child(div().text_xl().child(example)),
-                    )
-                    .child(
-                        div()
-                            .text_center()
-                            .text_2xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_center()
-                            .max_w(px(455.))
-                            .line_height(px(29.))
-                            .text_color(rgb(p.muted))
-                            // Shape each sentence on its own line. GPUI wraps
-                            // shaped RTL paragraphs in reverse reading order.
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .children(
-                                details
-                                    .split_inclusive('.')
-                                    .map(|line| div().child(line.trim())),
-                            ),
-                    )
-                    .when(step == 4 && cfg!(target_os = "macos"), |d| {
-                        d.child(self.choices(
-                            "limit",
-                            crate::i18n::tr("فضای ضبط‌ها"),
-                            &app.org.limit.unwrap_or(0).to_string(),
-                            &[
-                                ("0", crate::i18n::tr("نامحدود")),
-                                ("1000000000", crate::i18n::tr("۱ گیگ")),
-                                ("5000000000", crate::i18n::tr("۵ گیگ")),
-                                ("10000000000", crate::i18n::tr("۱۰ گیگ")),
-                            ],
-                            cx,
-                        ))
-                    })
-                    .when((step == 1 || step == 2) && cfg!(target_os = "macos"), |d| {
-                        d.child(
+                    .overflow_y_scroll()
+                    .child({
+                        let body =
                             div()
+                                .min_h_full()
                                 .flex()
-                                .gap_2()
+                                .flex_col()
+                                .justify_center()
                                 .items_center()
+                                .gap(px(11.))
+                                .py_4()
                                 .child(
-                                    button("mic-access", crate::i18n::tr("دسترسی میکروفون"))
-                                        .on_click(|_, _, _| {
-                                            #[cfg(target_os = "macos")]
-                                            editor::permission(1)
-                                        }),
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_3()
+                                        .px_4()
+                                        .py_2()
+                                        .rounded_full()
+                                        .bg(rgb(p.raised))
+                                        .child(icon(glyph).size(px(26.)).text_color(rgb(p.accent)))
+                                        .child(div().text_xl().child(example)),
                                 )
                                 .child(
-                                    button(
-                                        "target-access",
-                                        if step == 1 {
-                                            crate::i18n::tr("درج در برنامه‌ها")
-                                        } else {
-                                            crate::i18n::tr("دسترسی صدای سیستم")
-                                        },
-                                    )
-                                    .on_click(
-                                        move |_, _, _| {
-                                            #[cfg(target_os = "macos")]
-                                            editor::permission(if step == 1 { 2 } else { 3 })
-                                        },
-                                    ),
-                                ),
-                        )
-                    })
-                    .when(step == 1, |d| {
-                        d.child(
-                            button(
-                                "tour-bind",
-                                if self.capturing {
-                                    crate::i18n::tr("میان‌بر جدید را فشار دهید…")
-                                } else {
-                                    crate::i18n::tr("تغییر میان‌بر")
-                                },
-                            )
-                            .bg(rgb(p.selected))
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                if s.capturing {
-                                    s.finish_binding(None, cx);
-                                    return;
-                                }
-                                if s.owner
-                                    .update(cx, |app, cx| {
-                                        if app.in_progress() {
-                                            return false;
-                                        }
-                                        app.hotkeys.take();
-                                        app.voice.reset_key();
-                                        cx.notify();
-                                        true
-                                    })
-                                    .unwrap_or(false)
-                                {
-                                    s.capturing = true;
-                                    s.message = crate::i18n::tr(
+                                    div()
+                                        .text_center()
+                                        .text_2xl()
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .text_center()
+                                        .max_w(px(455.))
+                                        .line_height(px(24.))
+                                        .text_size(px(14.))
+                                        .text_color(rgb(p.muted))
+                                        // Shape each sentence on its own line. GPUI wraps
+                                        // shaped RTL paragraphs in reverse reading order.
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .children(
+                                            details
+                                                .split_inclusive('.')
+                                                .map(|line| div().child(line.trim())),
+                                        ),
+                                )
+                                .when(step == 4 && cfg!(target_os = "macos"), |d| {
+                                    d.child(self.choices(
+                                        "limit",
+                                        crate::i18n::tr("فضای ضبط‌ها"),
+                                        &app.org.limit.unwrap_or(0).to_string(),
+                                        &[
+                                            ("0", crate::i18n::tr("نامحدود")),
+                                            ("1000000000", crate::i18n::tr("۱ گیگ")),
+                                            ("5000000000", crate::i18n::tr("۵ گیگ")),
+                                            ("10000000000", crate::i18n::tr("۱۰ گیگ")),
+                                        ],
+                                        cx,
+                                    ))
+                                })
+                                .when(step == 1 || step == 2, |d| {
+                                    #[cfg(target_os = "macos")]
+                                    let d = d.child(self.permission_rows(
+                                        if step == 1 { &[1, 2] } else { &[1, 3] },
+                                        true,
+                                        cx,
+                                    ));
+                                    d
+                                })
+                                .when(step == 1, |d| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                button(
+                                                    "tour-bind",
+                                                    if self.capturing {
+                                                        crate::i18n::tr("میان‌بر جدید را فشار دهید…")
+                                                    } else {
+                                                        crate::i18n::tr("تغییر میان‌بر")
+                                                    },
+                                                )
+                                                .bg(rgb(p.selected))
+                                                .on_click(cx.listener(|s, _, _, cx| {
+                                                    if s.capturing {
+                                                        s.finish_binding(None, cx);
+                                                        return;
+                                                    }
+                                                    if s.owner
+                                                        .update(cx, |app, cx| {
+                                                            if app.dictating() {
+                                                                return false;
+                                                            }
+                                                            app.hotkeys.take();
+                                                            app.voice.reset_key();
+                                                            cx.notify();
+                                                            true
+                                                        })
+                                                        .unwrap_or(false)
+                                                    {
+                                                        s.capturing = true;
+                                                        s.message = crate::i18n::tr(
                                         "میان‌بر جدید را فشار دهید. برای لغو Esc را بزنید.",
                                     )
                                     .into();
-                                } else {
-                                    s.message =
-                                        crate::i18n::tr("پس از پایان ضبط دوباره تلاش کنید.").into()
-                                }
-                                cx.notify()
-                            })),
-                        )
-                        .child(
-                            button("preview-tour", crate::i18n::tr("پیش‌نمایش بدون ضبط"))
-                                .text_color(rgb(p.accent))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    let _ = s.owner.update(cx, |a, cx| a.preview_voice(cx));
-                                })),
-                        )
+                                                    } else {
+                                                        s.message = crate::i18n::tr(
+                                                            "پس از پایان ضبط دوباره تلاش کنید.",
+                                                        )
+                                                        .into()
+                                                    }
+                                                    cx.notify()
+                                                })),
+                                            )
+                                            .child(
+                                                button(
+                                                    "preview-tour",
+                                                    crate::i18n::tr("پیش‌نمایش بدون ضبط"),
+                                                )
+                                                .text_color(rgb(p.accent))
+                                                .on_click(cx.listener(|s, _, _, cx| {
+                                                    let _ = s
+                                                        .owner
+                                                        .update(cx, |a, cx| a.preview_voice(cx));
+                                                })),
+                                            ),
+                                    )
+                                })
+                                .when(!self.message.is_empty(), |d| {
+                                    d.child(hint(self.message.clone()))
+                                });
+                        if self.reduce_motion {
+                            body.into_any_element()
+                        } else {
+                            body.with_animation(
+                                ("tour-in", step),
+                                Animation::new(Duration::from_millis(185))
+                                    .with_easing(|t| 1. - (1. - t).powi(3)),
+                                |d, t| d.opacity(t).relative().top(px(7. * (1. - t))),
+                            )
+                            .into_any_element()
+                        }
                     }),
             )
             .child(

@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import Carbon.HIToolbox
 import ServiceManagement
 import AVFoundation
@@ -119,7 +120,14 @@ private var statusItem: NSStatusItem?
     guard let button = item.button else {return false}
     statusTarget = target
     statusItem = item
-    button.image = NSImage(systemSymbolName:"waveform",accessibilityDescription:"باب‌نویس")
+    if let url = Bundle.main.url(forResource: "Pip", withExtension: "png"),
+       let pip = NSImage(contentsOf: url) {
+        pip.size = NSSize(width: 20, height: 20)
+        pip.accessibilityDescription = "باب‌نویس"
+        button.image = pip
+    } else {
+        button.image = NSImage(systemSymbolName:"waveform",accessibilityDescription:"باب‌نویس")
+    }
     if button.image == nil {button.title = "باب‌نویس"}
     button.toolTip = "باب‌نویس"
     let menu = NSMenu()
@@ -714,6 +722,7 @@ private final class DocumentScroll: NSScrollView {
     weak var liveField:SheetText?
     var active:Int64=0
     var running:Bool?
+    var searchDimmed=false
     var suspended=false
     override func scrollWheel(with event:NSEvent) {
         if event.scrollingDeltaY != 0 && liveField?.playing==true {suspended=true}
@@ -807,6 +816,19 @@ private final class DocumentScroll: NSScrollView {
 private func inkColor(_ rgb:UInt32) -> NSColor {
     NSColor(srgbRed:CGFloat(rgb>>16)/255, green:CGFloat(rgb>>8 & 255)/255, blue:CGFloat(rgb & 255)/255, alpha:1)
 }
+@_cdecl("bn_editor_search") public func editorSearch(_ pointer:UnsafeMutableRawPointer,_ active:Bool) {
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
+    guard scroll.searchDimmed != active else{return}
+    scroll.searchDimmed=active
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency, active,
+        let blur=CIFilter(name:"CIGaussianBlur") else {
+        scroll.contentFilters=[]
+        return
+    }
+    scroll.wantsLayer=true
+    blur.setValue(5.0,forKey:kCIInputRadiusKey)
+    scroll.contentFilters=[blur]
+}
 @_cdecl("bn_editor_palette") public func editorPalette(_ pointer:UnsafeMutableRawPointer,_ paper:UInt32,_ ink:UInt32,_ accent:UInt32,_ muted:UInt32) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
     let rows=(scroll.documentView as? SectionPage)?.rows ?? []
@@ -845,20 +867,23 @@ private func inkColor(_ rgb:UInt32) -> NSColor {
 private final class QueryText:NSTextView {
     var generation:Int64=0
     var callback:TextChange?
+    var hintColor=NSColor.secondaryLabelColor
     var hint=""
     var didFocus=false
     override func draw(_ dirtyRect:NSRect){
         super.draw(dirtyRect)
         if string.isEmpty{
-            let attrs:[NSAttributedString.Key:Any]=[.font:font ?? NSFont.systemFont(ofSize:14),.foregroundColor:NSColor.secondaryLabelColor]
+            let attrs:[NSAttributedString.Key:Any]=[.font:font ?? NSFont.systemFont(ofSize:14),.foregroundColor:hintColor]
             let size=hint.size(withAttributes:attrs)
             hint.draw(at:NSPoint(x:englishUI ? 9:max(9,bounds.width-size.width-9),y:4),withAttributes:attrs)
         }
     }
     func send(_ code:Int){string.withCString{callback?(generation,$0,code)}}
     override func didChangeText(){super.didChangeText();needsDisplay=true;send(generation==0 ? -5:-14)}
-    override func insertNewline(_ sender:Any?){if generation>0{send(-15)}}
-    override func cancelOperation(_ sender:Any?){if generation>0{send(-16)}else{string="";didChangeText()}}
+    override func insertNewline(_ sender:Any?){send(-15)}
+    override func cancelOperation(_ sender:Any?){send(-16)}
+    override func moveUp(_ sender:Any?){if generation==0{send(-17)}else{super.moveUp(sender)}}
+    override func moveDown(_ sender:Any?){if generation==0{send(-18)}else{super.moveDown(sender)}}
     override func performKeyEquivalent(with event:NSEvent)->Bool{
         if event.modifierFlags.contains(.command), let key=event.charactersIgnoringModifiers{
             switch key.lowercased(){case "a":selectAll(nil);case "v":pasteAsPlainText(nil);case "c":copy(nil);case "x":cut(nil);case "z":if event.modifierFlags.contains(.shift){undoManager?.redo()}else{undoManager?.undo()};default:return super.performKeyEquivalent(with:event)}
@@ -877,9 +902,10 @@ private final class QueryBox:NSScrollView{
     }
     override func performKeyEquivalent(with event:NSEvent)->Bool{field.performKeyEquivalent(with:event)}
 }
-private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:TextChange)->UnsafeMutableRawPointer{
+private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:TextChange,_ paper:UInt32,_ ink:UInt32,_ muted:UInt32)->UnsafeMutableRawPointer{
     let box=QueryBox(frame:NSRect(x:0,y:0,width:220,height:30))
-    box.drawsBackground=false
+    box.drawsBackground=true
+    box.backgroundColor=inkColor(paper)
     box.wantsLayer=true
     box.layer?.cornerRadius=7
     box.layer?.masksToBounds=true
@@ -888,8 +914,11 @@ private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:T
     field.isEditable=true
     field.allowsUndo=true
     field.font=NSFont(name:"Vazirmatn-Regular",size:13) ?? NSFont.systemFont(ofSize:13)
-    field.textColor=NSColor.labelColor
-    field.drawsBackground=false
+    field.textColor=inkColor(ink)
+    field.insertionPointColor=inkColor(ink)
+    field.hintColor=inkColor(muted)
+    field.drawsBackground=true
+    field.backgroundColor=inkColor(paper)
     field.textContainerInset=NSSize(width:4,height:4)
     field.autoresizingMask=[.width]
     field.textContainer?.widthTracksTextView=true
@@ -904,8 +933,8 @@ private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:T
     box.documentView=field
     return Unmanaged.passRetained(box).toOpaque()
 }
-@_cdecl("bn_search") public func search(_ change:TextChange)->UnsafeMutableRawPointer {
-    queryBox(0,"",englishUI ? "Search sheets":"جست‌وجو در برگه‌ها",change)
+@_cdecl("bn_search") public func search(_ change:TextChange,_ paper:UInt32,_ ink:UInt32,_ muted:UInt32)->UnsafeMutableRawPointer {
+    queryBox(0,"",englishUI ? "Search sheets":"جست‌وجو در برگه‌ها",change,paper,ink,muted)
 }
 @_cdecl("bn_search_release") public func releaseSearch(_ p:UnsafeMutableRawPointer){
     Unmanaged<QueryBox>.fromOpaque(p).release()
@@ -1310,18 +1339,36 @@ private struct ReadingAnchor {
 }
 
 @_cdecl("bn_restore") public func restore(){restoreWorkspace()}
+// Read-only checks for the running binary. Opening Settings must not prompt.
+@_cdecl("bn_permission_status") public func permissionStatus(_ kind:Int32)->Int32 {
+    switch kind {
+    case 1:
+        switch AVCaptureDevice.authorizationStatus(for:.audio) {
+        case .authorized:return 1
+        case .notDetermined:return 2
+        case .restricted:return 3
+        default:return 0
+        }
+    case 2:return AXIsProcessTrusted() ? 1:0
+    case 3:return CGPreflightScreenCaptureAccess() ? 1:0
+    default:return 0
+    }
+}
+@_cdecl("bn_reduce_motion") public func reduceMotion()->Bool {
+    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+}
 @_cdecl("bn_permission") public func permission(_ kind:Int32){
     switch kind{
     case 1:
         if AVCaptureDevice.authorizationStatus(for:.audio) == .notDetermined{AVCaptureDevice.requestAccess(for:.audio){_ in}}
-        else if AVCaptureDevice.authorizationStatus(for:.audio) != .authorized{openPrivacy("Microphone")}
+        else{openPrivacy("Microphone")}
     case 2:
         if !AXIsProcessTrusted(){
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
-            openPrivacy("Accessibility")
         }
+        openPrivacy("Accessibility")
     default:
-        if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess(){openPrivacy("ScreenCapture")}
+        if CGPreflightScreenCaptureAccess() || !CGRequestScreenCaptureAccess(){openPrivacy("ScreenCapture")}
     }
 }
 private func openPrivacy(_ name:String){
@@ -1336,8 +1383,8 @@ private func openPrivacy(_ name:String){
         return service.status == .enabled ? 1:0
     }catch{return -1}
 }
-@_cdecl("bn_field") public func field(_ generation:Int64,_ value:UnsafePointer<CChar>,_ hint:UnsafePointer<CChar>,_ change:TextChange)->UnsafeMutableRawPointer{
-    queryBox(generation,String(cString:value),String(cString:hint),change)
+@_cdecl("bn_field") public func field(_ generation:Int64,_ value:UnsafePointer<CChar>,_ hint:UnsafePointer<CChar>,_ change:TextChange,_ paper:UInt32,_ ink:UInt32,_ muted:UInt32)->UnsafeMutableRawPointer{
+    queryBox(generation,String(cString:value),String(cString:hint),change,paper,ink,muted)
 }
 @_cdecl("bn_read_position") public func readPosition(_ p:UnsafeMutableRawPointer)->Double{
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(p).takeUnretainedValue()
