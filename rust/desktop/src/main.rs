@@ -1420,7 +1420,8 @@ impl Desktop {
                             result => {
                                 s.player = None;
                                 if let Err(e) = result {
-                                    s.state = format!("پخش ممکن نیست. فایل را بررسی کنید.  {e}");
+                                    eprintln!("Playback failed: {e:#}");
+                                    s.state = i18n::tr(&e.to_string()).to_owned();
                                 }
                                 cx.notify();
                                 return false;

@@ -1243,7 +1243,10 @@ impl Render for Desktop {
                 d.child(
                     div()
                         .w(px(SIDEBAR_WIDTH))
-                        .when(!i18n::english(), |d| d.text_right())
+                        .bg(rgb(palette().sidebar))
+                        .border_color(rgb(palette().line))
+                        .when(i18n::english(), |d| d.border_r_1())
+                        .when(!i18n::english(), |d| d.border_l_1().text_right())
                         .flex_none()
                         .h_full()
                         .flex()

@@ -364,6 +364,13 @@ pub fn tr(s: &str) -> &str {
             "Check microphone permission."
         }
         "پخش این فایل ممکن نیست." => "Cannot play this file.",
+        "فایل صوتی در مسیر قبلی پیدا نشد." => {
+            "The audio file is missing from its original location."
+        }
+        "دسترسی به فایل صوتی ممکن نیست." => {
+            "Access to the audio file was denied."
+        }
+        "خروجی صدا در دسترس نیست." => "Audio output is unavailable.",
         "ضبط زنده" => "Live recording",
         "در حال تبدیل به متن…" => "Transcribing…",
         "آماده‌سازی…" => "Preparing…",

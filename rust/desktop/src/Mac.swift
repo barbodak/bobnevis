@@ -47,6 +47,7 @@ private func restoreWorkspace(){
 private final class PaperFrost: NSView {
     private var style: (Bool,Bool)?
     private let edge=CAGradientLayer()
+    private let divider=CALayer()
     func hide() {
         guard !isHidden else{return}
         isHidden=true
@@ -56,6 +57,8 @@ private final class PaperFrost: NSView {
     override func layout() {
         super.layout()
         edge.frame=bounds
+        let hairline=1/(window?.backingScaleFactor ?? 1)
+        divider.frame=CGRect(x:0,y:0,width:bounds.width,height:hairline)
     }
     func tint(_ dark:Bool) {
         let opaque=NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -73,8 +76,12 @@ private final class PaperFrost: NSView {
         edge.locations=[0,0.28,0.86,1]
         edge.startPoint=CGPoint(x:0.5,y:0)
         edge.endPoint=CGPoint(x:0.5,y:1)
-        if edge.superlayer == nil {layer?.addSublayer(edge)}
-        edge.frame=bounds
+        divider.backgroundColor=NSColor(white:dark ? 1 : 0,alpha:0.09).cgColor
+        if edge.superlayer == nil {
+            layer?.addSublayer(edge)
+            layer?.addSublayer(divider)
+        }
+        needsLayout=true
         if !opaque, let filter=CIFilter(name:"CIGaussianBlur") {
             filter.setValue(3.2,forKey:kCIInputRadiusKey)
             backgroundFilters=[filter]

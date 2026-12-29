@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use bobnevis_core::audio::Mono;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use rodio::{Decoder, OutputStream, Sink};
+use rodio::{Decoder, OutputStreamBuilder, Sink};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -122,10 +122,12 @@ fn open(path: &Path, cancelled: &AtomicBool) -> Result<Playback> {
         .unwrap_or_default()
         .to_string_lossy()
         .to_ascii_lowercase();
+    // Give the demuxer the file length. A generic Read + Seek wrapper
+    // leaves it unknown, so ISO BMFF files (including M4A) cannot open.
     if !matches!(
         ext.as_str(),
         "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "3gp"
-    ) && let Ok(reader) = Decoder::new(BufReader::new(std::fs::File::open(path)?))
+    ) && let Ok(reader) = Decoder::try_from(std::fs::File::open(path)?)
     {
         return Ok(reader);
     }
@@ -158,7 +160,7 @@ fn open(path: &Path, cancelled: &AtomicBool) -> Result<Playback> {
     ensure!(!cancelled.load(Ordering::Acquire), "Playback cancelled");
     writer.finalize()?;
     wav.rewind()?;
-    Ok(Decoder::new(BufReader::new(wav))?)
+    Ok(Decoder::try_from(wav)?)
 }
 
 enum Command {
@@ -237,7 +239,15 @@ fn run(
     tx: &mpsc::Sender<Result<f32>>,
     cancelled: &AtomicBool,
 ) -> Result<()> {
-    let mut samples = open(&path, cancelled)?;
+    let mut samples = open(&path, cancelled).map_err(|error| {
+        use std::io::ErrorKind;
+        let message = match error.downcast_ref::<std::io::Error>().map(|e| e.kind()) {
+            Some(ErrorKind::NotFound) => "فایل صوتی در مسیر قبلی پیدا نشد.",
+            Some(ErrorKind::PermissionDenied) => "دسترسی به فایل صوتی ممکن نیست.",
+            _ => "پخش این فایل ممکن نیست.",
+        };
+        error.context(message)
+    })?;
     if start > 0. {
         samples
             .try_seek(Duration::from_secs_f32(start))
@@ -246,8 +256,10 @@ fn run(
     if cancelled.load(Ordering::Acquire) {
         return Ok(());
     }
-    let (_device, handle) = OutputStream::try_default()?;
-    let sink = Sink::try_new(&handle)?;
+    let mut device =
+        OutputStreamBuilder::open_default_stream().context("خروجی صدا در دسترس نیست.")?;
+    device.log_on_drop(false);
+    let sink = Sink::connect_new(device.mixer());
     let mut offset = start;
     sink.pause();
     sink.append(samples);
@@ -318,7 +330,7 @@ fn video_first_track_uses_transcription_audio() -> Result<()> {
     let mut reader = open(&path, &AtomicBool::new(false))?;
     assert_eq!(reader.channels(), 1);
     assert_eq!(reader.sample_rate(), 16000);
-    assert!(reader.by_ref().take(64000).any(|s| s != 0));
+    assert!(reader.by_ref().take(64000).any(|s| s != 0.));
     reader.try_seek(Duration::from_millis(250)).unwrap();
     assert!(reader.next().is_some());
     assert!(open(&path, &AtomicBool::new(true)).is_err());
@@ -339,5 +351,21 @@ fn streaming_decoder_seeks_without_audio_output() -> Result<()> {
         .try_seek(Duration::ZERO)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     assert!(reader.next().is_some());
+    Ok(())
+}
+
+#[test]
+fn m4a_streams_and_seeks_at_native_rate() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.m4a");
+    let mut reader = open(&path, &AtomicBool::new(false))?;
+    // The mono WAV fallback is 16 kHz. M4A should open directly instead.
+    assert_eq!(reader.sample_rate(), 22050);
+    for millis in [0, 1700, 350, 0] {
+        reader
+            .try_seek(Duration::from_millis(millis))
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        assert!(reader.by_ref().take(11025).any(|s| s.abs() > 0.001));
+    }
     Ok(())
 }
