@@ -7,6 +7,19 @@ fn sheet_margin(compact: bool) -> f32 {
     if compact { 20. } else { 32. }
 }
 
+fn title_drag() -> Div {
+    div()
+        .flex_none()
+        .h(px(50.))
+        .w_full()
+        .on_mouse_down(MouseButton::Left, |e, w, _| {
+            if e.click_count == 2 {
+                w.titlebar_double_click()
+            } else {
+                w.start_window_move()
+            }
+        })
+}
 pub(super) fn time(seconds: f32) -> String {
     let s = seconds as u32;
     digits(format!("{}:{:02}", s / 60, s % 60))
@@ -516,6 +529,105 @@ impl Desktop {
         }
         self.paper(cx)
     }
+    // A native sheet owns its scroll offset. Keep the GPUI heading in the same
+    // coordinate system, including wrapped tags and the clear title-bar inset.
+    fn paper_position(&self) -> (f32, bool) {
+        if self.org.pane != Pane::Project || self.current.is_none() {
+            return (0., true);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(editor) = &self.editor {
+            return editor.body.paper_offset();
+        }
+        let y = -self.paper_scroll.offset().y;
+        (
+            f32::from(y),
+            y + px(0.5) >= self.paper_scroll.max_offset().y,
+        )
+    }
+    fn paper_top(&self) -> f32 {
+        if self.org.pane != Pane::Project || self.current.is_none() {
+            return 0.;
+        }
+        if cfg!(target_os = "macos") {
+            if self.state.is_empty() || self.progress.is_some() {
+                50.
+            } else {
+                0.
+            }
+        } else {
+            20.
+        }
+    }
+    #[cfg(target_os = "macos")]
+    fn native_paper(&self, editor: &editor::Editor, cx: &mut Context<Self>) -> AnyElement {
+        let top = self.paper_top();
+        let travel = editor.body.paper_offset().0;
+        let owner = cx.weak_entity();
+        let heading = div()
+            .absolute()
+            .left(px(29.))
+            .right(px(29.))
+            .top(px(top + 21. - travel))
+            .bg(rgb(palette().paper))
+            .occlude()
+            .child(self.title_row(cx))
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        if let Some(app) = owner.upgrade()
+                            && let Some(editor) = &app.read(cx).editor
+                        {
+                            editor.body.paper_inset(
+                                &editor.title,
+                                top + 33. + f32::from(bounds.size.height).ceil(),
+                            )
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            );
+        // Clip the blank leading area of the native surface without resizing
+        // the document or invalidating the layout of any transcript rows.
+        let clip = (top + 1. - travel).max(0.);
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(29.))
+                    .right(px(29.))
+                    .top(px(clip))
+                    .bottom(px(1.))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(-clip))
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .child(editor.body.view.clone()),
+                    ),
+            )
+            .child(heading)
+            .when(top > 0., |d| {
+                d.child(title_drag().absolute().top_0().occlude())
+            })
+            .on_scroll(cx.listener(|s, event: &ScrollEvent, _, _| {
+                if let Some(editor) = &s.editor {
+                    editor
+                        .body
+                        .paper_wheel(event.delta.pixel_delta(px(32.)).y.into())
+                }
+            }))
+            .into_any_element()
+    }
     fn paper(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.org.pane != Pane::Project {
             return self.organization(cx);
@@ -585,23 +697,30 @@ impl Desktop {
                 active.and_then(|i| self.doc.playback_span(i)),
                 self.player.is_some(),
             );
-            div()
-                .flex_1()
-                .min_h_0()
-                .child(editor.body.view.clone())
-                .into_any_element()
+            self.native_paper(editor, cx)
         });
         #[cfg(not(target_os = "macos"))]
         let native: Option<AnyElement> = None;
-        let native =
-            if !cfg!(target_os = "macos") && self.tools.show && !self.tools.slots.is_empty() {
-                None
-            } else {
-                native
-            };
-        let paginated = native.is_none();
+        let audio = !e.path.as_os_str().is_empty();
+        if let Some(page) = native {
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(page)
+                .when(audio && self.player.is_some(), |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .px_7()
+                            .py_2()
+                            .child(self.transport(e, pos, playing, cx)),
+                    )
+                })
+                .into_any_element();
+        }
         let area =
-            native.unwrap_or_else(|| {
+            {
                 let first = self.page.min(pages.saturating_sub(1)) * PAGE;
                 // GPUI shapes paragraphs before line wrapping. For RTL this can place
                 // the end of a lecture first. Wrap complete timed tokens in logical order.
@@ -658,9 +777,7 @@ impl Desktop {
                             }
                         }),
                     )
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
+                    .flex_none()
                     .text_size(px(19.))
                     .line_height(px(35.))
                     .when(t.language == "fa", |v| v.text_right())
@@ -669,23 +786,26 @@ impl Desktop {
                     })
                     .child(words)
                     .into_any_element()
-            });
-        let audio = !e.path.as_os_str().is_empty();
+            };
         div()
+            .id(("paper", e.id as usize))
+            .overflow_y_scroll()
+            .track_scroll(&self.paper_scroll)
             .flex()
             .flex_col()
             .size_full()
             .px_7()
-            .py_5()
+            .pt(px(self.paper_top() + 20.))
+            .pb_5()
             .gap_3()
             .child(self.title_row(cx))
-            .when(paginated, |d| d.child(self.sections(e, true, cx)))
-            .when(audio && (paginated || self.player.is_some()), |d| {
-                d.child(self.transport(e, pos, playing, cx))
+            .child(self.sections(e, true, cx))
+            .when(audio, |d| {
+                d.child(self.transport(e, pos, playing, cx).flex_none())
             })
             .child(area)
-            .when(paginated, |d| d.child(self.sections(e, false, cx)))
-            .when(paginated && pages > 1, |d| {
+            .child(self.sections(e, false, cx))
+            .when(pages > 1, |d| {
                 d.child(
                     div()
                         .flex()
@@ -894,8 +1014,22 @@ impl Render for Desktop {
                     .into_any_element(),
             );
         }
+        let (travel, at_end) = self.paper_position();
+        let top = self.paper_top();
+        let moving = self.current.is_some() && self.org.pane == Pane::Project;
+        let inset = if moving { top - travel } else { 0. };
+        let footer = (self.capture.is_none() || self.viewing_capture())
+            && (self.live.is_some() || self.progress.is_some());
         #[cfg(target_os = "macos")]
-        let native_header = editor::sidebar(self);
+        let native_header = editor::sidebar(
+            self,
+            if self.org.hidden { 0. } else { SIDEBAR_WIDTH },
+            if top > 0. && !self.org.palette_open {
+                (travel / 50.).clamp(0., 1.)
+            } else {
+                0.
+            },
+        );
         #[cfg(not(target_os = "macos"))]
         let native_header = false;
         let controls = div().flex().items_center().child(
@@ -1015,10 +1149,6 @@ impl Render for Desktop {
                         .when(!i18n::english(), |d| d.text_right())
                         .flex_none()
                         .h_full()
-                        .bg(rgb(palette().sidebar))
-                        .when(!i18n::english(), |d| d.border_l_1())
-                        .when(i18n::english(), |d| d.border_r_1())
-                        .border_color(rgb(palette().line))
                         .flex()
                         .flex_col()
                         .px(px(10.))
@@ -1033,18 +1163,11 @@ impl Render for Desktop {
                                 .flex_none()
                                 .h(px(52.))
                                 .items_center()
-                                .justify_between()
-                                .when(cfg!(windows), |d| d.flex_row_reverse().pr_2())
-                                .when(native_header && i18n::english(), |d| d.justify_end().pr_2())
-                                .child(
-                                    div()
-                                        .pl(px(10.))
-                                        .text_size(px(14.))
-                                        .line_height(px(20.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(i18n::tr("باب‌نویس")),
-                                )
-                                .when(!native_header, |d| d.child(controls)),
+                                .when(native_header, |d| {
+                                    d.pl(px(if i18n::english() { 147. } else { 66. }))
+                                })
+                                .when(!native_header, |d| d.child(controls))
+                                .child(icons::penguin(22.)),
                         )
                         .child(self.nav(cx))
                         .child(
@@ -1141,17 +1264,8 @@ impl Render for Desktop {
                     .flex()
                     .flex_col()
                     .h_full()
-                    .when(cfg!(target_os = "macos"), |d| {
-                        d.child(div().flex_none().h(px(50.)).w_full().on_mouse_down(
-                            MouseButton::Left,
-                            |e, w, _| {
-                                if e.click_count == 2 {
-                                    w.titlebar_double_click()
-                                } else {
-                                    w.start_window_move()
-                                }
-                            },
-                        ))
+                    .when(cfg!(target_os = "macos") && top == 0., |d| {
+                        d.child(title_drag())
                     })
                     .when(!self.state.is_empty() && self.progress.is_none(), |d| {
                         d.child(
@@ -1235,13 +1349,35 @@ impl Render for Desktop {
                             .flex_1()
                             .min_h_0()
                             .mx(px(sheet_margin(compact)))
-                            .when(!cfg!(target_os = "macos"), |d| d.mt_5())
-                            .rounded_xl()
-                            .bg(rgb(palette().paper))
-                            .border_1()
-                            .border_color(rgb(palette().line))
+                            .when(!cfg!(target_os = "macos") && !moving, |d| d.mt_5())
+                            .relative()
                             .overflow_hidden()
-                            .child(self.content(paper_width, window, cx)),
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .right_0()
+                                    .top(px(inset.max(-20.)))
+                                    .bottom(px(if at_end || footer { 0. } else { -20. }))
+                                    .rounded_xl()
+                                    .bg(rgb(palette().paper))
+                                    .border_1()
+                                    .border_color(rgb(palette().line))
+                                    .shadow_sm(),
+                            )
+                            .child(self.content(paper_width, window, cx))
+                            .when(!cfg!(target_os = "macos") && travel > 0., |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .right_0()
+                                        .top_0()
+                                        .h(px(20.))
+                                        .bg(rgb(palette().bg))
+                                        .opacity((travel / 20.).min(1.) * 0.85),
+                                )
+                            }),
                     )
                     .child(self.toolbar(compact, cx)),
             )

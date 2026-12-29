@@ -88,6 +88,8 @@ enum Event {
     #[cfg(target_os = "macos")]
     Title(i64, String),
     #[cfg(target_os = "macos")]
+    PaperScroll(i64),
+    #[cfg(target_os = "macos")]
     FocusBody(i64),
     #[cfg(target_os = "macos")]
     Dropped(i64, PathBuf),
@@ -147,6 +149,7 @@ struct Desktop {
     other: Option<(i64, Document)>,
     #[cfg(target_os = "macos")]
     scroll_y: Option<f64>,
+    paper_scroll: ScrollHandle,
     page: usize,
     state: String,
     busy: bool,
@@ -245,6 +248,13 @@ impl Desktop {
             while let Ok(event) = rx.recv().await {
                 if this
                     .update(cx, |app, cx| {
+                        #[cfg(target_os = "macos")]
+                        if let Event::PaperScroll(generation) = &event {
+                            if *generation == app.generation {
+                                cx.notify()
+                            }
+                            return;
+                        }
                         let offscreen = matches!(event, Event::Level(..) | Event::Live(..))
                             && !app.viewing_capture();
                         if let Err(e) = app.receive(event, cx) {
@@ -338,6 +348,7 @@ impl Desktop {
             other: None,
             #[cfg(target_os = "macos")]
             scroll_y: None,
+            paper_scroll: ScrollHandle::new(),
             page: 0,
             state: String::new(),
             busy: false,
@@ -547,6 +558,8 @@ impl Desktop {
                 }
                 _ => {}
             },
+            #[cfg(target_os = "macos")]
+            Event::PaperScroll(_) => {}
             #[cfg(target_os = "macos")]
             Event::FocusBody(generation) => {
                 if self.generation == generation {
@@ -992,6 +1005,7 @@ impl Desktop {
         self.tools.slots.clear();
         self.tools.speakers.clear();
         self.generation += 1;
+        self.paper_scroll = ScrollHandle::new();
         self.focus_editor = false;
         self.focus_title = false;
         #[cfg(target_os = "macos")]

@@ -35,7 +35,9 @@ unsafe extern "C" {
 static SENDER: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
 extern "C" fn change(generation: i64, text: *const c_char, offset: isize) {
     let Some(tx) = SENDER.get() else { return };
-    let event = if offset == -3 {
+    let event = if offset == -25 {
+        Event::PaperScroll(generation)
+    } else if offset == -3 {
         Event::FocusBody(generation)
     } else if text.is_null() {
         Event::Seek(generation, offset as u32)
@@ -325,6 +327,26 @@ impl TextSurface {
         self.view.set_background(rgb(p.paper), cx);
         unsafe { bn_editor_palette(self.ptr.as_ptr(), p.paper, p.ink, p.accent, p.muted) }
     }
+    pub fn paper_offset(&self) -> (f32, bool) {
+        unsafe extern "C" {
+            fn bn_page_offset(ptr: *mut c_void, bottom: *mut bool) -> f64;
+        }
+        let mut bottom = true;
+        let y = unsafe { bn_page_offset(self.ptr.as_ptr(), &mut bottom) };
+        (y as f32, bottom)
+    }
+    pub fn paper_inset(&self, heading: &Self, height: f32) {
+        unsafe extern "C" {
+            fn bn_page_inset(ptr: *mut c_void, heading: *mut c_void, height: f64);
+        }
+        unsafe { bn_page_inset(self.ptr.as_ptr(), heading.ptr.as_ptr(), height.into()) }
+    }
+    pub fn paper_wheel(&self, delta: f32) {
+        unsafe extern "C" {
+            fn bn_page_wheel(ptr: *mut c_void, delta: f64);
+        }
+        unsafe { bn_page_wheel(self.ptr.as_ptr(), delta.into()) }
+    }
     pub fn read_position(&self) -> Option<f64> {
         unsafe extern "C" {
             fn bn_read_position(ptr: *mut c_void) -> f64;
@@ -420,7 +442,7 @@ pub fn search(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<Native
     }
 }
 
-pub fn sidebar(app: &Desktop) -> bool {
+pub fn sidebar(app: &Desktop, width: f32, frost: f32) -> bool {
     unsafe extern "C" {
         fn bn_sidebar(
             choice: Choice,
@@ -429,6 +451,9 @@ pub fn sidebar(app: &Desktop) -> bool {
             search: bool,
             muted: u32,
             accent: u32,
+            width: f64,
+            frost: f64,
+            dark: bool,
         ) -> bool;
     }
     if SENDER.get().is_none() {
@@ -442,6 +467,9 @@ pub fn sidebar(app: &Desktop) -> bool {
             app.org.search.is_some(),
             palette().muted,
             palette().accent,
+            width.into(),
+            frost.into(),
+            palette().paper != 0xffffff,
         )
     }
 }

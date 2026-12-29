@@ -42,9 +42,66 @@ private func restoreWorkspace(){
     }
     NSApp.setActivationPolicy(.accessory)
 }
-// The transparent title bar is still a native drag region. Place its buttons
-// in AppKit's hit-testing hierarchy so it never swallows a sidebar click.
+// A clipped, non-interactive backdrop above the editor and under the
+// window controls. Fade out the blur near the transparent window edges.
+private final class PaperFrost: NSView {
+    private var style: (Bool,Bool)?
+    private let edge=CAGradientLayer()
+    func hide() {
+        guard !isHidden else{return}
+        isHidden=true
+        backgroundFilters=[]
+        style=nil
+    }
+    override func layout() {
+        super.layout()
+        edge.frame=bounds
+    }
+    func tint(_ dark:Bool) {
+        let opaque=NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        if let style, style==(dark,opaque) {return}
+        style=(dark,opaque)
+        wantsLayer=true
+        clipsToBounds=true
+        layer?.masksToBounds=true
+        let color=inkColor(dark ? 0x141a2e : 0xf4f6fb)
+        edge.colors=[color.withAlphaComponent(opaque ? 1 : 0.48).cgColor,color.cgColor]
+        edge.locations=[0.78,1]
+        edge.startPoint=CGPoint(x:0.5,y:0)
+        edge.endPoint=CGPoint(x:0.5,y:1)
+        if edge.superlayer == nil {layer?.addSublayer(edge)}
+        edge.frame=bounds
+        if !opaque, let filter=CIFilter(name:"CIGaussianBlur") {
+            filter.setValue(5.5,forKey:kCIInputRadiusKey)
+            backgroundFilters=[filter]
+        } else {backgroundFilters=[]}
+    }
+    override func hitTest(_ point:NSPoint) -> NSView? { nil }
+}
+// AppKit owns hit testing for the controls in the title-bar drag region.
 private final class SidebarControls: NSView {
+    private var position:NSLayoutConstraint?
+    private let frost=PaperFrost()
+    private var frostLeft:NSLayoutConstraint!
+    private var frostRight:NSLayoutConstraint!
+    func place(_ sidebarWidth:CGFloat, _ amount:CGFloat, _ dark:Bool) {
+        guard let frameView=superview else{return}
+        let left=english || sidebarWidth == 0
+        let inset=left ? 91 : 72-sidebarWidth
+        if position?.constant != inset {
+            position?.isActive=false
+            position=left ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:inset)
+                          : rightAnchor.constraint(equalTo:frameView.rightAnchor,constant:inset)
+            position?.isActive=true
+        }
+        guard amount > 0 else {frost.hide();return}
+        frostLeft.constant=(english ? sidebarWidth : 0)+8
+        frostRight.constant=(english ? 0 : -sidebarWidth)-8
+        frost.tint(dark)
+        frost.alphaValue=amount
+        frost.isHidden=false
+    }
+    func detach() { frost.removeFromSuperview(); removeFromSuperview() }
     var callback: MenuChoice?
     let toggle = NSButton()
     let search = NSButton()
@@ -55,9 +112,17 @@ private final class SidebarControls: NSView {
         NSLayoutConstraint.activate([
             topAnchor.constraint(equalTo:frameView.topAnchor,constant:10),
             widthAnchor.constraint(equalToConstant:62),
-            heightAnchor.constraint(equalToConstant:32),
-            english ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:91)
-                    : rightAnchor.constraint(equalTo:frameView.rightAnchor,constant:-10)
+            heightAnchor.constraint(equalToConstant:32)
+        ])
+        // Above the document, below the native traffic lights and draggable title bar.
+        frost.translatesAutoresizingMaskIntoConstraints=false
+        frost.isHidden=true
+        frameView.addSubview(frost,positioned:.above,relativeTo:frameView.window?.contentView)
+        frostLeft=frost.leftAnchor.constraint(equalTo:frameView.leftAnchor)
+        frostRight=frost.rightAnchor.constraint(equalTo:frameView.rightAnchor)
+        NSLayoutConstraint.activate([
+            frostLeft,frostRight,frost.topAnchor.constraint(equalTo:frameView.topAnchor),
+            frost.heightAnchor.constraint(equalToConstant:50)
         ])
         for (index,button) in [toggle,search].enumerated() {
             button.frame=NSRect(x:CGFloat(index*31),y:1,width:30,height:30)
@@ -95,18 +160,20 @@ private final class SidebarControls: NSView {
     }
 }
 private weak var sidebarControls: SidebarControls?
-@_cdecl("bn_sidebar") public func sidebar(_ callback:@escaping MenuChoice,_ english:Bool,_ hidden:Bool,_ searching:Bool,_ muted:UInt32,_ accent:UInt32)->Bool{
+@_cdecl("bn_sidebar") public func sidebar(_ callback:@escaping MenuChoice,_ english:Bool,_ hidden:Bool,_ searching:Bool,_ muted:UInt32,_ accent:UInt32,_ width:Double,_ frost:Double,_ dark:Bool)->Bool{
     if let controls=sidebarControls, controls.english == english {
+        controls.place(width,frost,dark)
         controls.update(hidden,searching,muted,accent)
         return true
     }
     guard let window=NSApp.windows.first(where:{$0.title=="باب‌نویس" && $0.styleMask.contains(.titled)}) else{return false}
     guard let frameView=window.contentView?.superview else{return false}
-    sidebarControls?.removeFromSuperview()
+    sidebarControls?.detach()
     let controls=SidebarControls()
     controls.english=english
     controls.callback=callback
     controls.attach(to:frameView)
+    controls.place(width,frost,dark)
     controls.update(hidden,searching,muted,accent)
     sidebarControls=controls
     return true
@@ -490,6 +557,12 @@ private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
 // bidirectional layout, selection, input methods, undo and the insertion point.
 public typealias TextChange = @convention(c) (Int64, UnsafePointer<CChar>?, Int) -> Void
 private final class SheetText: NSTextView {
+    var headingInset:CGFloat=0
+    override var textContainerOrigin:NSPoint {
+        var origin=super.textContainerOrigin
+        origin.y+=headingInset/2
+        return origin
+    }
     // The title lives in its own text storage, outside timed transcript offsets.
     // A Finder drag can land directly on an AppKit subview instead of GPUI.
     // Keep ordinary text drags native, but never paste a file URL into the sheet.
@@ -671,6 +744,14 @@ private final class SheetText: NSTextView {
             .offsetBy(dx:origin.x,dy:origin.y)
         // Keep the previous frame until TextKit finishes laying out the next word.
         guard textBox.width>0,textBox.height>0 else{lastWidth = -1;return}
+        if follow,let scroll=enclosingScrollView as? DocumentScroll,!scroll.suspended,
+           let page=scroll.documentView as? SectionPage {
+            let y=convert(textBox,to:page).minY
+            if y < scroll.documentVisibleRect.minY+54 {
+                scroll.contentView.scroll(to:NSPoint(x:0,y:max(0,y-68)))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        }
         let box=textBox.insetBy(dx:-3,dy:0).integral
         if layer==nil{wantsLayer=true}
         let prior=marker.presentation()?.frame ?? marker.frame
@@ -724,7 +805,25 @@ private final class DocumentScroll: NSScrollView {
     var running:Bool?
     var searchDimmed=false
     var suspended=false
+    weak var scrollTarget:DocumentScroll?
+    var paperInset:CGFloat=0
+    var travel:CGFloat {min(paperInset,max(0,documentVisibleRect.minY))}
+    var atBottom:Bool {(documentView?.frame.height ?? 0)-documentVisibleRect.maxY <= 0.5}
+    private var lastHeader:CGFloat = -1
+    private var lastBottom=false
+    override func reflectScrolledClipView(_ clip:NSClipView) {
+        super.reflectScrolledClipView(clip)
+        guard paperInset>0 else{return}
+        // No GPUI updates in the middle of long documents. AppKit scrolls the
+        // text by itself once the heading is out of sight.
+        let header=travel, bottom=atBottom
+        if lastHeader != header || lastBottom != bottom {
+            lastHeader=header;lastBottom=bottom
+            editor.callback?(editor.generation,nil,-25)
+        }
+    }
     override func scrollWheel(with event:NSEvent) {
+        if let scrollTarget {scrollTarget.scrollWheel(with:event);return}
         if event.scrollingDeltaY != 0 && liveField?.playing==true {suspended=true}
         super.scrollWheel(with:event)
     }
@@ -993,6 +1092,25 @@ func testDestination() {
     let page=scroll.documentView as! SectionPage
     page.arrange()
     let field=page.rows[0].field
+    let draft=editor(1,"Start typing",false,nil,{_,_,_ in})
+    defer {editorRelease(draft)}
+    let note=Unmanaged<DocumentScroll>.fromOpaque(draft).takeUnretainedValue()
+    let original=note.editor.textContainerOrigin.y
+    pageInset(draft,nil,154)
+    note.layoutSubtreeIfNeeded()
+    precondition(note.editor.textContainerOrigin.y==original+154 && note.editor.string=="Start typing")
+    pageInset(root,nil,154)
+    page.arrange()
+    var bottom=true
+    precondition(pageOffset(root,&bottom)==0 && !bottom && page.rows[0].header.frame.minY==154)
+    pageWheel(root,-75)
+    precondition(pageOffset(root,&bottom)==75 && !bottom)
+    pageWheel(root,-100)
+    precondition(pageOffset(root,&bottom)==154 && !bottom)
+    pageWheel(root,-page.frame.height)
+    precondition(pageOffset(root,&bottom)==154 && bottom)
+    pageWheel(root,page.frame.height)
+    precondition(pageOffset(root,&bottom)==0 && !bottom)
     let mid=page.frame.height*0.52
     precondition(mid>500)
     scroll.contentView.scroll(to:NSPoint(x:0,y:mid))
@@ -1061,6 +1179,36 @@ func testDestination() {
 
 // The document scrolls as a unit. Each text storage has its own edit and timing
 // coordinates. Headings and actions are native siblings, never transcript text.
+@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double) {
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
+    if let heading {
+        Unmanaged<DocumentScroll>.fromOpaque(heading).takeUnretainedValue().scrollTarget=scroll
+    }
+    guard scroll.paperInset != height else{return}
+    scroll.paperInset=height
+    if scroll.documentView === scroll.editor {
+        // A newly typed note keeps the original text storage and undo stack.
+        // Shift its text origin while retaining the same bottom padding.
+        scroll.editor.headingInset=height
+        scroll.editor.textContainerInset=NSSize(width:1,height:6+height/2)
+        scroll.editor.invalidateTextContainerOrigin()
+        scroll.editor.sizeToFit()
+    }
+    scroll.needsLayout=true
+}
+@_cdecl("bn_page_offset") public func pageOffset(_ ptr:UnsafeMutableRawPointer,_ bottom:UnsafeMutablePointer<Bool>)->Double {
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
+    bottom.pointee=scroll.atBottom
+    return scroll.travel
+}
+@_cdecl("bn_page_wheel") public func pageWheel(_ ptr:UnsafeMutableRawPointer,_ delta:Double) {
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
+    guard let page=scroll.documentView, delta != 0 else{return}
+    if scroll.liveField?.playing==true {scroll.suspended=true}
+    let y=min(max(0,scroll.documentVisibleRect.minY-delta),max(0,page.frame.height-scroll.contentSize.height))
+    scroll.contentView.scroll(to:NSPoint(x:0,y:y))
+    scroll.reflectScrolledClipView(scroll.contentView)
+}
 private final class SectionPage: NSView {
     override var isFlipped: Bool {true}
     var rows = [SectionRow]()
@@ -1076,7 +1224,7 @@ private final class SectionPage: NSView {
         let width=scroll.contentSize.width
         let changed=lastWidth != width
         lastWidth=width
-        var y:CGFloat=0
+        var y=(scroll as? DocumentScroll)?.paperInset ?? 0
         for row in rows {
             row.header.frame=NSRect(x:0,y:y,width:width,height:38)
             y+=40
@@ -1092,6 +1240,7 @@ private final class SectionPage: NSView {
             field.frame=NSRect(x:0,y:y,width:width,height:row.height)
             y+=row.height+12
         }
+        y+=12
         setFrameSize(NSSize(width:width,height:max(scroll.contentSize.height,y)))
         if let savedY, width>200,scroll.contentSize.height>60{
             self.savedY=nil
@@ -1100,7 +1249,7 @@ private final class SectionPage: NSView {
             scroll.reflectScrolledClipView(scroll.contentView)
         }else if let anchor,let row=rows.first(where:{$0.id==anchor}),width>200,scroll.contentSize.height>60 {
             self.anchor=nil
-            scroll.contentView.scroll(to:NSPoint(x:0,y:min(row.header.frame.minY,max(0,y-scroll.contentSize.height))))
+            scroll.contentView.scroll(to:NSPoint(x:0,y:row === rows.first ? 0 : min(max(0,row.header.frame.minY-50),max(0,y-scroll.contentSize.height))))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
