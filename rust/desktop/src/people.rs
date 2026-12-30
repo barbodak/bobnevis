@@ -1,4 +1,5 @@
 use super::*;
+mod profile;
 use bobnevis_core::people::{Contact, Speaker, tags};
 use view::{action, button, digits, icon, time};
 
@@ -30,6 +31,7 @@ pub struct Tools {
     pub replace: bool,
     pub draft_tags: Vec<String>,
     pub contacts: Vec<Contact>,
+    pub profile_stats: std::cell::OnceCell<bobnevis_core::people::Stats>,
     pub speakers: Vec<Speaker>,
     pub slots: Vec<i64>,
     pub count: usize,
@@ -65,6 +67,7 @@ fn chip(id: (&'static str, usize)) -> Stateful<Div> {
 }
 impl Desktop {
     pub fn reload_people(&mut self) -> Result<()> {
+        self.tools.profile_stats.take();
         self.tools.contacts = self.db.contacts()?;
         self.tools.speakers.clear();
         self.tools.slots.clear();
@@ -809,138 +812,6 @@ impl Desktop {
     }
 }
 impl Desktop {
-    pub fn profile(&self, name: &str, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.tools.contacts.iter().find(|p| p.name == name) else {
-            return div();
-        };
-        let id = p.id;
-        let stats = self.db.stats(id).unwrap_or_default();
-        let permanent = p.tag.clone();
-        let talks = self
-            .history
-            .iter()
-            .filter(|e| stats.talks.contains(&e.id))
-            .collect::<Vec<_>>();
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .flex_row_reverse()
-                    .items_center()
-                    .gap_2()
-                    .child(avatar(name, id))
-                    .child(div().text_xl().child(name.to_string()))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(palette().muted))
-                            .id("copy-id")
-                            .cursor_pointer()
-                            .child(p.tag.clone())
-                            .child("  ⧉")
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(permanent.clone()));
-                                s.state = crate::i18n::tr("شناسه کپی شد").into();
-                                cx.notify()
-                            })),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("contact-options")
-                            .cursor_pointer()
-                            .p_1p5()
-                            .rounded_md()
-                            .hover(|d| d.bg(rgb(palette().hover)))
-                            .child(icon("more").text_color(rgb(palette().accent)))
-                            .on_click(cx.listener(move |s, ev: &ClickEvent, _, cx| {
-                                s.contact_menu(id, ev.position(), cx)
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(palette().muted))
-                    .child(if p.learned > 0 {
-                        format!("صدا از {} ضبط آموخته شده است", digits(p.learned))
-                    } else {
-                        crate::i18n::tr("صدا هنوز آموخته نشده است").into()
-                    }),
-            )
-            .when(!talks.is_empty(), |d| {
-                d.child(format!(
-                    "{} بخش  ·  {}٪ سهم گفتار  ·  آخرین حضور {}",
-                    digits(talks.len()),
-                    digits((100. * stats.seconds / stats.total.max(0.01)).round()),
-                    digits(stats.last.clone())
-                ))
-                .children(talks.iter().map(|e| {
-                    let entry = (*e).clone();
-                    div()
-                        .id(("talk", entry.id as usize))
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(rgb(palette().accent))
-                        .child(format!(
-                            "{}   ·   {}   ·   {}",
-                            entry.title,
-                            digits(&entry.created),
-                            entry.source()
-                        ))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.select(entry.clone());
-                            s.tools.show = true;
-                            cx.notify()
-                        }))
-                }))
-            })
-            .when(stats.words > 0, |d| {
-                d.child(format!(
-                    "{} واژه  ·  {} زمان گفتار  ·  {} واژه در دقیقه",
-                    digits(stats.words),
-                    time(stats.seconds as f32),
-                    digits((stats.words as f64 * 60. / stats.seconds.max(1.)).round())
-                ))
-            })
-            .when(!stats.frequent.is_empty(), |d| {
-                d.child(format!(
-                    "واژه‌های پرتکرار     {}",
-                    stats
-                        .frequent
-                        .into_iter()
-                        .map(|(w, count)| format!("{w} ({})", digits(count)))
-                        .collect::<Vec<_>>()
-                        .join("   ·   ")
-                ))
-            })
-            .when(!stats.together.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_row_reverse()
-                        .items_center()
-                        .child(crate::i18n::tr("همراه با"))
-                        .children(
-                            stats
-                                .together
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, (other, n))| {
-                                    chip(("co", i))
-                                        .child(format!("{other} ({})", digits(n)))
-                                        .on_click(cx.listener(move |s, _, _, cx| {
-                                            s.group(other.clone(), true);
-                                            cx.notify()
-                                        }))
-                                }),
-                        ),
-                )
-            })
-    }
     pub fn contact_list(&self, cx: &mut Context<Self>) -> Div {
         div().children(self.tools.contacts.iter().map(|p| {
             let name = p.name.clone();
@@ -957,7 +828,7 @@ impl Desktop {
                         s.contact_menu(id, ev.position, cx)
                     }),
                 )
-                .flex_row_reverse()
+                .when(!i18n::english(), |d| d.flex_row_reverse())
                 .py_2()
                 .child(avatar(&name, p.id))
                 .child(name.clone())

@@ -125,7 +125,19 @@ pub fn tr(s: &str) -> &str {
             "Playback may be picked up by the current recording."
         }
         "تلاش دوباره" => "Retry",
-        "همهٔ افراد  →" => "← All people",
+        "همهٔ افراد" => "All people",
+        "زمان گفتار" => "Speaking time",
+        "سهم گفتار" => "Speaking share",
+        "تعداد واژه‌ها" => "Words spoken",
+        "واژه در دقیقه" => "Words per minute",
+        "برگه‌ها" => "Sheets",
+        "واژه‌های پرتکرار" => "Frequent words",
+        "آخرین حضور" => "Last heard",
+        "گفت‌وگوها" => "Conversations",
+        "یادداشت" => "Note",
+        "هنوز گفت‌وگویی برای این فرد ثبت نشده است." => {
+            "No conversations with this person yet."
+        }
         "همهٔ برچسب‌ها  →" => "← All tags",
         "روی نام گوینده در برگه بزنید و او را به مخاطبان اضافه کنید." => {
             "Click a speaker name on a sheet to add someone."

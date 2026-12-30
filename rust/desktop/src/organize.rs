@@ -90,6 +90,7 @@ impl Desktop {
     pub fn group(&mut self, name: String, person: bool) {
         self.close_edit();
         self.org.confirming = None;
+        self.tools.profile_stats.take();
         self.org.group = Some((person, name));
         self.org.pane = if person { Pane::People } else { Pane::Tags };
     }
@@ -248,9 +249,23 @@ impl Desktop {
                         .map(|recording| self.recovery_row(recording, cx)),
                 )
                 .into_any_element(),
-            Pane::People | Pane::Tags => {
-                let person = self.org.pane == Pane::People;
-                if let Some((_, name)) = &self.org.group {
+            Pane::People => {
+                let panel = panel.when(i18n::english(), |d| d.text_left());
+                if let Some((true, name)) = &self.org.group {
+                    return panel.child(self.profile(name, cx)).into_any_element();
+                }
+                panel
+                    .child(heading(crate::i18n::tr("افراد")))
+                    .when(self.tools.contacts.is_empty(), |d| {
+                        d.child(note(crate::i18n::tr(
+                            "روی نام گوینده در برگه بزنید و او را به مخاطبان اضافه کنید.",
+                        )))
+                    })
+                    .child(self.contact_list(cx))
+                    .into_any_element()
+            }
+            Pane::Tags => {
+                if let Some((false, name)) = &self.org.group {
                     let entries = self
                         .history
                         .iter()
@@ -259,23 +274,15 @@ impl Desktop {
                     let secs = entries.iter().map(|e| e.duration).sum::<f64>();
                     return panel
                         .child(
-                            button(
-                                "up",
-                                if person {
-                                    crate::i18n::tr("همهٔ افراد  →")
-                                } else {
-                                    crate::i18n::tr("همهٔ برچسب‌ها  →")
-                                },
-                            )
-                            .text_color(rgb(palette().accent))
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.close_edit();
-                                s.org.group = None;
-                                cx.notify()
-                            })),
+                            button("up", i18n::tr("همهٔ برچسب‌ها  →"))
+                                .text_color(rgb(palette().accent))
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.close_edit();
+                                    s.org.group = None;
+                                    cx.notify()
+                                })),
                         )
-                        .when(person, |d| d.child(self.profile(name, cx)))
-                        .when(!person, |d| d.child(heading(&format!("#{name}"))))
+                        .child(heading(&format!("#{name}")))
                         .child(note(&format!(
                             "{} برگه   ·   {} صدا",
                             entries.len(),
@@ -298,28 +305,13 @@ impl Desktop {
                         }))
                         .into_any_element();
                 }
-                if person {
-                    return panel
-                        .child(heading(crate::i18n::tr("افراد")))
-                        .when(self.tools.contacts.is_empty(), |d| {
-                            d.child(note(crate::i18n::tr(
-                                "روی نام گوینده در برگه بزنید و او را به مخاطبان اضافه کنید.",
-                            )))
-                        })
-                        .child(self.contact_list(cx))
-                        .into_any_element();
-                }
                 let mut names = BTreeMap::<String, usize>::new();
                 for e in self.history.iter().filter(|e| e.sheet == e.id) {
                     let mut unique = std::collections::BTreeSet::new();
-                    if person {
-                        unique.extend(e.people.iter().cloned())
-                    } else {
-                        for tag in &e.tags {
-                            unique.insert(tag.clone());
-                            for (i, _) in tag.match_indices('/') {
-                                unique.insert(tag[..i].to_owned());
-                            }
+                    for tag in &e.tags {
+                        unique.insert(tag.clone());
+                        for (i, _) in tag.match_indices('/') {
+                            unique.insert(tag[..i].to_owned());
                         }
                     }
                     for n in unique {
@@ -327,16 +319,12 @@ impl Desktop {
                     }
                 }
                 panel
-                    .child(heading(if person {
-                        crate::i18n::tr("افراد")
-                    } else {
-                        crate::i18n::tr("برچسب‌ها")
-                    }))
+                    .child(heading(i18n::tr("برچسب‌ها")))
                     .child(note(crate::i18n::tr(
                         "برای افزودن برچسب، دکمهٔ کنار عنوان برگه را بزنید.",
                     )))
                     .children(names.into_iter().enumerate().map(|(i, (name, count))| {
-                        let level = if person { 0 } else { name.matches('/').count() };
+                        let level = name.matches('/').count();
                         div()
                             .id(("group", i))
                             .flex_row_reverse()
@@ -348,14 +336,10 @@ impl Desktop {
                             .border_color(rgb(palette().line))
                             .cursor_pointer()
                             .hover(|v| v.text_color(rgb(palette().accent)))
-                            .child(if person {
-                                name.clone()
-                            } else {
-                                format!("#{name}")
-                            })
+                            .child(format!("#{name}"))
                             .child(view::digits(count))
                             .on_click(cx.listener(move |s, _, _, cx| {
-                                s.group(name.clone(), person);
+                                s.group(name.clone(), false);
                                 cx.notify()
                             }))
                     }))
