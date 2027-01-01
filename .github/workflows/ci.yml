@@ -17,6 +17,22 @@ jobs:
       - run: ./prepare.sh
       - run: cargo test --locked --lib -- --include-ignored
       - run: cargo test --locked --manifest-path desktop/Cargo.toml
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev libwayland-dev libx11-dev
+      - run: ./prepare.sh
+      - run: cargo test --locked --lib -- --include-ignored
+      - run: cargo test --locked --manifest-path desktop/Cargo.toml -- --include-ignored --skip video_first_track
   windows:
     name: Windows x64
     runs-on: windows-latest
@@ -29,6 +45,8 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v4
       - run: ./prepare.sh
@@ -45,8 +63,8 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           path: |
-            rust/target/release/bobnevis.exe
-            rust/target/release/bobnevis-core.exe
+            rust/target/x86_64-pc-windows-msvc/release/bobnevis.exe
+            rust/target/x86_64-pc-windows-msvc/release/bobnevis-core.exe
   swift:
     name: Deprecated Swift
     if: github.event_name == 'workflow_dispatch'

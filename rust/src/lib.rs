@@ -228,6 +228,10 @@ impl Engine {
         language: &str,
         progress: impl FnMut(f64, &[Word]),
     ) -> Result<Transcript> {
+        // A loopback device may supply no buffers at all during silence.
+        if File::open(path)?.metadata()?.len() == 0 {
+            return Ok(finished_transcript(language, vec![], 0));
+        }
         self.run(
             |emit| {
                 let mut reference = system.map(File::open).transpose()?;
@@ -267,7 +271,7 @@ impl Engine {
             },
             progress,
             language,
-            false,
+            true,
         )
     }
     /// Accept 16 kHz microphone blocks. The caller ends the session by closing
@@ -554,11 +558,19 @@ impl Engine {
     ) -> Result<Transcript> {
         let mut detected = None;
         let mut peak = 0f32;
+        let mut tail = Vec::new();
         let samples = source(&mut |chunk| {
             for v in chunk {
                 peak = peak.max(v.abs());
             }
             detected = self.detector.detect(chunk, &["fa", "en"]);
+            if detected.is_none() && !tail.is_empty() {
+                // A short word can straddle two independent detector windows.
+                tail.extend_from_slice(&chunk[..chunk.len().min(8000)]);
+                detected = self.detector.detect(&tail, &["fa", "en"]);
+            }
+            tail.clear();
+            tail.extend_from_slice(&chunk[chunk.len().saturating_sub(8000)..]);
             detected.is_none()
         })?;
         if keep_unvoiced && samples > 0 && peak <= 0.0001 {
@@ -582,6 +594,7 @@ impl Engine {
         // TinyLID can miss a short phrase entirely or choose the wrong model.
         // Try the other model only on an empty result in automatic mode.
         let other = automatic.then_some(if first == "fa" { "en" } else { "fa" });
+        let mut length = 0;
         for language in std::iter::once(first).chain(other) {
             for beam in [tinyasr::DEFAULT_BEAM, 1] {
                 let (models, _) = self.model(language, if beam == 1 { 1 } else { 3 })?;
@@ -596,6 +609,7 @@ impl Engine {
                     progress(processed as f64 / 16000., &words);
                     true
                 })?;
+                length = count;
                 decoder.finish();
                 words.extend(decoder.flatten());
                 if !words.is_empty() {
@@ -605,7 +619,9 @@ impl Engine {
                     break;
                 }
             }
-            if voiced {
+            // A streaming session can buffer an entire pause. Bound this
+            // extra pass to the maximum length of a dictation.
+            if voiced && length <= 300 * 16000 {
                 // Use the same single-threaded streaming decoder as the live
                 // preview, this time flushing it and retaining only final words.
                 let (models, _) = self.model(language, 1)?;
@@ -637,6 +653,31 @@ impl Engine {
                 accept(session.finish());
                 if !words.is_empty() {
                     return Ok(finished_transcript(language, words, count));
+                }
+            }
+        }
+        if (4000..=16000).contains(&length) {
+            // A subsecond clip can end just before a final decoder frame.
+            // Only replay empty results. The 80 ms tail never reaches disk,
+            // the reported duration, or a successful normal transcription.
+            let mut short = Vec::with_capacity(length + 1280);
+            source(&mut |chunk| {
+                short.extend_from_slice(chunk);
+                short.len() <= length
+            })?;
+            ensure!(short.len() == length, "Audio changed during transcription");
+            short.resize(length + 1280, 0.);
+            for language in std::iter::once(first).chain(other) {
+                let (models, _) = self.model(language, 1)?;
+                let mut decoder =
+                    Transcription::new(models, language, 1).map_err(|e| anyhow!(e))?;
+                decoder.push(&short);
+                let mut words = decoder.by_ref().flatten().collect::<Vec<_>>();
+                decoder.finish();
+                words.extend(decoder.flatten());
+                words.retain(|w| w.start < length as f32 / 16000.);
+                if !words.is_empty() {
+                    return Ok(finished_transcript(language, words, length));
                 }
             }
         }

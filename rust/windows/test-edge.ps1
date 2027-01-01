@@ -7,12 +7,18 @@ New-Item $folder -ItemType Directory | Out-Null
 $page = Join-Path $folder 'field.html'
 @"
 <!doctype html><meta charset="utf-8"><title>$env:BOBNEVIS_TEST_EDGE</title>
-<textarea autofocus></textarea><input type="password">
+<textarea autofocus></textarea><textarea id="second"></textarea><input type="password">
 <script>
 document.querySelector("textarea").oninput = function () {
     if (this.value === "Bobnevis test") {
-        document.querySelector("input").focus();
+        document.getElementById("second").focus();
         document.title = "received-$env:BOBNEVIS_TEST_EDGE";
+    }
+};
+document.getElementById("second").oninput = function () {
+    if (this.value === "Bobnevis test") {
+        document.querySelector("input").focus();
+        document.title = "password-$env:BOBNEVIS_TEST_EDGE";
     }
 };
 </script>

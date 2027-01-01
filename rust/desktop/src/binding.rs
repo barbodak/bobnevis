@@ -41,11 +41,20 @@ pub fn parse(k: &Keystroke) -> Option<HotKey> {
     ) {
         return None;
     }
-    Some(HotKey::new(Some(mods), key))
+    Some(HotKey::new(Some(mods), key)).filter(allowed)
+}
+pub fn allowed(key: &HotKey) -> bool {
+    // The global shortcut must not intercept the paste it sends.
+    !(cfg!(windows) && key.mods == Modifiers::CONTROL && key.key == Code::KeyV)
 }
 impl Desktop {
+    pub fn unbind(&mut self) {
+        if let Some(manager) = self.hotkeys.take() {
+            let _ = manager.unregister(self.binding);
+        }
+    }
     pub fn bind(&mut self, choice: Option<HotKey>) -> Result<()> {
-        self.hotkeys.take();
+        self.unbind();
         self.voice.reset_key();
         let enabled = self.voice.trigger != "off" && std::env::var_os("BOBNEVIS_PREVIEW").is_none();
         let register = |key| {
@@ -86,6 +95,8 @@ fn shortcuts_round_trip() {
         parse(&Keystroke::parse("alt-shift-d").unwrap()),
         Some(default_key())
     );
+    #[cfg(windows)]
+    assert!(parse(&Keystroke::parse("ctrl-v").unwrap()).is_none());
     for s in ["x", "shift-d", "ctrl-escape"] {
         assert!(parse(&Keystroke::parse(s).unwrap()).is_none())
     }

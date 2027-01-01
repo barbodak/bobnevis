@@ -172,6 +172,11 @@ fn finish(raw: &Path, keep: bool) -> Result<PathBuf> {
         len >= 4,
         "صدایی دریافت نشد. پخش صدا در برنامهٔ انتخابی را بررسی کنید."
     );
+    // RIFF chunk length is u32. Never wrap it and delete the source PCM.
+    ensure!(
+        len / 2 <= u64::from(u32::MAX) - 36,
+        "Recording exceeds WAV capacity. Original audio kept."
+    );
     let mut reader = BufReader::new(file);
     let path = raw.with_extension("wav");
     let partial = raw.with_extension("part");
@@ -252,7 +257,14 @@ pub fn record(
         File::create_new(&mic)?;
     }
     db.register_capture(&wav, sheet, title)?;
-    let result = capture(mode, id, &raw, || started(&raw), stop);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        capture(mode, id, &raw, || started(&raw), stop)
+    }))
+    .unwrap_or_else(|_| {
+        Err(anyhow::anyhow!(
+            "The recording device stopped unexpectedly."
+        ))
+    });
     if raw.metadata()?.len() == 0 && (mode != Mode::Both || mic.metadata()?.len() == 0) {
         db.forget_pending(&wav)?;
         std::fs::remove_file(&raw)?;
@@ -395,6 +407,20 @@ fn combined_capture_preserves_both_tracks_for_recognition() -> Result<()> {
     assert!(slots.contains(&3) && slots.contains(&4));
     assert_eq!(t.words.len(), slots.len());
     assert!((hound::WavReader::open(mix)?.duration() as f64 / 16000. - t.duration).abs() < 0.01);
+    std::fs::write(&raw, [])?;
+    assert!(engine.raw_track(&raw, "auto", |_, _| {})?.words.is_empty());
+    assert!(
+        !engine
+            .microphone_track(&mic, &raw, "en", |_, _| {})?
+            .words
+            .is_empty()
+    );
+    std::fs::remove_file(&mic)?;
+    assert!(
+        engine
+            .microphone_track(&mic, &raw, "en", |_, _| {})
+            .is_err()
+    );
     Ok(())
 }
 
@@ -469,7 +495,7 @@ fn saved_microphone_audio_survives_finish_retry_and_import() -> Result<()> {
     )?;
     // The short clip previously returned no words in automatic mode, even
     // though the English model recognized the exact same saved samples.
-    for len in [samples.len(), 4800] {
+    for len in [samples.len(), 4800, 5050, 5100] {
         let wav = dir.join(format!("Recording-{len}.wav"));
         db.register_capture(&wav, None, "")?;
         let raw = wav.with_extension("pcm");
@@ -492,7 +518,7 @@ fn saved_microphone_audio_survives_finish_retry_and_import() -> Result<()> {
         assert_eq!(finish(&raw, true)?, wav);
         assert!(!raw.exists());
         let t = engine.recording_language(&wav, "auto", |_, _| {})?;
-        assert_eq!(t.language, "en");
+        assert_eq!(t.language, "en", "clip length {len}");
         assert!(t.text().to_lowercase().contains("hello"), "{}", t.text());
         assert!((t.duration - len as f64 / 16000.).abs() < 0.001);
         assert!(
@@ -501,6 +527,11 @@ fn saved_microphone_audio_survives_finish_retry_and_import() -> Result<()> {
                 .all(|w| w.start >= 0. && w.end >= w.start && w.end <= t.duration as f32)
         );
         db.failed_capture(&wav)?;
+        drop(db);
+        db = Library::open(&root.join("test.sqlite"))?;
+        let rows = db.recoveries()?;
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].failed && rows[0].path == wav);
         assert!(db.claim_capture(&wav, std::process::id())?);
         recover(&dir, &wav)?;
         let saved = wav.canonicalize()?;

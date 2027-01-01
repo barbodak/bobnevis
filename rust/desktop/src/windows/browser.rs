@@ -104,7 +104,11 @@ impl Drop for Apartment {
     }
 }
 
-fn verify(target: Browser, ready: mpsc::Receiver<()>) -> Option<Browser> {
+fn verify(
+    target: Browser,
+    anchored: mpsc::Sender<()>,
+    ready: mpsc::Receiver<()>,
+) -> Option<Browser> {
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
         let _apartment = Apartment;
@@ -114,7 +118,10 @@ fn verify(target: Browser, ready: mpsc::Receiver<()>) -> Option<Browser> {
         if browser()? != target {
             return None;
         }
-        ready.recv_timeout(Duration::from_secs(30)).ok()?;
+        // The first field must already exist when Finish is pressed. Never
+        // acquire it for the first time while waiting for the transcript.
+        anchored.send(()).ok()?;
+        ready.recv_timeout(Duration::from_secs(330)).ok()?;
         // Never send Alt+Shift+Ctrl+V when the stop shortcut is still held.
         let deadline = Instant::now() + Duration::from_millis(650);
         while !released() {
@@ -132,23 +139,32 @@ fn verify(target: Browser, ready: mpsc::Receiver<()>) -> Option<Browser> {
 }
 
 pub struct Pending {
+    anchored: mpsc::Receiver<()>,
     ready: mpsc::Sender<()>,
     result: mpsc::Receiver<Browser>,
 }
 impl Pending {
     pub fn capture() -> Option<Self> {
         let target = browser()?;
+        let (snapshot, anchored) = mpsc::channel();
         let (ready, wait) = mpsc::channel();
         let (send, result) = mpsc::channel();
         std::thread::Builder::new()
             .name("dictation-focus".into())
             .spawn(move || {
-                if let Some(target) = verify(target, wait) {
+                if let Some(target) = verify(target, snapshot, wait) {
                     let _ = send.send(target);
                 }
             })
             .ok()?;
-        Some(Self { ready, result })
+        Some(Self {
+            anchored,
+            ready,
+            result,
+        })
+    }
+    pub fn anchored(&self) -> bool {
+        self.anchored.try_recv().is_ok()
     }
     // A slow or unresponsive provider can only cause a clipboard fallback.
     // The worker has no access to the transcript and never generates input.
@@ -158,17 +174,13 @@ impl Pending {
     }
 }
 
+pub fn clipboard_sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
 impl Browser {
-    pub fn paste(self, text: &str, cx: &mut gpui::App) -> bool {
-        if text.contains('\0') || browser() != Some(self) || !released() {
-            return false;
-        }
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
-        let seq = unsafe { GetClipboardSequenceNumber() };
-        if seq == 0 || cx.read_from_clipboard().and_then(|v| v.text()).as_deref() != Some(text) {
-            return false;
-        }
-        self.paste_keys(seq)
+    pub fn paste(self, seq: u32) -> bool {
+        seq != 0 && self.paste_keys(seq)
     }
 
     fn paste_keys(self, seq: u32) -> bool {
@@ -231,19 +243,36 @@ fn edge_field() {
         );
         std::thread::sleep(Duration::from_millis(100));
     };
-    let validated = loop {
-        if let Some(b) = Pending::capture().and_then(Pending::validate) {
-            break b;
+    let snapshot = || loop {
+        if let Some(pending) = Pending::capture()
+            && pending
+                .anchored
+                .recv_timeout(Duration::from_secs(2))
+                .is_ok()
+        {
+            break pending;
         }
         assert!(Instant::now() < deadline, "No editable Edge caret");
         std::thread::sleep(Duration::from_millis(150));
     };
+    // Hold one pending target across a focus switch within the same HWND.
+    let old = snapshot();
+    let validated = snapshot().validate().unwrap();
     assert!(validated == target && title(target).contains(&nonce));
-    assert!(validated.paste_keys(unsafe { GetClipboardSequenceNumber() }));
+    assert!(!validated.paste(clipboard_sequence().wrapping_add(1)));
+    assert!(validated.paste(clipboard_sequence()));
     while !title(target).contains("received-") {
         assert!(Instant::now() < deadline, "Paste did not reach Edge");
         std::thread::sleep(Duration::from_millis(100));
     }
-    // The test page focuses a password field after accepting the paste.
+    assert!(old.validate().is_none(), "Accepted a different Edge field");
+    let other = snapshot().validate().unwrap();
+    assert!(other == target && title(target).contains(&nonce));
+    assert!(other.paste(clipboard_sequence()));
+    while !title(target).contains("password-") {
+        assert!(Instant::now() < deadline, "Second paste did not reach Edge");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The test page focuses a password field after the second paste.
     assert!(Pending::capture().and_then(Pending::validate).is_none());
 }

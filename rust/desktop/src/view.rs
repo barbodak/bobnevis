@@ -295,7 +295,7 @@ impl Desktop {
                             .justify_center()
                             .gap_1()
                             .text_color(rgb(palette().accent))
-                            .when_some(self.denied, |d, kind| {
+                            .when_some(self.denied.filter(|&kind| cfg!(target_os = "macos") || (cfg!(windows) && kind == 1)), |d, kind| {
                                 d.child(
                                     button(
                                         "allow-source",
@@ -306,7 +306,9 @@ impl Desktop {
                                         },
                                     )
                                     .on_click(
-                                        move |_, _, _| {
+                                        move |_, _, _cx| {
+                                            #[cfg(windows)]
+                                            _cx.open_url("ms-settings:privacy-microphone");
                                             #[cfg(target_os = "macos")]
                                             editor::permission(kind);
                                             #[cfg(not(target_os = "macos"))]

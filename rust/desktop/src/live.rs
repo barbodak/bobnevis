@@ -78,10 +78,17 @@ impl Live {
                         if done.load(Ordering::Acquire) {
                             return None;
                         }
-                        let mut end = primary.get_ref().metadata().ok()?.len();
-                        if let Some(track) = &mic {
-                            end = end.min(track.get_ref().metadata().ok()?.len());
-                        }
+                        let primary_end = primary.get_ref().metadata().ok()?.len();
+                        let mic_end = match &mic {
+                            Some(track) => track.get_ref().metadata().ok()?.len(),
+                            None => primary_end,
+                        };
+                        // WASAPI can stop delivering loopback buffers during
+                        // silence. Allow 320 ms of skew, then preview whichever
+                        // track is available. The saved files remain untouched.
+                        let end = primary_end
+                            .min(mic_end)
+                            .max(primary_end.max(mic_end).saturating_sub(2 * BLOCK));
                         // A slow decode or waking from sleep must not permanently
                         // stop the live feed. Catch up on both tracks at the same sample.
                         const BLOCK: u64 = 10_240; // 160 ms of mono f32 at 16 kHz
@@ -99,9 +106,17 @@ impl Live {
                         }
                         let mut buf = [0; BLOCK as usize];
                         let mut aux = [0; BLOCK as usize];
-                        primary.read_exact(&mut buf).ok()?;
+                        let next = |track: &mut BufReader<File>, len: u64, buf: &mut [u8]| {
+                            let available = len.saturating_sub(read).min(BLOCK) as usize / 4 * 4;
+                            track.read_exact(&mut buf[..available]).ok()?;
+                            if available < buf.len() {
+                                track.seek(SeekFrom::Start(read + BLOCK)).ok()?;
+                            }
+                            Some(())
+                        };
+                        next(&mut primary, primary_end, &mut buf)?;
                         if let Some(track) = &mut mic {
-                            track.read_exact(&mut aux).ok()?;
+                            next(track, mic_end, &mut aux)?;
                             if enabled.load(Ordering::Acquire) {
                                 echo.clean(&buf, &mut aux);
                             }
@@ -465,29 +480,49 @@ fn last_lines(
     }
     lines.into()
 }
-pub fn owner_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        unsafe extern "C" {
-            fn kill(pid: i32, sig: i32) -> i32;
-        }
-        pid > 0 && unsafe { kill(pid as i32, 0) } == 0
-    }
-    #[cfg(windows)]
-    {
-        // The per-library instance lock is already held.
-        pid == std::process::id()
-    }
-    #[cfg(not(any(windows, unix)))]
-    {
-        let _ = pid;
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Capture, last_lines};
+    use crate::{Arc, Engine, Mutex, Result, recognize};
+    #[test]
+    #[ignore = "uses the staged speech models"]
+    fn speech_worker_can_retry_after_a_panic() {
+        let worker: Arc<Mutex<Option<Engine>>> = Arc::default();
+        let result: Result<()> = recognize(worker.clone(), |_| panic!("simulated decoder failure"));
+        assert!(result.is_err());
+        assert!(worker.lock().unwrap().is_none());
+        recognize(worker, |_| Ok(())).unwrap();
+    }
+
+    #[test]
+    fn idle_loopback_does_not_block_the_microphone() -> anyhow::Result<()> {
+        use super::{Duration, Event, Live, SpeechLanguage};
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("live.pcm");
+        std::fs::write(&path, [])?;
+        std::fs::write(
+            path.with_extension("mic"),
+            0.2_f32.to_le_bytes().repeat(16000),
+        )?;
+        let (events, rx) = async_channel::unbounded();
+        let _live = Live::stream(
+            path,
+            false,
+            SpeechLanguage::English,
+            events,
+            Default::default(),
+        );
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            if let Ok(Event::Level(_, level)) = rx.try_recv()
+                && level > 0.
+            {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        anyhow::bail!("microphone preview stalled during loopback silence")
+    }
 
     #[test]
     #[ignore = "requires staged speech models and the local fixture"]

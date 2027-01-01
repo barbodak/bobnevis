@@ -170,7 +170,17 @@ impl Desktop {
                 cx.notify()
             }))
             .on_action(cx.listener(|s, _: &Sources, _, cx| s.sources(None, cx)))
+            .capture_key_up(cx.listener(|s, event: &KeyUpEvent, _, _| {
+                if event.keystroke.key.eq_ignore_ascii_case("r")
+                    || !event.keystroke.modifiers.control
+                {
+                    s.record_key_down = false;
+                }
+            }))
             .on_action(cx.listener(|s, _: &ToggleRecording, _, cx| {
+                if !cfg!(target_os = "macos") && std::mem::replace(&mut s.record_key_down, true) {
+                    return;
+                }
                 s.record(cx);
                 cx.notify()
             }))

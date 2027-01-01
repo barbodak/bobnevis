@@ -140,6 +140,7 @@ struct Desktop {
     file: Option<FileJob>,
     queue: std::collections::VecDeque<FileJob>,
     retry_owned: bool,
+    retry_generation: Option<i64>,
     root: PathBuf,
     db: Library,
     history: Vec<Entry>,
@@ -163,6 +164,7 @@ struct Desktop {
     live_preview: bool,
     resume: std::collections::VecDeque<PathBuf>,
     recording_since: Option<std::time::Instant>,
+    record_key_down: bool,
     limit_secs: u64,
     language: String,
     draft_title: String,
@@ -234,14 +236,23 @@ fn recognize<T>(
     engine: Arc<Mutex<Option<Engine>>>,
     action: impl FnOnce(&mut Engine) -> Result<T>,
 ) -> Result<T> {
-    let mut slot = engine
-        .lock()
-        .map_err(|_| anyhow::anyhow!("Speech worker unavailable"))?;
+    let mut slot = engine.lock().unwrap_or_else(|mut error| {
+        **error.get_mut() = None;
+        engine.clear_poison();
+        error.into_inner()
+    });
     if slot.is_none() {
         *slot = Some(Engine::load(models_dir())?);
     }
-    action(slot.as_mut().unwrap())
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| action(slot.as_mut().unwrap()))) {
+        Ok(result) => result,
+        Err(_) => {
+            *slot = None;
+            anyhow::bail!("Speech processing stopped unexpectedly. Please retry.")
+        }
+    }
 }
+
 impl Desktop {
     fn new(root: PathBuf, db: Library, cx: &mut Context<Self>) -> Self {
         let (events, rx) = async_channel::unbounded();
@@ -279,6 +290,7 @@ impl Desktop {
             .ok()
             .flatten()
             .and_then(|v| v.parse().ok())
+            .filter(binding::allowed)
             .unwrap_or_else(binding::default_key);
         let hotkeys = if std::env::var_os("BOBNEVIS_PREVIEW").is_some()
             || db.preference("trigger").ok().flatten().as_deref() == Some("off")
@@ -334,6 +346,7 @@ impl Desktop {
             resume: Default::default(),
             capture: None,
             recording_since: None,
+            record_key_down: false,
             limit_secs: db
                 .preference("duration")
                 .ok()
@@ -347,6 +360,7 @@ impl Desktop {
                 .flatten()
                 .unwrap_or("auto".into()),
             retry_owned: false,
+            retry_generation: None,
             root,
             db,
             history,
@@ -397,9 +411,9 @@ impl Desktop {
         }
         if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
             for path in app.db.pending().unwrap_or_default().iter().rev() {
-                if let Ok(Some((_, _, pid, false))) = app.db.capture_info(path)
-                    && !live::owner_alive(pid)
-                {
+                // The exclusive library lock is already held. A process using
+                // the previous PID after a restart is not the previous owner.
+                if let Ok(Some((_, _, _, false))) = app.db.capture_info(path) {
                     app.resume.push_back(path.clone());
                 }
             }
@@ -461,6 +475,7 @@ impl Desktop {
                             !self.db.has_capture_for(sheet)?,
                             "Recover pending recordings first"
                         );
+                        #[cfg(target_os = "macos")]
                         for e in self.history.iter().filter(|e| {
                             e.sheet == sheet && e.recording && !e.archived && e.path.exists()
                         }) {
@@ -797,11 +812,12 @@ impl Desktop {
                 self.recording_since = None;
                 self.stop = None;
                 self.busy = false;
-                if result.is_err() {
-                    self.capture = None;
-                }
                 if let Err(e) = &result {
+                    self.retry_generation = self.capture.as_ref().map(|c| c.target.generation);
+                    let path = self.capture.take().and_then(|capture| capture.path);
                     self.pending = self.db.recoveries()?;
+                    self.retry = path.filter(|path| self.pending.iter().any(|r| r.path == *path));
+                    self.retry_owned = self.retry.is_some();
                     self.next_file();
                     let reason = e.to_string().to_lowercase();
                     if reason.contains("اجازه")
@@ -864,6 +880,8 @@ impl Desktop {
                 if self.retry_owned
                     && let Some(path) = &self.retry
                 {
+                    self.retry_generation = captured.as_ref().map(|c| c.target.generation)
+                        .or_else(|| job.as_ref().map(|j| j.target.generation));
                     self.db.failed_capture(path)?;
                     self.pending = self.db.recoveries()?;
                 } else if let Some(job) = job
@@ -1074,7 +1092,13 @@ impl Desktop {
             .as_ref()?
             .ordered_marker_word(seconds, &self.order)
     }
+    fn stop_recovery_player(&mut self) {
+        if self.org.recovery_player.take().is_some() {
+            self.player = None;
+        }
+    }
     fn switch_sheet(&mut self, e: Entry) {
+        self.stop_recovery_player();
         if self.current.as_ref().is_some_and(|active| active.id == e.id) {
             self.org.pane = Pane::Project;
             self.close_edit();
@@ -1144,7 +1168,11 @@ impl Desktop {
                 let row = self.pending.iter().find(|r| r.path == path);
                 Target {
                     sheet: row.and_then(|r| r.sheet),
-                    generation: -1,
+                    generation: if self.retry.as_ref() == Some(&path) {
+                        self.retry_generation.unwrap_or(-1)
+                    } else {
+                        -1
+                    },
                     title: row.map(|r| r.title.clone()).unwrap_or_default(),
                     tags: vec![],
                 }
@@ -1173,9 +1201,15 @@ impl Desktop {
         }
         self.busy = true;
         if owned {
+            if self.pending.iter().any(|row| {
+                Some(row.id) == self.org.recovery_player && row.path == path
+            }) {
+                self.stop_recovery_player();
+            }
             self.pending.retain(|row| row.path != path);
         }
         self.progress = Some(timeline::Progress::new(&path, owned));
+        self.retry_generation = None;
         self.retry = owned.then(|| path.clone());
         self.retry_owned = owned;
         let (tx, engine, db) = (
@@ -1184,14 +1218,10 @@ impl Desktop {
             self.root.join("library.sqlite"),
         );
         std::thread::spawn(move || {
-            let result = (|| {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut library = Library::open(&db)?;
                 let (parent, draft_title) =
                     if owned && let Some((sheet, title, pid, _)) = library.capture_info(&path)? {
-                        anyhow::ensure!(
-                            pid == std::process::id() || !live::owner_alive(pid),
-                            "Recording in use"
-                        );
                         anyhow::ensure!(library.claim_capture(&path, pid)?, "Recording in use");
                         (sheet, title)
                     } else if owned {
@@ -1223,25 +1253,13 @@ impl Desktop {
                         let _ = tx.try_send(Event::Progress(seconds, timeline::tail(words), total));
                     };
                     if dual {
-                        let a = e.raw_track(&raw, &language, |s, w| report(s * 0.5, w));
+                        // Commit only after both routes succeeded. A quiet
+                        // route is valid, an unreadable one must stay retryable.
+                        let a = e.raw_track(&raw, &language, |s, w| report(s * 0.5, w))?;
                         let b = e.microphone_track(&mic, &raw, &language, |s, w| {
                             report((total.unwrap_or_default() + s) * 0.5, w)
-                        });
-                        let empty = || Transcript {
-                            duration: total.unwrap_or_default(),
-                            words: vec![],
-                            language: language.clone(),
-                        };
-                        match (a, b) {
-                            (Ok(a), Ok(b)) => return Ok(bobnevis_core::writing::combine(a, b)),
-                            (Ok(a), Err(_)) => {
-                                return Ok(bobnevis_core::writing::combine(a, empty()));
-                            }
-                            (Err(_), Ok(b)) => {
-                                return Ok(bobnevis_core::writing::combine(empty(), b));
-                            }
-                            _ => {}
-                        }
+                        })?;
+                        return Ok(bobnevis_core::writing::combine(a, b));
                     }
                     let transcript = if owned && replace.is_none() {
                         e.recording_language(&path, &language, report)?
@@ -1286,7 +1304,7 @@ impl Desktop {
                     }
                 }
                 Ok((entry, t))
-            })();
+            })).unwrap_or_else(|_| Err(anyhow::anyhow!("Transcription stopped unexpectedly. Please retry.")));
             let _ = tx.send_blocking(Event::Loaded(result));
         });
     }
@@ -1403,6 +1421,9 @@ impl Desktop {
         let Some(entry) = &self.current else {
             return Ok(());
         };
+        if self.org.recovery_player.take().is_some() {
+            self.player = None;
+        }
         if let Some(player) = self.player.as_mut() {
             player.toggle(at);
         } else {

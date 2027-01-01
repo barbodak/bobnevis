@@ -197,6 +197,12 @@ fn focused() -> Option<Destination> {
         })
     }
 }
+pub fn app_focused() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    pid == std::process::id()
+}
 pub fn target() -> i32 {
     let dest = focused();
     DEST.with(|v| v.set(dest));

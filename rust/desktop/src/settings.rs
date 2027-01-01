@@ -327,7 +327,7 @@ impl Settings {
                     "limit" => s.org.limit = Some(value.parse()?),
                     "trigger" => {
                         if value == "off" {
-                            s.hotkeys.take();
+                            s.unbind();
                         }
                         s.voice.trigger = value.into();
                         s.voice.reset_key();
@@ -497,20 +497,20 @@ impl Settings {
                         s.apply("size",&(13.+13.*n).round().to_string(),cx);
                     }))).child(crate::i18n::tr("اندازه")))
             .child(div().p_3().text_center().font_family(PLEX).font_weight(app.typeface.weight()).text_size(px(size)).child("امروز یاد گرفتم   ·   A new idea  ۱۲۳")))
-        .when(cfg!(target_os="macos"),|d|d.child(group()
-            .child(div().flex().items_center().justify_between()
-                .child(button("open-audio",crate::i18n::tr("پوشهٔ ضبط‌ها")).on_click(cx.listener(|s,_,_,cx|{
-                    if let Some(owner)=s.owner.upgrade(){cx.open_with_system(&owner.read(cx).root.join("captures"));}
-                })))
-                .child(div().text_sm().child(format!("{} {}",digits(count),if i18n::english(){"recordings"}else{"ضبط"}))))
-            .when(!app.pending.is_empty(),|d|d.child(
+        .when(!app.pending.is_empty(),|d|d.child(group().child(
                 button("unfinished-recordings",if i18n::english(){"Unfinished recordings"}else{"ضبط‌های ناتمام"})
                     .on_click(cx.listener(|s,_,w,cx| {
                         if s.owner.update(cx, |app,cx| {
                             app.panel(Pane::Recovery);
                             cx.notify();
                         }).is_ok() { w.remove_window(); }
-                    }))))
+                    })))))
+        .when(cfg!(target_os="macos"),|d|d.child(group()
+            .child(div().flex().items_center().justify_between()
+                .child(button("open-audio",crate::i18n::tr("پوشهٔ ضبط‌ها")).on_click(cx.listener(|s,_,_,cx|{
+                    if let Some(owner)=s.owner.upgrade(){cx.open_with_system(&owner.read(cx).root.join("captures"));}
+                })))
+                .child(div().text_sm().child(format!("{} {}",digits(count),if i18n::english(){"recordings"}else{"ضبط"}))))
             .child(button("clear-audio",if self.clearing{crate::i18n::tr("تأیید انتقال همهٔ ضبط‌ها به سطل زباله")}else{crate::i18n::tr("پاک کردن صدای ضبط‌ها")}).text_color(rgb(if count==0{palette().muted}else{palette().warning}))
                 .when(count>0,|d|d.on_click(cx.listener(|s,_,_,cx|{
                     if !s.clearing{s.clearing=true;cx.notify();return}
@@ -579,7 +579,7 @@ impl Settings {
                     if s.capturing{s.finish_binding(None,cx);return}
                     if s.owner.update(cx,|app,cx|{
                         if app.dictating(){return false}
-                        app.hotkeys.take();
+                        app.unbind();
                         app.voice.reset_key();
                         cx.notify();
                         true
@@ -1254,7 +1254,7 @@ impl Settings {
                                                             if app.dictating() {
                                                                 return false;
                                                             }
-                                                            app.hotkeys.take();
+                                                            app.unbind();
                                                             app.voice.reset_key();
                                                             cx.notify();
                                                             true

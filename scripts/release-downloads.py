@@ -2,6 +2,8 @@
 """Report GitHub release asset downloads. Runs separately from Bobnevis."""
 
 import json
+from pathlib import Path
+import ssl
 import sys
 from urllib.request import Request, urlopen
 
@@ -14,10 +16,13 @@ ASSETS = {
 
 
 def releases():
+    context = ssl.create_default_context()
+    if sys.platform == "darwin" and not context.get_ca_certs() and Path("/etc/ssl/cert.pem").is_file():
+        context.load_verify_locations("/etc/ssl/cert.pem")
     page = 1
     while True:
         url = f"https://api.github.com/repos/barbodak/bobnevis/releases?per_page=100&page={page}"
-        with urlopen(Request(url, headers={"Accept": "application/vnd.github+json"}), timeout=30) as response:
+        with urlopen(Request(url, headers={"Accept": "application/vnd.github+json"}), timeout=30, context=context) as response:
             batch = json.load(response)
         yield from batch
         if len(batch) < 100:

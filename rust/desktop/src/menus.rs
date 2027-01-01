@@ -563,10 +563,17 @@ impl Desktop {
             )
             .group()
             .confirm(
-                local(
-                    "همهٔ بخش‌ها حذف و ضبط‌ها به سطل زباله منتقل می‌شوند. فایل‌های ورودی باقی می‌مانند.",
-                    "Delete all sections? Recordings move to Trash. Imported files are kept.",
-                ),
+                if cfg!(target_os = "macos") {
+                    local(
+                        "همهٔ بخش‌ها حذف و ضبط‌ها به سطل زباله منتقل می‌شوند. فایل‌های ورودی باقی می‌مانند.",
+                        "Delete all sections? Recordings move to Trash. Imported files are kept.",
+                    )
+                } else {
+                    local(
+                        "همهٔ بخش‌ها حذف شوند؟ ضبط‌ها و فایل‌های ورودی روی دستگاه باقی می‌مانند.",
+                        "Delete all sections? Recordings and imported files stay on disk.",
+                    )
+                },
                 true,
             ),
         ];

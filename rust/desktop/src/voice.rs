@@ -28,6 +28,7 @@ pub struct Voice {
     pub language: SpeechLanguage,
     detected: SpeechLanguage,
     target: i32,
+    target_sheet: Option<(i64, Option<i64>)>,
     #[cfg(windows)]
     browser: Option<crate::windows::browser::Pending>,
     app: String,
@@ -58,7 +59,15 @@ impl Voice {
         };
         Self {
             trigger: pref("trigger", "hybrid"),
-            output: if pref("output", "insert") == "copy" {
+            output: if pref(
+                "output",
+                if cfg!(target_os = "linux") {
+                    "copy"
+                } else {
+                    "insert"
+                },
+            ) == "copy"
+            {
                 "copy".into()
             } else {
                 "insert".into()
@@ -78,6 +87,7 @@ impl Voice {
             language: SpeechLanguage::from_code(&pref("dictation_language", "auto")),
             detected: SpeechLanguage::Auto,
             target: 0,
+            target_sheet: None,
             #[cfg(windows)]
             browser: None,
             app: String::new(),
@@ -196,6 +206,7 @@ impl Desktop {
         cx.notify();
     }
     fn voice_notice(&mut self, stage: Stage, message: String, cx: &mut Context<Self>) {
+        self.release_escape();
         self.voice.stage = stage;
         let success = message == crate::i18n::tr("انجام شد");
         self.voice.message = message;
@@ -226,7 +237,11 @@ impl Desktop {
         self.voice.cancelled = cancel;
         self.voice.stage = Stage::Working;
         self.voice.target = 0;
+        self.voice.target_sheet = None;
         #[cfg(windows)]
+        if cancel
+            || self.voice.output != "insert"
+            || !self.voice.browser.as_ref().is_some_and(|p| p.anchored())
         {
             self.voice.browser = None;
         }
@@ -235,12 +250,24 @@ impl Desktop {
             if self.voice.output == "insert" {
                 self.voice.target = platform::target();
                 #[cfg(windows)]
-                if mic.shortcut && self.voice.target == 0 {
-                    self.voice.browser = crate::windows::browser::Pending::capture();
+                if self.voice.target != 0 {
+                    self.voice.browser = None;
                 }
+                #[cfg(windows)]
+                let local = crate::windows::app_focused();
+                #[cfg(not(any(windows, target_os = "macos")))]
+                let local = cx.active_window().is_some();
                 #[cfg(not(target_os = "macos"))]
-                if !mic.shortcut && self.voice.target == 0 {
+                if local
+                    && !mic.shortcut
+                    && self.voice.target == 0
+                    && self.org.pane == Pane::Project
+                {
                     self.voice.target = -1;
+                }
+                if self.voice.target == -1 && self.org.pane == Pane::Project {
+                    self.voice.target_sheet =
+                        Some((self.generation, self.current.as_ref().map(|e| e.id)));
                 }
             }
         }
@@ -287,6 +314,14 @@ impl Desktop {
         self.voice.preview.clear();
         self.voice.partial.clear();
         let token = self.voice.token;
+        #[cfg(windows)]
+        {
+            self.voice.browser = if shortcut && self.voice.output == "insert" {
+                crate::windows::browser::Pending::capture()
+            } else {
+                None
+            };
+        }
         let mic = match Microphone::start(shortcut) {
             Ok(m) => m,
             Err(e) => {
@@ -392,7 +427,6 @@ impl Desktop {
         if self.voice.token != token {
             return;
         }
-        self.release_escape();
         self.mic.take();
         self.voice.stream.take();
         if self.voice.cancelled && !self.voice.message.is_empty() {
@@ -434,8 +468,7 @@ impl Desktop {
         }
         self.voice.last = Some(text.clone());
         if self.voice.output == "review" {
-            self.voice.stage = Stage::Review;
-            cx.notify();
+            self.review_voice(cx);
             return;
         }
         let pid = self.voice.target;
@@ -444,10 +477,23 @@ impl Desktop {
         if self.voice.output == "insert"
             && let Some(target) = self.voice.browser.take()
         {
+            // Copy once before the final field check. If another application
+            // changes the clipboard, do not overwrite it or paste stale data.
+            use crate::windows::browser::clipboard_sequence;
+            if !Self::copy_voice(&text, cx) {
+                self.review_voice(cx);
+                return;
+            }
+            let seq = clipboard_sequence();
+            if seq == 0 || cx.read_from_clipboard().and_then(|v| v.text()).as_deref() != Some(&text)
+            {
+                self.review_voice(cx);
+                return;
+            }
             cx.spawn(async move |this, cx| {
-                let target = cx
+                let (target, checked) = cx
                     .background_executor()
-                    .spawn(async move { target.validate() })
+                    .spawn(async move { (target.validate(), Instant::now()) })
                     .await;
                 let _ = this.update(cx, |s, cx| {
                     if s.voice.token != token || !s.voice.working() {
@@ -455,16 +501,22 @@ impl Desktop {
                     }
                     if s.voice.cancelled {
                         s.voice_notice(Stage::Notice, i18n::tr("دیکته لغو شد").into(), cx);
-                        return;
-                    }
-                    let insertion = if s.voice.output == "insert"
-                        && target.is_some_and(|t| t.paste(&text, cx))
+                    } else if seq != clipboard_sequence() {
+                        s.review_voice(cx);
+                    } else if s.voice.output == "insert"
+                        && checked.elapsed() < Duration::from_millis(60)
+                        && target.is_some_and(|t| t.paste(seq))
                     {
-                        Insertion::PasteRequested
+                        s.insertion_notice(Insertion::PasteRequested, text, cx);
+                    } else if seq == clipboard_sequence() {
+                        s.voice_notice(
+                            Stage::Notice,
+                            i18n::tr("کپی شد · برای درج، جای‌گذاری کنید").into(),
+                            cx,
+                        );
                     } else {
-                        Insertion::Failed
-                    };
-                    s.insertion_notice(insertion, text, cx);
+                        s.review_voice(cx);
+                    }
                 });
             })
             .detach();
@@ -475,6 +527,10 @@ impl Desktop {
         } else if pid > 0 {
             platform::insert(pid, &text)
         } else if pid == -1
+            && self.voice.target_sheet
+                == Some((self.generation, self.current.as_ref().map(|e| e.id)))
+            && (cfg!(target_os = "macos")
+                || self.transcript.as_ref().is_none_or(|t| t.words.is_empty()))
             && self.org.pane == Pane::Project
             && !self.busy
             && self.tools.edit == Edit::Closed
@@ -503,6 +559,23 @@ impl Desktop {
         self.insertion_notice(insertion, text, cx);
     }
 
+    fn review_voice(&mut self, cx: &mut Context<Self>) {
+        self.release_escape();
+        self.voice.stage = Stage::Review;
+        cx.notify();
+    }
+
+    fn copy_voice(text: &str, cx: &mut gpui::App) -> bool {
+        if text.contains('\0') {
+            return false;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref()
+            == Some(text)
+    }
+
     fn insertion_notice(
         &mut self,
         insertion: platform::Insertion,
@@ -516,7 +589,15 @@ impl Desktop {
                 crate::i18n::tr("درخواست جای‌گذاری فرستاده شد · متن کپی شد")
             }
             Insertion::Failed => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                #[cfg(target_os = "linux")]
+                if std::env::var_os("WAYLAND_DISPLAY").is_some() && cx.active_window().is_none() {
+                    self.review_voice(cx);
+                    return;
+                }
+                if !Self::copy_voice(&text, cx) {
+                    self.review_voice(cx);
+                    return;
+                }
                 #[cfg(target_os = "macos")]
                 if self.voice.output == "insert" && self.voice.target == 0 && !editor::accessible()
                 {
@@ -845,10 +926,10 @@ impl Render for Panel {
                                         editor::permission(2);
                                     }
                                     Stage::Review => {
-                                        if let Some(text) = &app.voice.last {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                text.clone(),
-                                            ));
+                                        if let Some(text) = &app.voice.last
+                                            && !Desktop::copy_voice(text, cx)
+                                        {
+                                            return;
                                         }
                                     }
                                     _ => return,
