@@ -7,10 +7,19 @@ Bobnevis is a local Persian and English transcription notebook built in Rust and
 Drop audio onto a sheet, dictate a note, play back a word, or export Markdown.
 TinyASR runs offline. Dictation history saves finished text locally by default.
 
-- [Build and use Bobnevis](rust/README.md)
-- [Design and diagrams](rust/plan.html)
-- On macOS, run `scripts/build-release.sh` for `build/Bobnevis.dmg`.
-- For Windows testing, extract the portable x64 ZIP and keep the models beside the executable.
+## Download the desktop preview
+
+[Bobnevis 0.1.0 Preview 1](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1) includes the offline transcription models. These test builds require manual updates.
+
+| Platform | Download | Getting started |
+|---|---|---|
+| macOS 14+ on Apple silicon | [DMG](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-macOS-arm64.dmg) | Drag Bobnevis into Applications. The app is ad hoc signed and has no Apple notarization. |
+| Windows 10/11 x64 | [Portable ZIP](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-Windows-x64.zip) | Extract the entire folder and open `Bobnevis.exe`. [Windows notes](rust/windows/README.md) |
+| Linux x86-64 | [AppImage](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-x86_64.AppImage) | Mark the file executable and run it. [Linux notes](rust/linux/README.md) |
+
+[Build and use Bobnevis](rust/README.md) · [Design and diagrams](rust/plan.html) · [SHA-256 checksums](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
+
+On macOS, run `scripts/build-release.sh` to create `build/Bobnevis.dmg`.
 
 ## Deprecated Swift
 
