@@ -50,23 +50,23 @@ pub struct Palette {
     pub on_accent: u32,
     pub warning: u32,
 }
+// Swift's snow, cream and navy, with a deeper orange for small controls.
 const LIGHT: Palette = Palette {
-    bg: 0xf4f6fb,
-    sidebar: 0xfcfdff,
-    paper: 0xffffff,
+    bg: 0xf7f5f1,
+    sidebar: 0xefebe5,
+    paper: 0xfffdf9,
     raised: 0xffffff,
-    ink: 0x1b1e26,
-    muted: 0x676c79,
-    line: 0xe5e7ee,
-    accent: 0x284ee7,
-    selected: 0xe7edff,
-    hover: 0xeff2fa,
-    active: 0x163bbb,
+    ink: 0x1c2340,
+    muted: 0x646577,
+    line: 0xded8d0,
+    accent: 0xb54912,
+    selected: 0xf4dcd4,
+    hover: 0xe7e4df,
+    active: 0x953807,
     inverted: 0x33394d,
     on_accent: 0xffffff,
-    warning: 0xc73838,
+    warning: 0xbf343a,
 };
-// Dark tokens match App/Design/Theme.swift.
 const NIGHT: Palette = Palette {
     bg: 0x141a2e,
     sidebar: 0x0f1426,
@@ -76,13 +76,16 @@ const NIGHT: Palette = Palette {
     muted: 0xb0afbb,
     line: 0x2c3558,
     accent: 0xf0732f,
-    selected: 0x2b3456,
-    hover: 0x303b60,
+    selected: 0x3c3040,
+    hover: 0x29324d,
     active: 0xff924f,
     inverted: 0xf8cfb4,
     on_accent: 0x141a2e,
     warning: 0xe5484d,
 };
+pub fn dark() -> bool {
+    DARK.get()
+}
 pub fn palette() -> &'static Palette {
-    if DARK.get() { &NIGHT } else { &LIGHT }
+    if dark() { &NIGHT } else { &LIGHT }
 }

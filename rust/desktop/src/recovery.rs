@@ -218,7 +218,7 @@ impl Desktop {
                             .py_1()
                             .when(!i18n::english(), |d| d.flex_row_reverse())
                             .when(selected, |d| d.bg(rgb(palette().selected)))
-                            .hover(|s| s.bg(rgb(palette().hover)))
+                            .when(!selected, |d| d.hover(|s| s.bg(rgb(palette().hover))))
                             .child(
                                 icon(if selected {
                                     "check"
