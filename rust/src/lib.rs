@@ -16,6 +16,40 @@ use std::{
 pub use tinyasr::Word;
 use tinyasr::{Files, Models, Transcription, lid};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpeechLanguage {
+    #[default]
+    Auto,
+    English,
+    Persian,
+}
+
+impl SpeechLanguage {
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "en" => Self::English,
+            "fa" => Self::Persian,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::English => "en",
+            Self::Persian => "fa",
+        }
+    }
+}
+
+// One ordered stream keeps user choices at the correct point in the audio,
+// even when the recognizer is still processing an earlier block.
+pub enum DictationInput {
+    Audio(Vec<f32>),
+    Pause,
+    Select(SpeechLanguage),
+}
+
 pub struct Engine {
     directory: PathBuf,
     detector: lid::Model,
@@ -115,7 +149,7 @@ impl Engine {
             recognizer: None,
         })
     }
-    fn model(&mut self, lang: &str, threads: usize) -> Result<&Models> {
+    fn model(&mut self, lang: &str, threads: usize) -> Result<(&Models, &lid::Model)> {
         if self
             .recognizer
             .as_ref()
@@ -139,7 +173,7 @@ impl Engine {
             model.set_threads(threads);
             *active = threads;
         }
-        Ok(model)
+        Ok((model, &self.detector))
     }
     pub fn file(&mut self, path: &Path) -> Result<Transcript> {
         self.file_progress(path, |_, _| {})
@@ -157,7 +191,18 @@ impl Engine {
         language: &str,
         progress: impl FnMut(f64, &[Word]),
     ) -> Result<Transcript> {
-        self.run(|emit| audio::decode(path, emit), progress, language)
+        self.run(|emit| audio::decode(path, emit), progress, language, false)
+    }
+
+    /// Keep a finished recording as a playable section even if it has no speech.
+    /// Decoding, model and empty-stream errors must still reach recovery.
+    pub fn recording_language(
+        &mut self,
+        path: &Path,
+        language: &str,
+        progress: impl FnMut(f64, &[Word]),
+    ) -> Result<Transcript> {
+        self.run(|emit| audio::decode(path, emit), progress, language, true)
     }
     pub fn raw_track(
         &mut self,
@@ -222,6 +267,7 @@ impl Engine {
             },
             progress,
             language,
+            false,
         )
     }
     /// Accept 16 kHz microphone blocks. The caller ends the session by closing
@@ -232,7 +278,41 @@ impl Engine {
         language: &str,
         preview: impl FnMut(&[Word], &[Word]),
     ) -> Result<String> {
-        self.stream(blocks, language, false, preview)
+        let mut preview = preview;
+        self.live_interactive(
+            blocks.into_iter().map(DictationInput::Audio),
+            SpeechLanguage::from_code(language),
+            |_, stable, partial| preview(stable, partial),
+        )
+    }
+
+    /// Recheck the language between phrases and during continuous speech.
+    /// Manual choices are ordered with the audio and disable both checks.
+    pub fn live_interactive(
+        &mut self,
+        input: impl IntoIterator<Item = DictationInput>,
+        mut mode: SpeechLanguage,
+        mut preview: impl FnMut(SpeechLanguage, &[Word], &[Word]),
+    ) -> Result<String> {
+        let mut input = input.into_iter().peekable();
+        let mut words = Vec::new();
+        let mut replay = None;
+        while replay.is_some() || input.peek().is_some() {
+            self.stream_part(
+                &mut input,
+                &mut mode,
+                false,
+                &mut words,
+                &mut preview,
+                &mut replay,
+            )?;
+        }
+        Ok(Transcript {
+            language: mode.code().into(),
+            words,
+            duration: 0.,
+        }
+        .text())
     }
 
     /// Recording owns the full audio. Only the most recent words are needed here.
@@ -240,44 +320,97 @@ impl Engine {
         &mut self,
         blocks: impl IntoIterator<Item = Vec<f32>>,
         language: &str,
-        preview: impl FnMut(&[Word], &[Word]),
+        mut preview: impl FnMut(&[Word], &[Word]),
     ) -> Result<()> {
-        self.stream(blocks, language, true, preview).map(drop)
+        self.preview_interactive(
+            blocks.into_iter().map(DictationInput::Audio),
+            SpeechLanguage::from_code(language),
+            |_, stable, partial| preview(stable, partial),
+        )
     }
 
-    fn stream(
+    /// Keep a single-threaded preview decoder separate from the saved audio.
+    pub fn preview_interactive(
         &mut self,
-        blocks: impl IntoIterator<Item = Vec<f32>>,
-        language: &str,
+        input: impl IntoIterator<Item = DictationInput>,
+        mut mode: SpeechLanguage,
+        mut preview: impl FnMut(SpeechLanguage, &[Word], &[Word]),
+    ) -> Result<()> {
+        let mut input = input.into_iter().peekable();
+        let mut replay = None;
+        while replay.is_some() || input.peek().is_some() {
+            self.stream_part(
+                &mut input,
+                &mut mode,
+                true,
+                &mut Vec::new(),
+                &mut preview,
+                &mut replay,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn stream_part(
+        &mut self,
+        input: &mut impl Iterator<Item = DictationInput>,
+        mode: &mut SpeechLanguage,
         low_cpu: bool,
-        mut preview: impl FnMut(&[Word], &[Word]),
-    ) -> Result<String> {
+        final_words: &mut Vec<Word>,
+        preview: &mut impl FnMut(SpeechLanguage, &[Word], &[Word]),
+        replay: &mut Option<(SpeechLanguage, Vec<f32>)>,
+    ) -> Result<()> {
+        use DictationInput::{Audio, Pause, Select};
+        use SpeechLanguage::Auto;
         use tinyasr::{Event, Session};
-        let mut blocks = blocks.into_iter();
         let mut lead = Vec::new();
         let mut next_probe = 24000;
-        let lang = if matches!(language, "fa" | "en") {
-            language.to_owned()
+        let mut ended = false;
+        let mut paused = false;
+        let (lang, indicated) = if let Some((language, samples)) = replay.take() {
+            lead = samples;
+            (language, language)
         } else {
             loop {
-                let more = if let Some(chunk) = blocks.next() {
-                    lead.extend(chunk);
-                    true
-                } else {
-                    false
-                };
-                if more && lead.len() < next_probe {
-                    continue;
+                match input.next() {
+                    Some(Select(language)) => *mode = language,
+                    Some(Audio(chunk)) => lead.extend(chunk),
+                    Some(Pause) if *mode != Auto => continue,
+                    Some(Pause) => {
+                        paused = true;
+                        ended = true;
+                    }
+                    None => ended = true,
                 }
                 if lead.is_empty() {
-                    return Ok(String::new());
+                    if ended {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                if *mode != Auto {
+                    break (*mode, *mode);
+                }
+                if !ended && lead.len() < next_probe {
+                    continue;
                 }
                 let recent = &lead[lead.len().saturating_sub(80000)..];
-                if let Some((code, _)) = self.detector.detect(recent, &["fa", "en"]) {
-                    break code;
-                }
-                if !more {
-                    break "fa".to_owned();
+                if let Some((code, confidence)) = self.detector.detect(recent, &["fa", "en"]) {
+                    let best = SpeechLanguage::from_code(&code);
+                    // TinyLID always picks one candidate, even for unsupported speech.
+                    // Give a weak result more context before starting the decoder.
+                    if confidence >= 0.1 {
+                        break (best, best);
+                    }
+                    if ended || recent.len() >= 40000 {
+                        break (best, Auto);
+                    }
+                } else if ended {
+                    if !lead.iter().any(|sample| sample.abs() > 0.0001) {
+                        return Ok(());
+                    }
+                    // Preserve short utterances missed by VAD without indicating a match.
+                    break (SpeechLanguage::Persian, Auto);
                 }
                 if lead.len() > 80000 {
                     lead.drain(..lead.len() - 80000);
@@ -285,18 +418,21 @@ impl Engine {
                 next_probe = lead.len() + 16000;
             }
         };
-        let model = self.model(&lang, if low_cpu { 1 } else { 3 })?;
+        preview(indicated, final_words, &[]);
+        let (model, detector) = self.model(lang.code(), if low_cpu { 1 } else { 3 })?;
         let options = tinyasr::Options {
             low_cpu,
             ..Default::default()
         };
-        let mut session = Session::new(model, &lang, options).map_err(|e| anyhow!(e))?;
-        let mut final_words = Vec::new();
+        let mut session = Session::new(model, lang.code(), options).map_err(|e| anyhow!(e))?;
+        let committed_before = final_words.len();
         let mut partial = Vec::new();
-        let mut accept = |batch: Vec<Event>| {
-            if batch.is_empty() {
+        let mut last_indicated = indicated;
+        let mut accept = |batch: Vec<Event>, indicated| {
+            if batch.is_empty() && last_indicated == indicated {
                 return;
             }
+            last_indicated = indicated;
             for event in batch {
                 match event {
                     Event::Commit(words) => {
@@ -304,7 +440,8 @@ impl Engine {
                         partial.clear();
                     }
                     Event::Replace(words) => {
-                        final_words = words;
+                        final_words.truncate(committed_before);
+                        final_words.extend(words);
                         partial.clear();
                     }
                     Event::Partial { mut open, tail } => {
@@ -317,24 +454,79 @@ impl Engine {
             if low_cpu && final_words.len() > 512 {
                 final_words.drain(..final_words.len() - 512);
             }
-            preview(&final_words, &partial);
+            preview(indicated, final_words, &partial);
         };
-        for block in std::iter::once(lead).chain(blocks) {
+        let mut push = |block: &[f32], indicated| {
             for chunk in block.chunks(4000) {
-                accept(session.push(chunk))
+                accept(session.push(chunk), indicated);
+            }
+        };
+        push(&lead, indicated);
+        let mut indicated = indicated;
+        let mut fed = lead.len();
+        const WINDOW: usize = 38400; // 2.4 s at 16 kHz
+        const STEP: usize = 12800; // 800 ms
+        let mut check_at = fed + STEP;
+        if !ended {
+            for item in input {
+                match item {
+                    Audio(block) if *mode != Auto => push(&block, indicated),
+                    Audio(block) => {
+                        lead.extend_from_slice(&block);
+                        fed += block.len();
+                        if fed < check_at || lead.len() < WINDOW {
+                            push(&block, indicated);
+                            continue;
+                        }
+                        lead.drain(..lead.len() - WINDOW);
+                        check_at = fed + STEP;
+                        // Require a stronger match to change decoders than to
+                        // identify a new phrase. Uncertain speech has no badge.
+                        indicated = Auto;
+                        if let Some((code, confidence)) = detector.detect(&lead, &["fa", "en"]) {
+                            let language = SpeechLanguage::from_code(&code);
+                            if language != lang && confidence >= 0.25 {
+                                if block.len() > WINDOW {
+                                    push(&block[..block.len() - WINDOW], lang);
+                                }
+                                *replay = Some((language, lead));
+                                break;
+                            }
+                            if language == lang && confidence >= 0.1 {
+                                indicated = lang;
+                            }
+                        }
+                        push(&block, indicated);
+                    }
+                    Pause if *mode == Auto => {
+                        paused = true;
+                        break;
+                    }
+                    Pause => (),
+                    Select(language) => {
+                        *mode = language;
+                        if language != lang {
+                            break;
+                        }
+                    }
+                }
             }
         }
-        // Stopping the preview immediately frees the engine for the full pass.
-        if low_cpu {
-            return Ok(String::new());
+        if !low_cpu {
+            accept(session.finish(), indicated);
+            if let Some((_, samples)) = replay.as_ref() {
+                // Words are timed from this decoder's start. Re-decode the switch
+                // window in the new language without keeping two copies of it.
+                let boundary = (fed - samples.len()) as f32 / 16000.;
+                let keep = final_words[committed_before..]
+                    .partition_point(|word| (word.start + word.end) * 0.5 < boundary);
+                final_words.truncate(committed_before + keep);
+            }
         }
-        accept(session.finish());
-        Ok(Transcript {
-            language: lang,
-            words: final_words,
-            duration: 0.,
+        if paused {
+            preview(Auto, final_words, &[]);
         }
-        .text())
+        Ok(())
     }
     pub fn dictation(&mut self, audio: &[f32]) -> Result<Transcript> {
         self.run(
@@ -348,6 +540,7 @@ impl Engine {
             },
             |_, _| {},
             "auto",
+            false,
         )
     }
     // A replayable source keeps memory bounded for long classes. The detection
@@ -357,16 +550,24 @@ impl Engine {
         source: impl Fn(&mut dyn FnMut(&[f32]) -> bool) -> Result<usize>,
         mut progress: impl FnMut(f64, &[Word]),
         language_hint: &str,
+        keep_unvoiced: bool,
     ) -> Result<Transcript> {
         let mut detected = None;
         let mut peak = 0f32;
-        source(&mut |chunk| {
+        let samples = source(&mut |chunk| {
             for v in chunk {
                 peak = peak.max(v.abs());
             }
             detected = self.detector.detect(chunk, &["fa", "en"]);
             detected.is_none()
         })?;
+        if keep_unvoiced && samples > 0 && peak <= 0.0001 {
+            return Ok(Transcript {
+                language: language_hint.into(),
+                words: vec![],
+                duration: samples as f64 / 16000.,
+            });
+        }
         ensure!(
             peak > 0.0001,
             "The recording is silent. Check the selected audio source."
@@ -377,7 +578,7 @@ impl Engine {
         } else {
             detected.map(|v| v.0).unwrap_or_else(|| "fa".into())
         };
-        let models = self.model(&language, 3)?;
+        let (models, _) = self.model(&language, 3)?;
         for beam in [tinyasr::DEFAULT_BEAM, 1] {
             let mut decoder =
                 Transcription::new(models, &language, beam).map_err(|e| anyhow!(e))?;
@@ -393,7 +594,7 @@ impl Engine {
             decoder.finish();
             words.extend(decoder.flatten());
             let duration = count as f64 / 16000.;
-            if !words.is_empty() {
+            if !words.is_empty() || (keep_unvoiced && count > 0 && !voiced) {
                 for w in &mut words {
                     w.start = w.start.clamp(0., duration as f32);
                     w.end = w.end.clamp(w.start, duration as f32);
@@ -457,6 +658,65 @@ mod tests {
         );
     }
     #[test]
+    #[ignore = "requires staged speech models and the local fixture"]
+    fn automatic_detection_clears_on_pause_and_manual_selection_takes_priority() {
+        use DictationInput::{Audio, Pause, Select};
+        use SpeechLanguage::{Auto, English, Persian};
+        let path = Path::new("../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav");
+        let mut engine = Engine::load(models_dir()).unwrap();
+        let mut audio = Vec::new();
+        audio::decode(path, |chunk| {
+            audio.extend_from_slice(chunk);
+            true
+        })
+        .unwrap();
+        let english = engine.live([audio.clone()], "en", |_, _| {}).unwrap();
+        let persian = engine.live([audio.clone()], "fa", |_, _| {}).unwrap();
+        let mut labels = vec![];
+        engine
+            .preview_interactive(
+                [
+                    Audio(audio.clone()),
+                    Select(Persian),
+                    Audio(audio.clone()),
+                    Select(Auto),
+                    Audio(audio.clone()),
+                ],
+                Auto,
+                |lang, _, _| {
+                    if labels.last() != Some(&lang) {
+                        labels.push(lang);
+                    }
+                },
+            )
+            .unwrap();
+        assert_eq!(labels, [English, Persian, English]);
+        let mut changes = vec![];
+        let text = engine
+            .live_interactive(
+                [
+                    Audio(audio.clone()),
+                    Pause,
+                    Select(Persian),
+                    Audio(audio.clone()),
+                    Pause,
+                    Select(Auto),
+                    Audio(audio),
+                    Pause,
+                ],
+                Auto,
+                |lang, _, _| {
+                    if changes.last() != Some(&lang) {
+                        changes.push(lang);
+                    }
+                },
+            )
+            .unwrap();
+        assert_eq!(changes, [English, Auto, Persian, English, Auto]);
+        assert_eq!(text, format!("{english} {persian} {english}"));
+    }
+
+    #[test]
     fn timing() {
         let t = Transcript {
             language: "en".into(),
@@ -510,6 +770,20 @@ mod tests {
         assert_eq!(t.language, "en");
         assert!(t.text().to_lowercase().contains("hello"));
         assert!(t.words.windows(2).all(|p| p[0].start <= p[1].start));
+        let silent = e
+            .run(
+                |emit| {
+                    emit(&[0.; 16000]);
+                    Ok(16000)
+                },
+                |_, _| {},
+                "en",
+                true,
+            )
+            .unwrap();
+        assert!(silent.words.is_empty());
+        assert_eq!(silent.duration, 1.);
+        assert!(e.run(|_| Ok(0), |_, _| {}, "en", true).is_err());
         assert!(
             e.dictation(&[0.; 32000])
                 .unwrap_err()
