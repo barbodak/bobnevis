@@ -1,0 +1,60 @@
+name: Windows release upgrade
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Previous release tag
+        required: true
+      previous_sha256:
+        description: SHA-256 of the previous Windows ZIP
+        required: true
+      candidate:
+        description: New release tag
+        required: true
+      candidate_sha256:
+        description: SHA-256 of the new Windows ZIP
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract and verify both published Windows downloads
+        env:
+          OLD_TAG: ${{ inputs.previous }}
+          OLD_HASH: ${{ inputs.previous_sha256 }}
+          NEW_TAG: ${{ inputs.candidate }}
+          NEW_HASH: ${{ inputs.candidate_sha256 }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Expand-BobnevisRelease($tag, $digest, $folder) {
+            if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$' -or
+                $digest -notmatch '^[a-f0-9]{64}$') { throw 'Expected a version tag and ZIP digest' }
+            $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Bobnevis-Windows-x64.zip"
+            $zip = Join-Path $env:RUNNER_TEMP "$folder.zip"
+            Invoke-WebRequest -Uri $url -OutFile $zip
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $digest) { throw "Wrong ZIP for $tag" }
+            $dest = Join-Path $env:RUNNER_TEMP $folder
+            Expand-Archive -LiteralPath $zip -DestinationPath $dest
+            $app = Join-Path $dest 'Bobnevis'
+            foreach ($line in Get-Content "$app/models.sha256") {
+              $hash, $model = $line -split '\s+'
+              if ((Get-FileHash "$app/models/$model" -Algorithm SHA256).Hash -ne $hash) {
+                throw "Model checksum mismatch for $model in $tag"
+              }
+            }
+          }
+          if ($env:OLD_TAG -eq $env:NEW_TAG) { throw 'Choose two different versions' }
+          Expand-BobnevisRelease $env:OLD_TAG $env:OLD_HASH 'Old preview'
+          Expand-BobnevisRelease $env:NEW_TAG $env:NEW_HASH 'New preview'
+      - name: Open a disposable library with the old and new CLIs
+        run: |
+          python scripts/check-upgrade.py "${env:RUNNER_TEMP}/Old preview/Bobnevis/Bobnevis-CLI.exe" "${env:RUNNER_TEMP}/New preview/Bobnevis/Bobnevis-CLI.exe"

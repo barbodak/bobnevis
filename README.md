@@ -13,15 +13,17 @@ by default. You can turn it off in Settings.
 
 ## Download the desktop preview
 
-[Bobnevis 0.1.0 Preview 1](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1) · Manual updates
+[Bobnevis 0.1.1 Preview 1](https://github.com/barbodak/bobnevis/releases/tag/v0.1.1-preview.1) · Manual updates
 
 | Platform | Download | Getting started |
 |---|---|---|
-| macOS 14+ on Apple silicon | [DMG](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-macOS-arm64.dmg) | Drag Bobnevis into Applications. The app is ad hoc signed and has no Apple notarization. |
-| Windows 10/11 x64 | [Portable ZIP](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-Windows-x64.zip) | Extract the entire folder and open `Bobnevis.exe`. [Windows notes](rust/windows/README.md) |
-| Linux x86-64 | [AppImage](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-x86_64.AppImage) | Mark the file executable and run it. [Linux notes](rust/linux/README.md) |
+| macOS 14+ on Apple silicon | [DMG](https://github.com/barbodak/bobnevis/releases/download/v0.1.1-preview.1/Bobnevis-macOS-arm64.dmg) | Drag Bobnevis into Applications. The app is ad hoc signed and has no Apple notarization. |
+| Windows 10/11 x64 | [Portable ZIP](https://github.com/barbodak/bobnevis/releases/download/v0.1.1-preview.1/Bobnevis-Windows-x64.zip) | Extract the entire folder and open `Bobnevis.exe`. [Windows notes](rust/windows/README.md) |
+| Linux x86-64 | [AppImage 0.1.0](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-x86_64.AppImage) | Mark the file executable and run it. [Linux notes](rust/linux/README.md) |
 
-[Build and use Bobnevis](rust/README.md) · [Design and diagrams](rust/plan.html) · [SHA-256 checksums](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
+[Build and use Bobnevis](rust/README.md) · [Design and diagrams](rust/plan.html) · [Mac and Windows checksums](https://github.com/barbodak/bobnevis/releases/download/v0.1.1-preview.1/SHA256SUMS) · [Linux checksums](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
+
+**Updating from the previous Rust preview?** Quit Bobnevis first. On Mac, use Quit in the menu bar, then drag the new app into Applications and choose Replace. On Windows, extract the full ZIP into a fresh folder and update your shortcuts. Your sheets, recordings, preferences and dictation history are stored separately. Keep imported files in their original locations.
 
 On macOS, run `scripts/build-release.sh` to create `build/Bobnevis.dmg`.
 

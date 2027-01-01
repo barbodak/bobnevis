@@ -14,15 +14,19 @@
 
 ## دانلود نسخهٔ آزمایشی
 
-[باب‌نویس ۰٫۱٫۰، پیش‌نمایش اول](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1) · به‌روزرسانی دستی
+[باب‌نویس ۰٫۱٫۱، پیش‌نمایش اول](https://github.com/barbodak/bobnevis/releases/tag/v0.1.1-preview.1) · به‌روزرسانی دستی
 
 | سیستم‌عامل | دانلود | راه‌اندازی |
 |---|---|---|
-| مک با تراشهٔ اپل و macOS 14 یا جدیدتر | [DMG](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-macOS-arm64.dmg) | برنامه را به پوشهٔ Applications بکشید. این نسخه هنوز تأییدیهٔ اپل را ندارد. |
-| ویندوز ۱۰ یا ۱۱، ۶۴ بیتی | [ZIP](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-Windows-x64.zip) | همهٔ فایل‌ها را از حالت فشرده خارج کنید و `Bobnevis.exe` را اجرا کنید. [راهنمای ویندوز](rust/windows/README.md) |
-| لینوکس x86-64 | [AppImage](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-x86_64.AppImage) | به فایل مجوز اجرا بدهید و آن را باز کنید. [راهنمای لینوکس](rust/linux/README.md) |
+| مک با تراشهٔ اپل و macOS 14 یا جدیدتر | [DMG](https://github.com/barbodak/bobnevis/releases/download/v0.1.1-preview.1/Bobnevis-macOS-arm64.dmg) | برنامه را به پوشهٔ Applications بکشید. این نسخه هنوز تأییدیهٔ اپل را ندارد. |
+| ویندوز ۱۰ یا ۱۱، ۶۴ بیتی | [ZIP](https://github.com/barbodak/bobnevis/releases/download/v0.1.1-preview.1/Bobnevis-Windows-x64.zip) | همهٔ فایل‌ها را از حالت فشرده خارج کنید و `Bobnevis.exe` را اجرا کنید. [راهنمای ویندوز](rust/windows/README.md) |
+| لینوکس x86-64 | [AppImage 0.1.0](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-x86_64.AppImage) | به فایل مجوز اجرا بدهید و آن را باز کنید. [راهنمای لینوکس](rust/linux/README.md) |
 
-[راهنمای ساخت و استفاده](rust/README.md) · [طرح و نمودارها](rust/plan.html) · [بررسی صحت فایل‌ها](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
+[راهنمای ساخت و استفاده](rust/README.md) · [طرح و نمودارها](rust/plan.html) · [بررسی فایل‌های مک و ویندوز](https://github.com/barbodak/bobnevis/releases/download/v0.1.1-preview.1/SHA256SUMS) · [بررسی فایل لینوکس](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
+
+**به‌روزرسانی از نسخهٔ آزمایشی قبلی**
+
+اول از باب‌نویس خارج شوید. روی مک از منوی بالای صفحه گزینهٔ خروج را بزنید و برنامهٔ جدید را در پوشهٔ Applications جایگزین کنید. روی ویندوز تمام فایل‌های ZIP را در پوشه‌ای تازه استخراج کنید و میان‌برها را به نسخهٔ جدید تغییر دهید. برگه‌ها، ضبط‌ها، تنظیمات و تاریخچهٔ دیکته جدا از برنامه ذخیره می‌شوند. فایل‌های ورودی را از جای قبلی‌شان جابه‌جا نکنید.
 
 ## مجوزها
 

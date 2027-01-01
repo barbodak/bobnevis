@@ -44,6 +44,8 @@ python3 scripts/check-upgrade.py /path/to/old/bobnevis-cli /path/to/new/bobnevis
 
 The script creates a temporary library with the previous CLI, adds settings, dictation history and a failed recording, then imports another clip with the new CLI. It checks SQLite integrity, old rows and both recording files. Also check the GUI on each OS to catch changes to default folder selection, permissions and shortcuts.
 
+After publishing a Windows preview, run [Windows release upgrade](../../.github/workflows/windows-upgrade.yml) from the Actions tab. Supply the previous and current tags and the Windows ZIP digests from the verified build outputs. The Windows runner downloads both public releases, checks their hashes and bundled models, extracts each into its own folder and runs the same check. This adds one test download to the count for each ZIP.
+
 ## Checking download counts
 
 Run `python3 scripts/release-downloads.py` from the repository root. It reads published [GitHub release asset counts](https://docs.github.com/en/rest/releases/assets) for the filenames above, including previews. A dash means that release lacks a package for that OS. Checksums, drafts and source archives are excluded. Repeat downloads count, so these numbers cannot tell you how many people installed or still use Bobnevis. No telemetry service or API token is needed.
