@@ -226,6 +226,10 @@ impl Desktop {
             editor::permission(2);
             let _ = self.db.remember("asked_ax", "yes");
         }
+        #[cfg(target_os = "macos")]
+        if self.voice.output == "insert" {
+            platform::prepare_destination();
+        }
         self.player = None;
         self.voice.token += 1;
         self.voice.cancelled = false;
@@ -362,8 +366,9 @@ impl Desktop {
             return;
         }
         let pid = self.voice.target;
-        let inserted = if self.voice.output != "insert" {
-            false
+        use platform::Insertion;
+        let insertion = if self.voice.output != "insert" {
+            Insertion::Failed
         } else if pid > 0 {
             platform::insert(pid, &text)
         } else if pid == -1
@@ -376,6 +381,7 @@ impl Desktop {
                 self.editor
                     .as_ref()
                     .is_some_and(|editor| editor.insert(&text))
+                    .into()
             }
             #[cfg(not(target_os = "macos"))]
             {
@@ -386,27 +392,32 @@ impl Desktop {
                 body.push_str(&text);
                 self.receive(Event::Edited(self.generation, body), cx)
                     .is_ok()
+                    .into()
             }
         } else {
-            false
+            Insertion::Failed
         };
-        let message = if inserted {
-            crate::i18n::tr("انجام شد")
-        } else {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-            #[cfg(target_os = "macos")]
-            if self.voice.output == "insert" && pid == 0 && !editor::accessible() {
-                self.voice_notice(
-                    Stage::Access,
-                    crate::i18n::tr("کپی شد · دسترسی درج متن لازم است").into(),
-                    cx,
-                );
-                return;
+        let message = match insertion {
+            Insertion::Inserted => crate::i18n::tr("انجام شد"),
+            Insertion::PasteRequested => {
+                crate::i18n::tr("درخواست جای‌گذاری فرستاده شد · متن کپی شد")
             }
-            if self.voice.output == "copy" {
-                crate::i18n::tr("کپی شد")
-            } else {
-                crate::i18n::tr("کپی شد · برای درج، جای‌گذاری کنید")
+            Insertion::Failed => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                #[cfg(target_os = "macos")]
+                if self.voice.output == "insert" && pid == 0 && !editor::accessible() {
+                    self.voice_notice(
+                        Stage::Access,
+                        crate::i18n::tr("کپی شد · دسترسی درج متن لازم است").into(),
+                        cx,
+                    );
+                    return;
+                }
+                if self.voice.output == "copy" {
+                    crate::i18n::tr("کپی شد")
+                } else {
+                    crate::i18n::tr("کپی شد · برای درج، جای‌گذاری کنید")
+                }
             }
         };
         self.voice_notice(Stage::Notice, message.into(), cx);

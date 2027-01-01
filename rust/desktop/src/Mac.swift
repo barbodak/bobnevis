@@ -272,29 +272,92 @@ private func isHerdrWindow(_ pid:Int32,_ element:AXUIElement) -> Bool {
     herdrWindow(NSRunningApplication(processIdentifier:pid)?.bundleIdentifier,
                 attribute(element,kAXRoleAttribute) as? String ?? "")
 }
+private enum Browser: String {
+    case zen = "app.zen-browser.zen"
+    case helium = "net.imput.helium"
+    init?(_ pid:Int32) {
+        guard let id=NSRunningApplication(processIdentifier:pid)?.bundleIdentifier else{return nil}
+        self.init(rawValue:id)
+    }
+}
+// Gecko starts exposing the page's accessible controls when a client
+// requests the application role. Give it the duration of the dictation
+// to populate the tree. The actual field is still chosen at Finish.
+@_cdecl("bn_prepare_destination") public func prepareDestination() {
+    let pid=focus()
+    guard pid>0, Browser(pid) == .zen, AXIsProcessTrusted() else{return}
+    let app=AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app,0.12)
+    _ = attribute(app,kAXRoleAttribute)
+}
+private func safeControl(_ role:String,_ subrole:String,_ protected:Bool,_ enabled:Bool) -> Bool {
+    !role.isEmpty && !subrole.lowercased().contains("secure") &&
+        !role.lowercased().contains("secure") && !protected && enabled
+}
+private func controlRole(_ element:AXUIElement) -> String? {
+    let role=attribute(element,kAXRoleAttribute) as? String ?? ""
+    let subrole=attribute(element,kAXSubroleAttribute) as? String ?? ""
+    guard safeControl(role,subrole,attribute(element,"AXProtectedContent") as? Bool == true,
+                      attribute(element,kAXEnabledAttribute) as? Bool != false) else{return nil}
+    return role
+}
+private func elementAttribute(_ element:AXUIElement,_ key:String) -> AXUIElement? {
+    guard let value=attribute(element,key), CFGetTypeID(value)==AXUIElementGetTypeID() else{return nil}
+    return (value as! AXUIElement)
+}
+
+// Look up ordinary Paste by its shortcut, independent of the browser's UI
+// language. AX uses zero for Command alone (Shift-Command-V is a different action).
+private func isPasteShortcut(_ key:String?,_ modifiers:Int?) -> Bool {
+    key?.lowercased() == "v" && modifiers == 0
+}
+private func pasteMenuAction(_ pid:Int32) -> (() -> AXError)? {
+    let app=AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app,0.12)
+    guard let bar=attribute(app,kAXMenuBarAttribute),CFGetTypeID(bar)==AXUIElementGetTypeID(),
+          let menus=attribute(bar as! AXUIElement,kAXChildrenAttribute) as? [AXUIElement] else{return nil}
+    // Edit follows File. Stay out of the history and bookmarks menus.
+    for entry in menus.prefix(4).reversed() {
+        guard let menu=(attribute(entry,kAXChildrenAttribute) as? [AXUIElement])?.first,
+              let items=attribute(menu,kAXChildrenAttribute) as? [AXUIElement] else{continue}
+        for item in items {
+            guard let key=attribute(item,kAXMenuItemCmdCharAttribute) as? String,
+                  isPasteShortcut(key,attribute(item,kAXMenuItemCmdModifiersAttribute) as? Int)
+                  else{continue}
+            guard (attribute(item,kAXEnabledAttribute) as? Bool) == true else{return nil}
+            return { AXUIElementPerformAction(item,kAXPressAction as CFString) }
+        }
+    }
+    return nil
+}
 private func focused(_ pid:Int32) -> AXUIElement? {
     guard pid>0,AXIsProcessTrusted(),focus()==pid else{return nil}
     let app=AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app,0.12)
-    var candidate=attribute(app,kAXFocusedUIElementAttribute)
+    let browser=Browser(pid)
+    if browser == .zen { _ = attribute(app,kAXRoleAttribute) }
+    var candidate=elementAttribute(app,kAXFocusedUIElementAttribute)
     if candidate == nil,NSRunningApplication(processIdentifier:pid)?.bundleIdentifier=="dev.herdr.app" {
-        candidate=attribute(app,kAXFocusedWindowAttribute)
+        candidate=elementAttribute(app,kAXFocusedWindowAttribute)
     }
-    guard let value=candidate,CFGetTypeID(value)==AXUIElementGetTypeID() else{return nil}
-    let element=value as! AXUIElement
+    guard let element=candidate else{return nil}
     AXUIElementSetMessagingTimeout(element,0.12)
-    let role=attribute(element,kAXRoleAttribute) as? String ?? ""
-    let subrole=attribute(element,kAXSubroleAttribute) as? String ?? ""
-    guard !subrole.lowercased().contains("secure"), !role.lowercased().contains("secure"),
-          (attribute(element,"AXProtectedContent") as? Bool) != true,
-          (attribute(element,kAXEnabledAttribute) as? Bool) != false else{return nil}
+    guard let role=controlRole(element) else{return nil}
     if role==kAXWindowRole {
         return isHerdrWindow(pid,element) && !IsSecureEventInputEnabled() ? element : nil
     }
-    guard [kAXTextFieldRole,kAXTextAreaRole,kAXComboBoxRole].contains(role)
-        || (attribute(element,"AXEditable") as? Bool)==true
-        || attribute(element,kAXSelectedTextRangeAttribute) != nil else{return nil}
-    return element
+    if [kAXTextFieldRole,kAXTextAreaRole,kAXComboBoxRole].contains(role) {return element}
+    // A rich editor can expose the focused paragraph or a text leaf.
+    // Bind to its actual editable container, never the entire web page.
+    if browser != nil, let editor=elementAttribute(element,"AXEditableAncestor") {
+        var owner:pid_t=0
+        guard AXUIElementGetPid(editor,&owner) == .success, owner==pid,
+              let parentRole=controlRole(editor), parentRole != kAXWindowRole, parentRole != "AXWebArea"
+              else{return nil}
+        return editor
+    }
+    if attribute(element,"AXEditable") as? Bool == true {return element}
+    return browser == nil && selection(element) != nil ? element : nil
 }
 @_cdecl("bn_tone") public func tone(_ start:Bool){
     NSSound(named:NSSound.Name(start ? "Tink" : "Pop"))?.play()
@@ -332,54 +395,78 @@ private func insertLocal(_ text:String, _ responder:NSResponder?) -> Bool {
 // Prefer Paste in a custom editor. A simulated series of space key events
 // carrying Unicode can be interpreted as physical keys by a GPU text view.
 // Leave a copy available for Cmd-V because opaque controls cannot confirm edits.
-private func pastePayload(_ text:String, into board:NSPasteboard, validate:()->Bool, send:()->Bool) -> Bool {
+private func pastePayload(_ text:String, into board:NSPasteboard,
+                          menuAction:()->(() -> AXError)? = {nil},
+                          validate:()->Bool, send:()->Bool) -> Bool {
     guard !text.isEmpty,validate() else{return false}
     board.clearContents()
     guard board.setString(text,forType:.string) else{return false}
     let change=board.changeCount
+    // Paste may be disabled until text is on the clipboard. Recheck focus and
+    // clipboard ownership after querying the browser's menu.
+    let press=menuAction()
     guard validate(),board.changeCount==change else{return false}
-    return send()
+    guard let press else{return send()}
+    // An AX timeout can mean the action ran. Never replay it as a keystroke.
+    let result=press()
+    return result == .success || result == .cannotComplete
 }
-private func paste(_ text:String,_ pid:Int32,_ field:AXUIElement) -> Bool {
+private func postPaste(_ pid:Int32,keyboard:Bool=false) -> Bool {
     guard CGPreflightPostEventAccess(),
           let source=CGEventSource(stateID:.privateState),
           let down=CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
           let up=CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false)
           else{return false}
+    guard focus()==pid,!IsSecureEventInputEnabled() else{return false}
+    for event in [down,up] {
+        event.flags = .maskCommand
+        if keyboard {event.post(tap:.cghidEventTap)}
+        else {event.postToPid(pid)}
+    }
+    return true
+}
+private func paste(_ text:String,_ pid:Int32,_ field:AXUIElement,browser:Browser?=nil) -> Bool {
     // Never submit a line to Herdr's terminal as a side effect of dictation.
     let payload=isHerdrWindow(pid,field)
         ? text.components(separatedBy:.controlCharacters.union(.newlines)).joined(separator:" ")
         : text
-    return pastePayload(payload,into:.general,validate:{
+    // Use the ordinary Cmd-V path in Zen. Never send both a menu command
+    // and a shortcut, since the browser can consume the first asynchronously.
+    let keyboard=browser == .zen && CGPreflightPostEventAccess()
+    return pastePayload(payload,into:.general,menuAction:{
+        browser != nil && !keyboard ? pasteMenuAction(pid) : nil
+    },validate:{
         guard let current=focused(pid),CFEqual(current,field),unchangedSelection(current),
               !IsSecureEventInputEnabled(),focus()==pid else{return false}
         return true
-    },send:{
-        for event in [down,up] {
-            event.flags = .maskCommand
-            event.postToPid(pid)
-        }
-        return true
-    })
+    },send:{postPaste(pid,keyboard:keyboard)})
 }
-@_cdecl("bn_insert") public func insert(_ pid:Int32,_ raw:UnsafePointer<CChar>) -> Bool {
+// Keep in sync with platform::Insertion. Dispatching Paste does not prove
+// that the destination accepted the clipboard contents.
+private enum Insertion:Int32 { case failed=0, inserted=1, pasteRequested=2 }
+@_cdecl("bn_insert") public func insert(_ pid:Int32,_ raw:UnsafePointer<CChar>) -> Int32 {
+    insertText(pid,String(cString:raw)).rawValue
+}
+private func insertText(_ pid:Int32,_ text:String) -> Insertion {
     defer { original=nil; localField=nil }
-    guard pid>0,focus()==pid else{return false}
-    let text=String(cString:raw)
+    guard pid>0,focus()==pid else{return .failed}
     if pid==getpid(){
-        return insertLocal(text,NSApp.keyWindow?.firstResponder)
+        return insertLocal(text,NSApp.keyWindow?.firstResponder) ? .inserted : .failed
     }
-    guard let original,let current=focused(pid),CFEqual(original,current),unchangedSelection(current),focus()==pid else{return false}
-    if isHerdrWindow(pid,current) {return paste(text,pid,current)}
+    guard let original,let current=focused(pid),CFEqual(original,current),unchangedSelection(current),focus()==pid else{return .failed}
+    let browser=Browser(pid)
+    if browser != nil || isHerdrWindow(pid,current) {
+        return paste(text,pid,current,browser:browser) ? .pasteRequested : .failed
+    }
     // An editable control can support keyboard input but reject AXSelectedText.
     var writable: DarwinBoolean=false
     if AXUIElementIsAttributeSettable(current,kAXSelectedTextAttribute as CFString,&writable) == .success && writable.boolValue {
         let result=AXUIElementSetAttributeValue(current,kAXSelectedTextAttribute as CFString,text as CFString)
-        if result == .success{return true}
+        if result == .success{return .inserted}
         // A timeout may already have applied the write. Never replay it.
-        if result == .cannotComplete{return false}
+        if result == .cannotComplete{return .failed}
     }
-    return paste(text,pid,current)
+    return paste(text,pid,current) ? .pasteRequested : .failed
 }
 
 private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
@@ -1236,6 +1323,15 @@ func testDestination() {
     precondition(herdrWindow("dev.herdr.app",kAXWindowRole))
     precondition(!herdrWindow("dev.herdr.app",kAXButtonRole))
     precondition(!herdrWindow("com.apple.finder",kAXWindowRole))
+    precondition(Browser(rawValue:"net.imput.helium") == .helium)
+    precondition(Browser(rawValue:"app.zen-browser.zen") == .zen)
+    precondition(Browser(rawValue:"dev.herdr.app") == nil)
+    precondition(safeControl("AXTextField","AXSearchField",false,true))
+    precondition(!safeControl("AXTextField","AXSecureTextField",false,true))
+    precondition(!safeControl("AXTextArea","",true,true))
+    precondition(!safeControl("AXTextArea","",false,false))
+    precondition(isPasteShortcut("V",0) && isPasteShortcut("v",0))
+    precondition(!isPasteShortcut("v",1) && !isPasteShortcut("v",nil) && !isPasteShortcut("x",0))
     let pasteboard=NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
     let input=NSTextView(frame:a.frame)
@@ -1248,8 +1344,27 @@ func testDestination() {
         return input.readSelection(from:pasteboard,type:.string)
     }))
     precondition(count==1 && input.string=="before \(mixed) after")
+    input.string="before  after"
+    input.setSelectedRange(NSRange(location:7,length:0))
+    count=0
+    precondition(pastePayload(mixed,into:pasteboard,menuAction:{
+        precondition(pasteboard.string(forType:.string)==mixed)
+        return {
+            count += 1
+            return input.readSelection(from:pasteboard,type:.string) ? .success : .failure
+        }
+    },validate:{true},send:{fatalError("sent keys after menu paste")}))
+    precondition(count==1 && input.string=="before \(mixed) after")
+    precondition(pastePayload(mixed,into:pasteboard,menuAction:{{.cannotComplete}},
+                              validate:{true},send:{fatalError("retried ambiguous paste")}))
+    precondition(!pastePayload(mixed,into:pasteboard,menuAction:{
+        pasteboard.clearContents()
+        return {fatalError("pasted after clipboard changed")}
+    },validate:{true},send:{fatalError("sent after clipboard changed")}))
     var checks=0
-    precondition(!pastePayload("changed",into:pasteboard,validate:{
+    precondition(!pastePayload("changed",into:pasteboard,menuAction:{
+        {fatalError("pressed menu after focus changed")}
+    },validate:{
         checks += 1
         return checks==1
     },send:{fatalError("sent after focus changed")}))

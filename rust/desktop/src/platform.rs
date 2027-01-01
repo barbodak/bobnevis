@@ -3,6 +3,24 @@ use anyhow::{Context, Result, ensure};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Insertion {
+    Failed,
+    Inserted,
+    PasteRequested,
+}
+
+impl From<bool> for Insertion {
+    fn from(inserted: bool) -> Self {
+        if inserted {
+            Self::Inserted
+        } else {
+            Self::Failed
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -10,8 +28,9 @@ mod mac {
     unsafe extern "C" {
         fn bn_free(ptr: *mut c_char);
 
+        fn bn_prepare_destination();
         fn bn_target() -> i32;
-        fn bn_insert(pid: i32, text: *const c_char) -> bool;
+        fn bn_insert(pid: i32, text: *const c_char) -> i32;
         fn bn_start(
             mode: i32,
             app: *const c_char,
@@ -31,11 +50,21 @@ mod mac {
             value
         }
     }
+    pub fn prepare_destination() {
+        unsafe { bn_prepare_destination() }
+    }
     pub fn target() -> i32 {
         unsafe { bn_target() }
     }
-    pub fn insert(pid: i32, text: &str) -> bool {
-        pid > 0 && CString::new(text).is_ok_and(|t| unsafe { bn_insert(pid, t.as_ptr()) })
+    pub fn insert(pid: i32, text: &str) -> Insertion {
+        let Ok(text) = CString::new(text) else {
+            return Insertion::Failed;
+        };
+        match unsafe { bn_insert(pid, text.as_ptr()) } {
+            1 => Insertion::Inserted,
+            2 => Insertion::PasteRequested,
+            _ => Insertion::Failed,
+        }
     }
     pub fn capture(
         mode: Mode,
@@ -58,7 +87,11 @@ mod mac {
     }
 }
 #[cfg(windows)]
-pub use super::windows::{insert, target};
+pub use super::windows::target;
+#[cfg(windows)]
+pub fn insert(pid: i32, text: &str) -> Insertion {
+    super::windows::insert(pid, text).into()
+}
 #[cfg(target_os = "macos")]
 pub use mac::*;
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -66,8 +99,8 @@ pub fn target() -> i32 {
     0
 }
 #[cfg(not(any(windows, target_os = "macos")))]
-pub fn insert(_: i32, _: &str) -> bool {
-    false
+pub fn insert(_: i32, _: &str) -> Insertion {
+    Insertion::Failed
 }
 #[cfg(windows)]
 pub use super::windows::capture;
