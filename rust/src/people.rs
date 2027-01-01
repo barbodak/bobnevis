@@ -238,9 +238,38 @@ impl Library {
         }
         Ok(result)
     }
+    pub fn missing_speakers(&self) -> Result<Vec<i64>> {
+        Ok(self.0.prepare(
+            "SELECT id FROM clips LEFT JOIN recordings r ON r.clip=id
+             WHERE path<>'' AND coalesce(r.archived,0)=0
+             AND EXISTS (SELECT 1 FROM words WHERE clip=id)
+             AND NOT EXISTS (SELECT 1 FROM speaker_words WHERE clip=id)
+             ORDER BY id DESC"
+        )?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The clip may have been removed or replaced while SpeakerKit was running.
+    pub fn save_missing_detection(&mut self, clip: i64, path: &std::path::Path, d: Detection) -> Result<()> {
+        let tx = self.0.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM clips LEFT JOIN recordings r ON r.clip=id
+             WHERE id=?1 AND path=?2 AND coalesce(r.archived,0)=0
+             AND NOT EXISTS (SELECT 1 FROM speaker_words WHERE clip=?1))",
+            params![clip,path.to_str()], |row| row.get::<_,bool>(0))? {
+            Self::write_detection(&tx, clip, d)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn save_detection(&mut self, clip: i64, d: Detection) -> Result<()> {
-        ensure!(!d.turns.is_empty(), "گوینده‌ای پیدا نشد.");
         let tx = self.0.transaction()?;
+        Self::write_detection(&tx, clip, d)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn write_detection(tx: &rusqlite::Transaction<'_>, clip: i64, d: Detection) -> Result<()> {
+        ensure!(!d.turns.is_empty(), "گوینده‌ای پیدا نشد.");
         for &(slot, _, _) in &d.turns {
             let voice = d
                 .voices
@@ -282,7 +311,6 @@ impl Library {
             )?;
         }
         drop(words);
-        tx.commit()?;
         Ok(())
     }
     /// Label updates should not load voice embeddings or rerun contact matching.
