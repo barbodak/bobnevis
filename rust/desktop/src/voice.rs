@@ -28,6 +28,8 @@ pub struct Voice {
     pub language: SpeechLanguage,
     detected: SpeechLanguage,
     target: i32,
+    #[cfg(windows)]
+    browser: Option<crate::windows::browser::Pending>,
     app: String,
     preview: String,
     partial: String,
@@ -76,6 +78,8 @@ impl Voice {
             language: SpeechLanguage::from_code(&pref("dictation_language", "auto")),
             detected: SpeechLanguage::Auto,
             target: 0,
+            #[cfg(windows)]
+            browser: None,
             app: String::new(),
             preview: String::new(),
             partial: String::new(),
@@ -90,26 +94,38 @@ impl Voice {
     pub fn working(&self) -> bool {
         self.stage == Stage::Working
     }
-    // Timestamp at key dispatch. Device startup and a busy UI must not turn a tap into a hold.
-    fn transition(&mut self, pressed: bool, listening: bool, idle: bool, now: Instant) -> bool {
+    // Key timestamps include device startup. Only count a hybrid hold when
+    // we also have a full second of audio from the microphone.
+    fn transition(
+        &mut self,
+        pressed: bool,
+        captured: Option<Duration>,
+        idle: bool,
+        now: Instant,
+    ) -> bool {
         if pressed {
             if self.down.is_some() {
                 return false;
             }
-            self.down = Some(now);
-            match self.trigger.as_str() {
-                "hybrid" | "toggle" => idle || listening,
+            let stop = captured.is_some()
+                && now.saturating_duration_since(self.started) >= Duration::from_millis(300);
+            let accepted = match self.trigger.as_str() {
+                "hybrid" | "toggle" => idle || stop,
                 "hold" => idle,
                 _ => false,
+            };
+            if accepted {
+                self.down = Some(now);
             }
+            accepted
         } else {
-            let Some(down) = self.down.take() else {
+            let (Some(down), Some(audio)) = (self.down.take(), captured) else {
                 return false;
             };
-            listening
-                && (self.trigger == "hold"
-                    || (self.trigger == "hybrid"
-                        && now.saturating_duration_since(down) > Duration::from_millis(600)))
+            self.trigger == "hold"
+                || (self.trigger == "hybrid"
+                    && now.saturating_duration_since(down) >= Duration::from_secs(1)
+                    && audio >= Duration::from_secs(1))
         }
     }
 }
@@ -138,7 +154,7 @@ impl Desktop {
     pub fn shortcut(&mut self, pressed: bool, now: Instant, cx: &mut Context<Self>) {
         if self.voice.transition(
             pressed,
-            self.mic.is_some(),
+            self.mic.as_ref().map(Microphone::captured),
             self.mic.is_none() && !self.voice.working(),
             now,
         ) {
@@ -210,10 +226,18 @@ impl Desktop {
         self.voice.cancelled = cancel;
         self.voice.stage = Stage::Working;
         self.voice.target = 0;
+        #[cfg(windows)]
+        {
+            self.voice.browser = None;
+        }
         if !cancel {
             self.voice.app = platform::destination_name();
             if self.voice.output == "insert" {
                 self.voice.target = platform::target();
+                #[cfg(windows)]
+                if mic.shortcut && self.voice.target == 0 {
+                    self.voice.browser = crate::windows::browser::Pending::capture();
+                }
                 #[cfg(not(target_os = "macos"))]
                 if !mic.shortcut && self.voice.target == 0 {
                     self.voice.target = -1;
@@ -250,14 +274,6 @@ impl Desktop {
         if std::env::var_os("BOBNEVIS_PREVIEW").is_some() {
             self.preview_voice(cx);
             return;
-        }
-        #[cfg(target_os = "macos")]
-        if self.voice.output == "insert"
-            && !editor::accessible()
-            && self.db.preference("asked_ax").ok().flatten().is_none()
-        {
-            editor::permission(2);
-            let _ = self.db.remember("asked_ax", "yes");
         }
         #[cfg(target_os = "macos")]
         if self.voice.output == "insert" {
@@ -379,8 +395,16 @@ impl Desktop {
         self.release_escape();
         self.mic.take();
         self.voice.stream.take();
+        if self.voice.cancelled && !self.voice.message.is_empty() {
+            self.voice_notice(Stage::Error, self.voice.message.clone(), cx);
+            return;
+        }
         let text = match result {
             Ok(s) if !s.trim().is_empty() => s,
+            Ok(_) if self.voice.cancelled => {
+                self.voice_notice(Stage::Notice, crate::i18n::tr("دیکته لغو شد").into(), cx);
+                return;
+            }
             Ok(_) => {
                 self.voice_notice(
                     Stage::Error,
@@ -400,9 +424,7 @@ impl Desktop {
             self.state = format!("ذخیرهٔ دیکته انجام نشد. {e}");
         }
         if self.voice.cancelled {
-            let message = if !self.voice.message.is_empty() {
-                self.voice.message.clone()
-            } else if saved.is_ok() && self.db.keep_dictations().unwrap_or(false) {
+            let message = if saved.is_ok() && self.db.keep_dictations().unwrap_or(false) {
                 crate::i18n::tr("فقط در تاریخچه ذخیره شد").into()
             } else {
                 crate::i18n::tr("دیکته لغو شد").into()
@@ -418,6 +440,36 @@ impl Desktop {
         }
         let pid = self.voice.target;
         use platform::Insertion;
+        #[cfg(windows)]
+        if self.voice.output == "insert"
+            && let Some(target) = self.voice.browser.take()
+        {
+            cx.spawn(async move |this, cx| {
+                let target = cx
+                    .background_executor()
+                    .spawn(async move { target.validate() })
+                    .await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.voice.token != token || !s.voice.working() {
+                        return;
+                    }
+                    if s.voice.cancelled {
+                        s.voice_notice(Stage::Notice, i18n::tr("دیکته لغو شد").into(), cx);
+                        return;
+                    }
+                    let insertion = if s.voice.output == "insert"
+                        && target.is_some_and(|t| t.paste(&text, cx))
+                    {
+                        Insertion::PasteRequested
+                    } else {
+                        Insertion::Failed
+                    };
+                    s.insertion_notice(insertion, text, cx);
+                });
+            })
+            .detach();
+            return;
+        }
         let insertion = if self.voice.output != "insert" {
             Insertion::Failed
         } else if pid > 0 {
@@ -448,6 +500,16 @@ impl Desktop {
         } else {
             Insertion::Failed
         };
+        self.insertion_notice(insertion, text, cx);
+    }
+
+    fn insertion_notice(
+        &mut self,
+        insertion: platform::Insertion,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        use platform::Insertion;
         let message = match insertion {
             Insertion::Inserted => crate::i18n::tr("انجام شد"),
             Insertion::PasteRequested => {
@@ -456,7 +518,8 @@ impl Desktop {
             Insertion::Failed => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 #[cfg(target_os = "macos")]
-                if self.voice.output == "insert" && pid == 0 && !editor::accessible() {
+                if self.voice.output == "insert" && self.voice.target == 0 && !editor::accessible()
+                {
                     self.voice_notice(
                         Stage::Access,
                         crate::i18n::tr("کپی شد · دسترسی درج متن لازم است").into(),
@@ -534,6 +597,8 @@ fn open(cx: &mut Context<Desktop>) {
             window.set_window_title(crate::i18n::tr("دیکته"));
             #[cfg(target_os = "macos")]
             editor::borderless_panel(window);
+            #[cfg(windows)]
+            crate::windows::nonactivating_panel(window);
             let weak = owner.clone();
             window.on_window_should_close(cx, move |_, cx| {
                 let _ = weak.update(cx, |s, cx| s.cancel_voice(cx));
@@ -910,23 +975,36 @@ mod tests {
         let mut v = Voice::new(&db);
         let now = Instant::now();
         let at = |ms| now + Duration::from_millis(ms);
-        assert!(v.transition(true, false, true, at(0)));
-        assert!(!v.transition(true, true, false, at(50)));
-        assert!(!v.transition(false, true, false, at(90)));
-        assert!(v.transition(true, true, false, at(800)));
-        assert!(!v.transition(false, false, false, at(830)));
-        for ms in [599, 600, 601, 1500] {
-            assert!(v.transition(true, false, true, now));
-            assert_eq!(v.transition(false, true, false, at(ms)), ms > 600);
+        let audio = |ms| Some(Duration::from_millis(ms));
+        v.started = now;
+        assert!(v.transition(true, None, true, at(0)));
+        assert!(!v.transition(true, audio(50), false, at(50)));
+        assert!(!v.transition(false, audio(90), false, at(90)));
+        // A second down/up from a bouncing shortcut must not finish the tap.
+        assert!(!v.transition(true, audio(100), false, at(100)));
+        assert!(!v.transition(false, audio(120), false, at(120)));
+        assert!(v.transition(true, audio(800), false, at(800)));
+        assert!(!v.transition(false, None, false, at(830)));
+        for (held, samples, stop) in [
+            (601, 601, false),
+            (999, 999, false),
+            (1500, 100, false),
+            (1000, 1000, true),
+            (2000, 1900, true),
+        ] {
+            assert!(v.transition(true, None, true, now));
+            assert_eq!(v.transition(false, audio(samples), false, at(held)), stop);
         }
         v.trigger = "toggle".into();
-        assert!(v.transition(true, false, true, now));
-        assert!(!v.transition(false, true, false, at(1800)));
+        assert!(v.transition(true, None, true, now));
+        assert!(!v.transition(false, audio(1800), false, at(1800)));
+        assert!(v.transition(true, audio(1900), false, at(1900)));
+        assert!(!v.transition(false, None, false, at(2000)));
         v.trigger = "hold".into();
-        assert!(v.transition(true, false, true, now));
-        assert!(v.transition(false, true, false, at(20)));
+        assert!(v.transition(true, None, true, now));
+        assert!(v.transition(false, audio(20), false, at(20)));
         v.trigger = "off".into();
-        assert!(!v.transition(true, false, true, now));
+        assert!(!v.transition(true, None, true, now));
     }
 }
 

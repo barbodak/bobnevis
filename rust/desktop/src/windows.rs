@@ -228,3 +228,36 @@ pub fn insert(pid: i32, text: &str) -> bool {
         ) != 0
     }
 }
+
+pub mod browser;
+
+// Let the widget process clicks without moving the caret out of Edge.
+pub fn nonactivating_panel(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::{Shell::*, WindowsAndMessaging::*};
+    unsafe extern "system" fn panel(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        msg: u32,
+        w: usize,
+        l: isize,
+        id: usize,
+        _: usize,
+    ) -> isize {
+        unsafe {
+            if msg == WM_MOUSEACTIVATE {
+                return MA_NOACTIVATE as isize;
+            }
+            if msg == WM_NCDESTROY {
+                RemoveWindowSubclass(hwnd, Some(panel), id);
+            }
+            DefSubclassProc(hwnd, msg, w, l)
+        }
+    }
+    if let Ok(handle) = HasWindowHandle::window_handle(window)
+        && let RawWindowHandle::Win32(raw) = handle.as_raw()
+    {
+        unsafe {
+            SetWindowSubclass(raw.hwnd.get() as _, Some(panel), 1, 0);
+        }
+    }
+}

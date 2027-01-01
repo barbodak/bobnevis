@@ -448,3 +448,71 @@ fn delayed_speaker_copy_does_not_create_a_second_voice() -> Result<()> {
     assert!(error < 0.01, "playback residual {error}");
     Ok(())
 }
+
+#[test]
+#[ignore = "uses the staged TinyASR English fixture"]
+fn saved_microphone_audio_survives_finish_retry_and_import() -> Result<()> {
+    use bobnevis_core::{Engine, audio, library::Library, models_dir};
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?;
+    let dir = root.join("captures");
+    std::fs::create_dir(&dir)?;
+    let mut db = Library::open(&root.join("test.sqlite"))?;
+    let mut engine = Engine::load(models_dir())?;
+    let mut samples = Vec::new();
+    audio::decode(
+        Path::new("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav"),
+        |batch| {
+            samples.extend_from_slice(batch);
+            true
+        },
+    )?;
+    // The short clip previously returned no words in automatic mode, even
+    // though the English model recognized the exact same saved samples.
+    for len in [samples.len(), 4800] {
+        let wav = dir.join(format!("Recording-{len}.wav"));
+        db.register_capture(&wav, None, "")?;
+        let raw = wav.with_extension("pcm");
+        std::fs::write(
+            &raw,
+            samples[..len]
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )?;
+        let mut saw_preview = false;
+        engine.preview(
+            samples[..len].chunks(2560).map(|x| x.to_vec()),
+            "auto",
+            |s, p| saw_preview |= !s.is_empty() || !p.is_empty(),
+        )?;
+        if len == samples.len() {
+            assert!(saw_preview);
+        }
+        assert_eq!(finish(&raw, true)?, wav);
+        assert!(!raw.exists());
+        let t = engine.recording_language(&wav, "auto", |_, _| {})?;
+        assert_eq!(t.language, "en");
+        assert!(t.text().to_lowercase().contains("hello"), "{}", t.text());
+        assert!((t.duration - len as f64 / 16000.).abs() < 0.001);
+        assert!(
+            t.words
+                .iter()
+                .all(|w| w.start >= 0. && w.end >= w.start && w.end <= t.duration as f32)
+        );
+        db.failed_capture(&wav)?;
+        assert!(db.claim_capture(&wav, std::process::id())?);
+        recover(&dir, &wav)?;
+        let saved = wav.canonicalize()?;
+        let retry = engine.recording_language(&saved, "auto", |_, _| {})?;
+        assert_eq!(retry.text(), t.text());
+        let entry = db.store_deferred(&saved, &retry, true, None, &[])?;
+        assert!(db.pending()?.is_empty());
+        assert_eq!(db.load(&entry)?.words, retry.words);
+        assert_eq!(
+            engine.file_language(&saved, "auto", |_, _| {})?.text(),
+            t.text()
+        );
+    }
+    Ok(())
+}

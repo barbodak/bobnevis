@@ -17,6 +17,36 @@ jobs:
       - run: ./prepare.sh
       - run: cargo test --locked --lib -- --include-ignored
       - run: cargo test --locked --manifest-path desktop/Cargo.toml
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./prepare.sh
+        shell: bash
+      - run: cargo test --release --locked --lib -- --include-ignored
+      - run: cargo test --release --locked --manifest-path desktop/Cargo.toml -- --include-ignored --skip video_first_track --skip edge_field
+      - run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+      - run: cargo build --release --locked --bin bobnevis-core
+      - run: ./windows/test-edge.ps1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: windows-bin
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            rust/target/release/bobnevis.exe
+            rust/target/release/bobnevis-core.exe
   swift:
     name: Deprecated Swift
     if: github.event_name == 'workflow_dispatch'

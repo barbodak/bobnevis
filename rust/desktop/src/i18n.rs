@@ -12,6 +12,11 @@ pub fn tr(s: &str) -> &str {
     }
     match s {
         "مجوزها" => "Permissions",
+        "مجوزهای باب‌نویس را فعال کنید" => "Set up Bobnevis permissions",
+        "برای دیکته، میکروفون و دسترسی‌پذیری را فعال کنید. برای ضبط جلسه، ضبط صفحه و صدای سیستم را هم فعال کنید. بعداً هم از تنظیمات می‌توانید این کار را انجام دهید." => {
+            "Enable Microphone and Accessibility for dictation. To record meetings, also enable Screen & System Audio Recording. You can change these later in Settings."
+        }
+        "ادامه با مجوزهای فعلی" => "Continue with current permissions",
         "جست‌وجو در برگه‌ها" => "Search sheets",
         "بررسی دوباره" => "Check again",
         "مجاز" => "Allowed",
@@ -264,8 +269,8 @@ pub fn tr(s: &str) -> &str {
         "میان‌بر در دسترس نیست. از دکمهٔ دیکته استفاده کنید." => {
             "Shortcut unavailable. Use Dictate."
         }
-        "یک ضربه برای شروع و یکی برای پایان. برای گفتار کوتاه نگه دارید و رها کنید." => {
-            "Tap to start and tap again to finish. Hold for a short phrase."
+        "یک ضربه برای شروع و یکی برای پایان. برای پایان با رها کردن میان‌بر، دست‌کم یک ثانیه ضبط کنید." => {
+            "Tap to start and tap again to finish. Hold for at least one second of recording and release to finish."
         }
         "برای صحبت کلیدها را نگه دارید و برای پایان رها کنید." => {
             "Hold the shortcut to talk and release to finish."
@@ -362,8 +367,8 @@ pub fn tr(s: &str) -> &str {
             "Give it a title or keep today’s date. Press Return to start writing. Empty drafts stay out of the sidebar."
         }
         "هر جا می‌نویسید، دیکته کنید" => "Dictate wherever you write",
-        "یک بار میان‌بر را بزنید و صحبت کنید. با ضربهٔ بعدی، متن در کادر فعال نوشته می‌شود. برای جمله‌های کوتاه، میان‌بر را نگه دارید و رها کنید. اگر امکان درج نباشد، متن کپی می‌شود." => {
-            "Tap once to start and again to insert into the focused field. Hold for a short phrase. If typing is unavailable the result goes to your clipboard."
+        "یک بار میان‌بر را بزنید و صحبت کنید. با ضربهٔ بعدی، متن در کادر فعال نوشته می‌شود. برای پایان با رها کردن میان‌بر، دست‌کم یک ثانیه ضبط کنید. اگر امکان درج نباشد، متن کپی می‌شود." => {
+            "Tap once to start and again to insert into the focused field. Hold for at least one second of recording and release to finish. If typing is unavailable the result goes to your clipboard."
         }
         "صدای کلاس را به برگه اضافه کنید" => "Add a lecture",
         "فایل صوتی یا ویدیو را روی برگه بکشید. کنار دکمهٔ ضبط، میکروفون یا صدای سیستم را برگزینید. برای ضبط یک برنامه، از فهرست صدای سیستم انتخابش کنید." => {
@@ -392,7 +397,9 @@ pub fn tr(s: &str) -> &str {
         "فایل صوتی را اینجا رها کنید" => "Drop audio files here",
         "انتخاب فایل…" => "Choose files…",
         "ضبط زنده" => "Live recording",
-        "صحبت کنید تا متن اینجا نمایش داده شود." => "Start speaking to see your words here.",
+        "صحبت کنید تا متن اینجا نمایش داده شود." => {
+            "Start speaking to see your words here."
+        }
         "رفتن به انتهای برگه" => "Jump to end",
         "در حال تبدیل به متن…" => "Transcribing…",
         "آماده‌سازی…" => "Preparing…",

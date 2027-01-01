@@ -515,7 +515,7 @@ impl Settings {
             crate::i18n::tr("میان‌بر در دسترس نیست. از دکمهٔ دیکته استفاده کنید.")
         } else if app.voice.trigger == "hybrid" {
             crate::i18n::tr(
-                "یک ضربه برای شروع و یکی برای پایان. برای گفتار کوتاه نگه دارید و رها کنید.",
+                "یک ضربه برای شروع و یکی برای پایان. برای پایان با رها کردن میان‌بر، دست‌کم یک ثانیه ضبط کنید.",
             )
         } else if app.voice.trigger == "hold" {
             crate::i18n::tr("برای صحبت کلیدها را نگه دارید و برای پایان رها کنید.")
@@ -525,7 +525,7 @@ impl Settings {
         let destination = match app.voice.output.as_str() {
             "copy" => crate::i18n::tr("پس از پایان، متن جایگزین محتوای کلیپ‌بورد می‌شود."),
             "review" => crate::i18n::tr("متن را در نوار دیکته ببینید و در صورت نیاز کپی کنید."),
-            _ if cfg!(target_os = "macos") => crate::i18n::tr(
+            _ if cfg!(any(target_os = "macos", windows)) => crate::i18n::tr(
                 "متن یک‌جا در کادر انتخاب‌شده هنگام پایان دیکته نوشته می‌شود. اگر نشد، کپی می‌شود.",
             ),
             _ => crate::i18n::tr(
@@ -634,7 +634,7 @@ impl Settings {
             .gap_0()
             .py_0()
             .w_full()
-            .when(compact, |d| d.max_w(px(448.)))
+            .when(compact, |d| d.max_w(px(500.)))
             .children(kinds.iter().enumerate().map(|(index, &kind)| {
                 let state = self.permissions[kind as usize - 1];
                 let (glyph, title, description) = match kind {
@@ -644,7 +644,7 @@ impl Settings {
                         "دسترسی‌پذیری",
                         "نوشتن دیکته در کادر فعال برنامه‌های دیگر",
                     ),
-                    3 if state == 0 => (
+                    3 if state == 0 && !compact => (
                         "speaker",
                         "ضبط صدای سیستم",
                         "ضبط صفحه و صدای سیستم را فعال کنید. اگر از قبل فعال است، مورد قبلی را حذف کنید و این نسخه را از فایندر اضافه کنید.",
@@ -683,14 +683,12 @@ impl Settings {
                             .when(!en, |d| d.text_right())
                             .when(en, |d| d.text_left())
                             .child(div().font_weight(FontWeight::MEDIUM).child(i18n::tr(title)))
-                            .when(!compact, |d| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(p.muted))
-                                        .child(i18n::tr(description)),
-                                )
-                            }),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(p.muted))
+                                    .child(i18n::tr(description)),
+                            ),
                     )
                     .child(
                         div()
@@ -722,16 +720,24 @@ impl Settings {
                     .text_color(rgb(if allowed { p.muted } else { p.accent }))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         editor::permission(kind);
-                        s.permissions = editor::permissions();
-                        cx.notify();
+                        // The microphone sheet can close without reactivating the
+                        // window. Also refresh on activation after System Settings.
                         cx.spawn(async move |this, cx| {
-                            cx.background_executor().timer(Duration::from_secs(1)).await;
-                            let _ = this.update(cx, |s, cx| {
-                                s.permissions = editor::permissions();
-                                cx.notify()
-                            });
-                        })
-                        .detach();
+                            for _ in 0..30 {
+                                cx.background_executor().timer(Duration::from_secs(1)).await;
+                                if !this.update(cx, |s, cx| {
+                                    let current = editor::permissions();
+                                    let changed = s.permissions != current;
+                                    if changed {
+                                        s.permissions = current;
+                                        cx.notify();
+                                    }
+                                    current[kind as usize - 1] == state
+                                }).unwrap_or(false) {
+                                    break;
+                                }
+                            }
+                        }).detach();
                     })),
                 )
             }))
@@ -966,29 +972,34 @@ impl Settings {
         } else {
             crate::i18n::tr("دکمهٔ دیکته").to_owned()
         };
-        let example = match step {
-            0 if !cfg!(target_os = "macos") => "Ctrl N".to_owned(),
-            1 => shortcut,
-            2 if !cfg!(target_os = "macos") => "Ctrl O".to_owned(),
-            3 if !cfg!(target_os = "macos") => "Ctrl E".to_owned(),
+        let example = match glyph {
+            "edit" if !cfg!(target_os = "macos") => "Ctrl N".to_owned(),
+            "mic" => shortcut,
+            "clip" if !cfg!(target_os = "macos") => "Ctrl O".to_owned(),
+            "play" if !cfg!(target_os = "macos") => "Ctrl E".to_owned(),
             _ => example.to_owned(),
         };
-        let details = match step {
-            1 if app.voice.trigger != "hybrid"
-                || app.voice.output != "insert"
-                || !cfg!(target_os = "macos") =>
+        #[cfg(target_os = "macos")]
+        let pending_access = glyph == "shield" && self.permissions != [1; 3];
+        #[cfg(not(target_os = "macos"))]
+        let pending_access = false;
+        let details = match glyph {
+            "mic"
+                if app.voice.trigger != "hybrid"
+                    || app.voice.output != "insert"
+                    || !cfg!(target_os = "macos") =>
             {
                 crate::i18n::tr(
                     "در تنظیمات دیکته می‌توانید میان‌بر و روش دریافت متن را تغییر دهید. تاریخچهٔ دیکته‌ها در نوار کناری است.",
                 )
             }
-            2 if !cfg!(any(windows, target_os = "macos")) => {
+            "clip" if !cfg!(any(windows, target_os = "macos")) => {
                 crate::i18n::tr("با افزودن فایل یا کشیدن آن روی برگه، تبدیل صدا به متن شروع می‌شود.")
             }
-            3 if !cfg!(target_os = "macos") => crate::i18n::tr(
+            "play" if !cfg!(target_os = "macos") => crate::i18n::tr(
                 "با دکمهٔ پخش کنار هر بخش به صدای آن گوش دهید و از برگه خروجی بگیرید.",
             ),
-            4 if !cfg!(target_os = "macos") => crate::i18n::tr(
+            "disk" if !cfg!(target_os = "macos") => crate::i18n::tr(
                 "تبدیل گفتار فارسی و انگلیسی روی همین دستگاه انجام می‌شود. فایل‌هایی که وارد می‌کنید در محل اصلی خود باقی می‌مانند.",
             ),
             _ => explanation,
@@ -1120,7 +1131,7 @@ impl Settings {
                                                 .map(|line| div().child(line.trim())),
                                         ),
                                 )
-                                .when(step == 4 && cfg!(target_os = "macos"), |d| {
+                                .when(glyph == "disk" && cfg!(target_os = "macos"), |d| {
                                     d.child(self.choices(
                                         "limit",
                                         crate::i18n::tr("فضای ضبط‌ها"),
@@ -1134,16 +1145,12 @@ impl Settings {
                                         cx,
                                     ))
                                 })
-                                .when(step == 1 || step == 2, |d| {
+                                .when(glyph == "shield", |d| {
                                     #[cfg(target_os = "macos")]
-                                    let d = d.child(self.permission_rows(
-                                        if step == 1 { &[1, 2] } else { &[1, 3] },
-                                        true,
-                                        cx,
-                                    ));
+                                    let d = d.child(self.permission_rows(&[1, 2, 3], true, cx));
                                     d
                                 })
-                                .when(step == 1, |d| {
+                                .when(glyph == "mic", |d| {
                                     d.child(
                                         div()
                                             .flex()
@@ -1228,7 +1235,9 @@ impl Settings {
                     .child(
                         button(
                             "next",
-                            if step + 1 == STEPS.len() {
+                            if pending_access {
+                                i18n::tr("ادامه با مجوزهای فعلی")
+                            } else if step + 1 == STEPS.len() {
                                 crate::i18n::tr("شروع نوشتن")
                             } else {
                                 crate::i18n::tr("بعدی")
@@ -1251,7 +1260,14 @@ impl Settings {
     }
 }
 
-const STEPS: [(&str, &str, &str, &str); 5] = [
+const STEPS: &[(&str, &str, &str, &str)] = &[
+    #[cfg(target_os = "macos")]
+    (
+        "shield",
+        "مجوزهای باب‌نویس را فعال کنید",
+        "برای دیکته، میکروفون و دسترسی‌پذیری را فعال کنید. برای ضبط جلسه، ضبط صفحه و صدای سیستم را هم فعال کنید. بعداً هم از تنظیمات می‌توانید این کار را انجام دهید.",
+        "مجوزها",
+    ),
     (
         "edit",
         "از یک برگه شروع کنید",
@@ -1261,7 +1277,7 @@ const STEPS: [(&str, &str, &str, &str); 5] = [
     (
         "mic",
         "هر جا می‌نویسید، دیکته کنید",
-        "یک بار میان‌بر را بزنید و صحبت کنید. با ضربهٔ بعدی، متن در کادر فعال نوشته می‌شود. برای جمله‌های کوتاه، میان‌بر را نگه دارید و رها کنید. اگر امکان درج نباشد، متن کپی می‌شود.",
+        "یک بار میان‌بر را بزنید و صحبت کنید. با ضربهٔ بعدی، متن در کادر فعال نوشته می‌شود. برای پایان با رها کردن میان‌بر، دست‌کم یک ثانیه ضبط کنید. اگر امکان درج نباشد، متن کپی می‌شود.",
         "",
     ),
     (

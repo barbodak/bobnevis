@@ -543,8 +543,8 @@ impl Engine {
             false,
         )
     }
-    // A replayable source keeps memory bounded for long classes. The detection
-    // pass stops at the first voiced chunk. Both decodes start at sample zero.
+    // A replayable source keeps memory bounded for long classes. Each attempt
+    // starts at sample zero. Never persist the (possibly truncated) UI preview.
     fn run(
         &mut self,
         source: impl Fn(&mut dyn FnMut(&[f32]) -> bool) -> Result<usize>,
@@ -573,43 +573,89 @@ impl Engine {
             "The recording is silent. Check the selected audio source."
         );
         let voiced = detected.is_some();
-        let language = if matches!(language_hint, "fa" | "en") {
-            language_hint.to_owned()
+        let automatic = !matches!(language_hint, "fa" | "en");
+        let first = if automatic {
+            detected.as_ref().map_or("fa", |v| v.0.as_str())
         } else {
-            detected.map(|v| v.0).unwrap_or_else(|| "fa".into())
+            language_hint
         };
-        let (models, _) = self.model(&language, 3)?;
-        for beam in [tinyasr::DEFAULT_BEAM, 1] {
-            let mut decoder =
-                Transcription::new(models, &language, beam).map_err(|e| anyhow!(e))?;
-            let mut words = vec![];
-            let mut processed = 0;
-            let count = source(&mut |chunk| {
-                decoder.push(chunk);
-                words.extend(decoder.by_ref().flatten());
-                processed += chunk.len();
-                progress(processed as f64 / 16000., &words);
-                true
-            })?;
-            decoder.finish();
-            words.extend(decoder.flatten());
-            let duration = count as f64 / 16000.;
-            if !words.is_empty() || (keep_unvoiced && count > 0 && !voiced) {
-                for w in &mut words {
-                    w.start = w.start.clamp(0., duration as f32);
-                    w.end = w.end.clamp(w.start, duration as f32);
+        // TinyLID can miss a short phrase entirely or choose the wrong model.
+        // Try the other model only on an empty result in automatic mode.
+        let other = automatic.then_some(if first == "fa" { "en" } else { "fa" });
+        for language in std::iter::once(first).chain(other) {
+            for beam in [tinyasr::DEFAULT_BEAM, 1] {
+                let (models, _) = self.model(language, if beam == 1 { 1 } else { 3 })?;
+                let mut decoder =
+                    Transcription::new(models, language, beam).map_err(|e| anyhow!(e))?;
+                let mut words = vec![];
+                let mut processed = 0;
+                let count = source(&mut |chunk| {
+                    decoder.push(chunk);
+                    words.extend(decoder.by_ref().flatten());
+                    processed += chunk.len();
+                    progress(processed as f64 / 16000., &words);
+                    true
+                })?;
+                decoder.finish();
+                words.extend(decoder.flatten());
+                if !words.is_empty() {
+                    return Ok(finished_transcript(language, words, count));
                 }
-                return Ok(Transcript {
-                    language,
-                    words,
-                    duration,
-                });
+                if !voiced {
+                    break;
+                }
             }
-            if !voiced {
-                break;
+            if voiced {
+                // Use the same single-threaded streaming decoder as the live
+                // preview, this time flushing it and retaining only final words.
+                let (models, _) = self.model(language, 1)?;
+                let mut session = tinyasr::Session::new(
+                    models,
+                    language,
+                    tinyasr::Options {
+                        low_cpu: true,
+                        ..Default::default()
+                    },
+                )
+                .map_err(|e| anyhow!(e))?;
+                let mut words = Vec::new();
+                let mut accept = |events: Vec<tinyasr::Event>| {
+                    for event in events {
+                        match event {
+                            tinyasr::Event::Commit(batch) => words.extend(batch),
+                            tinyasr::Event::Replace(batch) => words = batch,
+                            _ => {}
+                        }
+                    }
+                };
+                let count = source(&mut |chunk| {
+                    for block in chunk.chunks(2560) {
+                        accept(session.push(block));
+                    }
+                    true
+                })?;
+                accept(session.finish());
+                if !words.is_empty() {
+                    return Ok(finished_transcript(language, words, count));
+                }
             }
         }
+        if keep_unvoiced && samples > 0 && !voiced {
+            return Ok(finished_transcript(language_hint, vec![], samples));
+        }
         anyhow::bail!("Audio detected, but TinyASR could not transcribe it.")
+    }
+}
+fn finished_transcript(language: &str, mut words: Vec<Word>, samples: usize) -> Transcript {
+    let duration = samples as f64 / 16000.;
+    for w in &mut words {
+        w.start = w.start.clamp(0., duration as f32);
+        w.end = w.end.clamp(w.start, duration as f32);
+    }
+    Transcript {
+        language: language.into(),
+        words,
+        duration,
     }
 }
 #[cfg(test)]

@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "bobnevis"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -654,12 +654,13 @@ dependencies = [
  "raw-window-handle",
  "rodio",
  "tempfile",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "bobnevis-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "flate2",

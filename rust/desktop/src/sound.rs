@@ -40,6 +40,7 @@ impl Microphone {
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => stream::<f32>(&device, &config.into(), data.clone())?,
             cpal::SampleFormat::I16 => stream::<i16>(&device, &config.into(), data.clone())?,
+            cpal::SampleFormat::I32 => stream::<i32>(&device, &config.into(), data.clone())?,
             cpal::SampleFormat::U16 => stream::<u16>(&device, &config.into(), data.clone())?,
             other => bail!("Unsupported microphone format {other}"),
         };
@@ -59,6 +60,9 @@ impl Microphone {
             (b.total - b.last_sound) as f32 / 16000.,
             b.error.is_some() || b.total >= 16000 * 300,
         )
+    }
+    pub fn captured(&self) -> Duration {
+        Duration::from_secs_f64(self.data.lock().unwrap().total as f64 / 16000.)
     }
     pub fn drain(&self) -> Vec<f32> {
         std::mem::take(&mut self.data.lock().unwrap().samples)
