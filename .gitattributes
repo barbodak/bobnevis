@@ -1,0 +1,15 @@
+# The previous Mac app and its tools are kept for reference. The current
+# desktop still uses the Swift bridge and speaker service under rust/.
+App/**/*.swift -linguist-detectable
+Packages/BobnevisKit/**/*.swift -linguist-detectable
+Packages/BobnevisKit/Sources/BobnevisCore/Resources/mlx_helper.py -linguist-detectable
+scripts/bench_mlx_configs.py -linguist-detectable
+scripts/convert_ggml_to_mlx.py -linguist-detectable
+scripts/fa_strings.py -linguist-detectable
+scripts/make-icon.swift -linguist-detectable
+scripts/prepare-tinyasr.sh -linguist-detectable
+scripts/snap.sh -linguist-detectable
+
+# These are standalone design and review documents.
+rust/plan.html linguist-documentation
+docs/Bobnevis-review.html linguist-documentation
