@@ -24,6 +24,15 @@
 
 [راهنمای ساخت و استفاده](rust/README.md) · [طرح و نمودارها](rust/plan.html) · [بررسی صحت فایل‌ها](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
 
+## مجوزها
+
+[هسته](rust/Cargo.toml) و [برنامهٔ دسکتاپ](rust/desktop/Cargo.toml) با مجوز [GPL-3.0-or-later](LICENSE) منتشر می‌شوند.
+[مجوز MIT](LICENSES/MIT.txt) برای کد اولیهٔ باب‌نویس از جمله برنامهٔ قدیمی سوئیفت همچنان برقرار است.
+
+موتور TinyASR و مدل‌های گفتار همراه برنامه مجوز GPL-3.0-or-later دارند.
+نسخه‌های ساخته‌شده با TinyASR تحت مجوز GPL توزیع می‌شوند. مدل و توکن‌ساز Bina با مجوز [Apache-2.0](rust/Bina-LICENSE.txt) عرضه می‌شوند.
+[مجوزهای قلم‌ها](App/Resources/Fonts/FONTS-LICENSES.md) جداگانه آمده‌اند.
+
 ## نسخهٔ قدیمی سوئیفت (Deprecated Swift)
 
 <details>

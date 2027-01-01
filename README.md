@@ -25,6 +25,19 @@ by default. You can turn it off in Settings.
 
 On macOS, run `scripts/build-release.sh` to create `build/Bobnevis.dmg`.
 
+## Licensing
+
+The [Rust core](rust/Cargo.toml) and [desktop app](rust/desktop/Cargo.toml) declare
+[GPL-3.0-or-later](LICENSE). The original Bobnevis source, including the legacy Swift app,
+retains its [MIT notice](LICENSES/MIT.txt).
+
+The [TinyASR runtime](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b)
+and [bundled speech models](https://huggingface.co/TelegramMessenger/TinyASR/tree/7a22af6ecb5b28aab96afb92be6b528b079a4d7d)
+use GPL-3.0-or-later. Builds that link TinyASR are distributed under the GPL.
+[Build instructions](rust/README.md) and the [pinned runtime and model revisions](rust/prepare.sh)
+are included in this repository. The Bina model and tokenizer use [Apache-2.0](rust/Bina-LICENSE.txt).
+[Font licenses](App/Resources/Fonts/FONTS-LICENSES.md) are listed separately.
+
 ## Deprecated Swift
 
 The previous Mac app uses a separate library. Build it with `scripts/build-release.sh --deprecated-swift`.
@@ -127,12 +140,5 @@ Run the tests with `cd Packages/BobnevisKit && swift test`.
 [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) (MIT) ·
 [libopus](https://opus-codec.org) via [swift-opus](https://github.com/alta/swift-opus) (BSD) ·
 [Vazirmatn](https://github.com/rastikerdar/vazirmatn) font (OFL)
-
-## License
-
-Bobnevis source remains [MIT](LICENSE). The linked [TinyASR runtime](https://github.com/dkaraush/tinyasr)
-and [Telegram models](https://huggingface.co/TelegramMessenger/TinyASR) are GPL-3.0-or-later.
-Distribute builds that link TinyASR under the [GPL](Packages/BobnevisKit/Sources/BobnevisCore/Resources/TinyASR-LICENSE.txt)
-with corresponding source, including the pinned runtime and build instructions.
 
 </details>
