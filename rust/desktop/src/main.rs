@@ -292,6 +292,9 @@ impl Desktop {
             let (id, name) = v.split_once('\t')?;
             Some((id.to_owned(), name.to_owned()))
         });
+        #[cfg(target_os = "linux")]
+        let mode = Mode::Microphone;
+        #[cfg(not(target_os = "linux"))]
         let mode = db
             .preference("capture_mode")
             .ok()

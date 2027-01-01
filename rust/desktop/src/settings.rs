@@ -439,7 +439,7 @@ impl Settings {
         .child(group()
             .child(self.choices("live_preview",i18n::tr("متن زنده هنگام ضبط"),if app.live_preview {"on"} else {"off"},controls,cx))
             .child(hint(i18n::tr("برای کاهش مصرف باتری خاموش کنید. پس از توقف ضبط، متن کامل نوشته می‌شود."))))
-        .when(cfg!(any(windows,target_os="macos")),|d| d.child(group().child(self.choices("duration",crate::i18n::tr("توقف خودکار ضبط"),&app.limit_secs.to_string(),&[("3600",crate::i18n::tr("۱ ساعت")),("7200",crate::i18n::tr("۲ ساعت")),("14400",crate::i18n::tr("۴ ساعت")),("0",crate::i18n::tr("نامحدود"))],cx))))
+        .when(cfg!(any(windows,target_os="macos",target_os="linux")),|d| d.child(group().child(self.choices("duration",crate::i18n::tr("توقف خودکار ضبط"),&app.limit_secs.to_string(),&[("3600",crate::i18n::tr("۱ ساعت")),("7200",crate::i18n::tr("۲ ساعت")),("14400",crate::i18n::tr("۴ ساعت")),("0",crate::i18n::tr("نامحدود"))],cx))))
         .child(group().child(div().flex().justify_between().items_center()
             .child(action("tour",crate::i18n::tr("دیدن راهنما"),"info").bg(rgb(palette().selected)).on_click(cx.listener(|s,_,_,cx|{s.tour=Some(0);cx.notify()})))
             .child(crate::i18n::tr("آشنایی با باب‌نویس"))))

@@ -465,7 +465,7 @@ impl Desktop {
                     ))
                     .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
                     .when(
-                        cfg!(any(windows, target_os = "macos")),
+                        cfg!(any(windows, target_os = "macos", target_os = "linux")),
                         |d| {
                             d.child(
                                 div()
@@ -487,7 +487,8 @@ impl Desktop {
                                     ])
                                     .text_color(rgb(0xffffff))
                                     .when(
-                                        self.active_target().is_none(),
+                                        !cfg!(target_os = "linux")
+                                            && self.active_target().is_none(),
                                         |d| {
                                             d.child(
                                                 div()

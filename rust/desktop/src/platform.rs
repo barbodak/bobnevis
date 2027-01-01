@@ -104,7 +104,21 @@ pub fn insert(_: i32, _: &str) -> Insertion {
 }
 #[cfg(windows)]
 pub use super::windows::capture;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+pub fn capture(
+    mode: Mode,
+    _: &str,
+    path: &Path,
+    started: impl FnOnce(),
+    stop: std::sync::mpsc::Receiver<()>,
+) -> Result<()> {
+    ensure!(
+        mode == Mode::Microphone,
+        "Only microphone recording is available on Linux"
+    );
+    super::sound::capture_microphone(path, started, stop)
+}
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn capture(
     _: Mode,
     _: &str,

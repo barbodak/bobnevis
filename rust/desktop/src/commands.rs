@@ -47,7 +47,7 @@ pub fn install(cx: &mut App) {
         KeyBinding::new(key!("s"), Save, None),
         KeyBinding::new(key!(","), Preferences, None),
         KeyBinding::new(key!("i"), EditTags, None),
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         KeyBinding::new(key!("r"), ToggleRecording, None),
         #[cfg(any(windows, target_os = "macos"))]
         KeyBinding::new(key!("shift-r"), Sources, None),

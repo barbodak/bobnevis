@@ -13,6 +13,7 @@ struct Buffer {
     total: usize,
     last_sound: usize,
     level: f32,
+    recording: bool,
 }
 pub struct Microphone {
     stream: cpal::Stream,
@@ -23,13 +24,19 @@ pub struct Microphone {
 }
 impl Microphone {
     pub fn start(shortcut: bool) -> Result<Self> {
+        Self::open(shortcut, false)
+    }
+    fn open(shortcut: bool, recording: bool) -> Result<Self> {
         #[cfg(target_os = "macos")]
         let _ = shortcut;
         let device = cpal::default_host()
             .default_input_device()
             .context(crate::i18n::tr("میکروفون پیدا نشد."))?;
         let config = device.default_input_config()?;
-        let data = Arc::new(Mutex::new(Buffer::default()));
+        let data = Arc::new(Mutex::new(Buffer {
+            recording,
+            ..Buffer::default()
+        }));
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => stream::<f32>(&device, &config.into(), data.clone())?,
             cpal::SampleFormat::I16 => stream::<i16>(&device, &config.into(), data.clone())?,
@@ -82,7 +89,11 @@ where
         config,
         move |samples: &[T], _| {
             let mut b = data.lock().unwrap();
-            if b.total >= 16000 * 300 {
+            if b.error.is_some() || (!b.recording && b.total >= 16000 * 300) {
+                return;
+            }
+            if b.recording && b.samples.len() >= 16000 * 15 {
+                b.error = Some("Recording could not be written to disk in time".into());
                 return;
             }
             scratch.clear();
@@ -101,6 +112,38 @@ where
         move |e| errors.lock().unwrap().error = Some(e.to_string()),
         None,
     )?)
+}
+
+// Drain the same 16 kHz mono stream as dictation. File I/O stays on
+// the recording thread, and the live decoder can read each new block.
+#[cfg(target_os = "linux")]
+pub fn capture_microphone(
+    path: &Path,
+    started: impl FnOnce(),
+    stop: mpsc::Receiver<()>,
+) -> Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+    let mic = Microphone::open(false, true)?;
+    started();
+    let mut bytes = Vec::new();
+    let mut write = |samples: Vec<f32>| {
+        bytes.clear();
+        bytes.extend(samples.into_iter().flat_map(f32::to_le_bytes));
+        file.write_all(&bytes)
+    };
+    while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(Duration::from_millis(80)) {
+        let samples = {
+            let mut buffer = mic.data.lock().unwrap();
+            if let Some(message) = buffer.error.take() {
+                bail!(message)
+            }
+            std::mem::take(&mut buffer.samples)
+        };
+        write(samples)?;
+    }
+    write(mic.finish()?)?;
+    Ok(())
 }
 
 use rodio::Source;
