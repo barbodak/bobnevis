@@ -1576,13 +1576,7 @@ fn main() -> Result<()> {
                 }
                 let focus = app.read(cx).org.focus.clone();
                 window.focus(&focus, cx);
-                if app.read(cx).history.is_empty()
-                    && app.read(cx).pending.is_empty()
-                    && !app.read(cx).active()
-                    && app.read(cx).db.preference("tour").ok().flatten().is_none()
-                {
-                    app.update(cx, |s, cx| s.guide(window, cx));
-                }
+                app.update(cx, |s, cx| s.startup_guide(window, cx));
                 let handle = app.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
                     handle

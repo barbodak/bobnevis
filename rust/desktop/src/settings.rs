@@ -85,6 +85,12 @@ fn available_recording(entry: &Entry) -> bool {
     entry.recording && !entry.archived && entry.path.is_file()
 }
 
+#[derive(PartialEq)]
+enum Guide {
+    Full,
+    Permissions,
+}
+
 struct Settings {
     observed: SettingsState,
     saved: SavedPreferences,
@@ -99,6 +105,7 @@ struct Settings {
     focus: FocusHandle,
     tab: Tab,
     tour: Option<usize>,
+    permissions_only: bool,
     clearing: bool,
     capturing: bool,
     message: String,
@@ -106,12 +113,42 @@ struct Settings {
 
 impl Desktop {
     pub fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_preferences(window, false, cx)
+        self.open_preferences(window, None, cx)
     }
-    pub fn guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_preferences(window, true, cx)
+    pub fn startup_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_progress() || !self.pending.is_empty() {
+            return;
+        }
+        if self.history.is_empty() && self.db.preference("tour").ok().flatten().is_none() {
+            self.open_preferences(window, Some(Guide::Full), cx);
+            return;
+        }
+        // Replacing an ad hoc signed bundle can invalidate earlier grants.
+        // Offer just the permissions page once, never replay the entire tour.
+        #[cfg(target_os = "macos")]
+        if self
+            .db
+            .preference("permission_setup")
+            .ok()
+            .flatten()
+            .as_deref()
+            != Some(env!("CARGO_PKG_VERSION"))
+        {
+            if editor::permissions() != [1; 3] {
+                self.open_preferences(window, Some(Guide::Permissions), cx);
+            } else {
+                let _ = self
+                    .db
+                    .remember("permission_setup", env!("CARGO_PKG_VERSION"));
+            }
+        }
     }
-    fn open_preferences(&mut self, window: &mut Window, tour: bool, cx: &mut Context<Self>) {
+    fn open_preferences(
+        &mut self,
+        window: &mut Window,
+        guide: Option<Guide>,
+        cx: &mut Context<Self>,
+    ) {
         let owner = cx.weak_entity();
         let bounds = Bounds::centered(
             window.display(cx).map(|d| d.id()),
@@ -197,7 +234,8 @@ impl Desktop {
                         owner,
                         focus,
                         tab: Tab::General,
-                        tour: tour.then_some(0),
+                        tour: guide.as_ref().map(|_| 0),
+                        permissions_only: guide == Some(Guide::Permissions),
                         clearing: false,
                         capturing: false,
                         message: String::new(),
@@ -935,6 +973,13 @@ impl Settings {
     fn end_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let _ = self.owner.update(cx, |app, cx| {
             app.dismiss_preview(cx);
+            #[cfg(target_os = "macos")]
+            if let Err(e) = app
+                .db
+                .remember("permission_setup", env!("CARGO_PKG_VERSION"))
+            {
+                app.state = e.to_string()
+            }
             if let Err(e) = app.db.remember("tour", "done") {
                 app.state = e.to_string()
             }
@@ -949,7 +994,7 @@ impl Settings {
         }
         let _ = self.owner.update(cx, |app, cx| app.dismiss_preview(cx));
         if let Some(step) = self.tour {
-            if next && step + 1 == STEPS.len() {
+            if next && (self.permissions_only || step + 1 == STEPS.len()) {
                 self.end_tour(w, cx);
                 return;
             }
@@ -1070,13 +1115,20 @@ impl Settings {
                     .flex_row_reverse()
                     .flex_none()
                     .gap_1()
-                    .children((0..STEPS.len()).map(|i| {
-                        div()
-                            .flex_1()
-                            .h(px(3.))
-                            .rounded_full()
-                            .bg(rgb(if i <= step { p.accent } else { p.line }))
-                    })),
+                    .children(
+                        (0..if self.permissions_only {
+                            1
+                        } else {
+                            STEPS.len()
+                        })
+                            .map(|i| {
+                                div()
+                                    .flex_1()
+                                    .h(px(3.))
+                                    .rounded_full()
+                                    .bg(rgb(if i <= step { p.accent } else { p.line }))
+                            }),
+                    ),
             )
             .child(
                 div()
@@ -1214,14 +1266,14 @@ impl Settings {
                                 .when(!self.message.is_empty(), |d| {
                                     d.child(hint(self.message.clone()))
                                 });
-                        if self.reduce_motion {
+                        if self.reduce_motion || glyph == "shield" {
                             body.into_any_element()
                         } else {
                             body.with_animation(
                                 ("tour-in", step),
                                 Animation::new(Duration::from_millis(185))
                                     .with_easing(|t| 1. - (1. - t).powi(3)),
-                                |d, t| d.opacity(t).relative().top(px(7. * (1. - t))),
+                                |d, t| d.relative().top(px(7. * (1. - t))),
                             )
                             .into_any_element()
                         }
@@ -1237,7 +1289,7 @@ impl Settings {
                             "next",
                             if pending_access {
                                 i18n::tr("ادامه با مجوزهای فعلی")
-                            } else if step + 1 == STEPS.len() {
+                            } else if self.permissions_only || step + 1 == STEPS.len() {
                                 crate::i18n::tr("شروع نوشتن")
                             } else {
                                 crate::i18n::tr("بعدی")
