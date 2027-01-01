@@ -35,6 +35,10 @@ Bobnevis turns Persian (and English) speech into clean text, entirely on your Ma
   for 8 GB Macs, Small, or any custom WhisperKit model from Hugging Face (e.g. a Persian fine-tune).
   Already have MLX Whisper models from `mlx_whisper`? Bobnevis finds them in your Hugging Face cache and
   can use them directly (needs Python with `mlx-whisper`).
+- **Telegram TinyASR.** Choose **Settings → Models → Telegram TinyASR** to download about 72 MB once.
+  Persian uses the dedicated Farsi pack. English uses the English/Persian pack. Auto selects one
+  language per recording. Live dictation, files, playback highlighting and subtitles use on-device
+  recognition with word timings. Speaker detection still uses SpeakerKit separately.
 - **Private by design.** No account, no cloud, no telemetry. Models download once from
   Hugging Face; after that it works offline.
 
@@ -66,11 +70,15 @@ should do much better; support for them is on the roadmap.
 
 ```bash
 git clone https://github.com/barbodak/bobnevis && cd bobnevis
+scripts/prepare-tinyasr.sh     # requires Xcode and stable Rust (rustup) on Apple Silicon
 open Bobnevis.xcodeproj        # then Run
 ```
 
 - The project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-  (`brew install xcodegen && xcodegen generate`). The generated project is committed, so you only need Xcode.
+  (`brew install xcodegen && xcodegen generate`). The generated project is committed.
+  Run the preparation script before opening Xcode or running SwiftPM tests on a fresh checkout.
+  It builds a pinned TinyASR static XCFramework, without fetching model weights.
+  End users need neither Rust nor Python for TinyASR.
 - Builds are ad-hoc signed by default. macOS forgets permissions when the signature changes, so to keep
   Microphone/Accessibility across rebuilds, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`
   and put your team ID in it.
@@ -87,6 +95,16 @@ open Bobnevis.xcodeproj        # then Run
 | `…/BobnevisIntegrations` | The plug-in contract for add-ons, e.g. a future local Telegram bot transcriber |
 | `…/bobnevis-cli` | Developer CLI: `swift run -c release bobnevis-cli transcribe file.ogg` |
 
+To try TinyASR from the command line after the preparation step, run
+
+```bash
+cd Packages/BobnevisKit
+swift run bobnevis download tinyasr
+swift run bobnevis transcribe recording.ogg --model tinyasr --lang fa
+swift run bobnevis transcribe recording.ogg --model tinyasr --lang auto --format srt
+```
+
+Set `BOBNEVIS_TINYASR_TEST_MODELS` to the downloaded folder printed by the CLI to include native inference in the tests.
 Run the tests with `cd Packages/BobnevisKit && swift test`.
 
 ## Credits
@@ -99,6 +117,9 @@ Run the tests with `cd Packages/BobnevisKit && swift test`.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Bobnevis source remains [MIT](LICENSE). The linked [TinyASR runtime](https://github.com/dkaraush/tinyasr)
+and [Telegram models](https://huggingface.co/TelegramMessenger/TinyASR) are GPL-3.0-or-later.
+Distribute builds that link TinyASR under the [GPL](Packages/BobnevisKit/Sources/BobnevisCore/Resources/TinyASR-LICENSE.txt)
+with corresponding source, including the pinned runtime and build instructions.
 
 </details>
