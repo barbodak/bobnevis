@@ -804,6 +804,32 @@ impl Settings {
             )))
             .child(hint("Rust   ·   GPUI   ·   TinyASR   ·   IBM Plex"))
             .child(hint("GPL-3.0-or-later"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap_2()
+                    .child(
+                        button("releases", crate::i18n::tr("نسخه‌ها در گیت‌هاب")).on_click(
+                            |_, _, cx| {
+                                cx.open_url("https://github.com/barbodak/bobnevis/releases");
+                            },
+                        ),
+                    )
+                    .child(
+                        button("library-folder", crate::i18n::tr("پوشهٔ داده‌ها")).on_click(
+                            cx.listener(|s, _, _, cx| {
+                                if let Some(owner) = s.owner.upgrade() {
+                                    cx.open_with_system(&owner.read(cx).root);
+                                }
+                            }),
+                        ),
+                    ),
+            )
+            .child(hint(crate::i18n::tr(
+                "پیش از به‌روزرسانی یا کپی پوشهٔ داده‌ها، باب‌نویس را کامل ببندید.",
+            )))
             .when(cfg!(target_os = "macos"), |d| {
                 d.child(
                     button(

@@ -327,6 +327,11 @@ pub fn tr(s: &str) -> &str {
         "تبدیل گفتار فارسی و انگلیسی به متن روی دستگاه شما" => {
             "Offline Persian and English transcription"
         }
+        "نسخه‌ها در گیت‌هاب" => "Releases on GitHub",
+        "پوشهٔ داده‌ها" => "Open data folder",
+        "پیش از به‌روزرسانی یا کپی پوشهٔ داده‌ها، باب‌نویس را کامل ببندید." => {
+            "Quit Bobnevis before updating or copying the data folder."
+        }
         "کپی فرمان برای ابزارهای هوش مصنوعی" => {
             "Copy CLI command for AI tools"
         }

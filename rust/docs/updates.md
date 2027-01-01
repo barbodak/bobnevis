@@ -1,10 +1,19 @@
 # Shipping a Bobnevis update
 
-The current desktop builds are manual previews. GitHub hosts the downloads. Pushing source to `main` runs tests only. There is no background updater or release publishing job.
+GitHub hosts the desktop previews. Updating is manual. Pushing to `main` runs tests and builds the Windows executables for the maintainer. It does not publish a release or install anything for users.
+
+## Updating an existing installation
+
+1. Finish recording and exporting. In builds with **Settings → About → Open data folder**, open that folder first. Otherwise use the default paths below. Quit Bobnevis completely, including the menu bar app on Mac. Copy the whole data folder somewhere safe before updating. Imported files live at their original paths and need their own backups.
+2. Visit [Releases on GitHub](https://github.com/barbodak/bobnevis/releases) and choose the newest release that has a download for your OS. The About tab in newer builds also has this link beside the installed version. Opening it uses your browser. The app does not contact GitHub on startup.
+3. Replace the app using the instructions in the table below. Keep the same OS user account and data folder. Allow microphone and other access again if the OS asks.
+4. Open an existing sheet, play a recording and check your settings. If the library looks empty, quit and check the data folder and any `BOBNEVIS_DATA` override before continuing. Keep the previous application and backup until you have checked the new version.
+
+These steps cover updates between Rust desktop previews. The retired Swift app has a separate library.
 
 ## Each time you ship
 
-1. Pick a version. The current Rust preview is `0.1.0`. Use `0.1.1` for a bug fix or `0.2.0` for a feature. Update both Cargo manifests, refresh both lockfiles, set `CFBundleShortVersionString` in `desktop/Info.plist` and increment the numeric `CFBundleVersion` for every Mac build.
+1. Pick a new version. Update both Cargo manifests, refresh both lockfiles, set `CFBundleShortVersionString` in `desktop/Info.plist` and increment the numeric `CFBundleVersion` for every Mac build.
 2. Review and commit the source, including the packaging files. Build all targets from that same commit. Start from the `rust` directory and follow the [Mac](../README.md), [Windows](../windows/README.md) and [Linux](../linux/README.md) instructions. Keep each release's output in a fresh directory. Do not mix in stale installers.
 3. Before public distribution, sign and test on each target OS. Check a fresh install and an upgrade from the previous release using a copy of a test library. Verify recording, transcription, playback, export, settings and reopening saved sheets. Retain the previous installers and back up the library with the app fully quit before testing any database migration.
 4. Create a version tag on that commit and push it with the reviewed source. Create a [draft GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) for the tag. Attach the final files, checksums, release notes, and architecture and OS requirements. Mark test releases as prereleases. Publish only after checking the downloads. A broken public build gets a new patch release.
@@ -25,7 +34,21 @@ shasum -a 256 -c SHA256SUMS
 
 Default data folders are separate from these downloads. Keep `%LOCALAPPDATA%\Bobnevis Rust` on Windows, `$XDG_DATA_HOME/bobnevis-rust` (usually `~/.local/share/bobnevis-rust`) on Linux and `~/Library/Application Support/Bobnevis Rust` on Mac. Preserve any custom `BOBNEVIS_DATA` location and imported media. A rollback after a schema change may need the matching backup.
 
-## Reducing work for users
+## Checking for data loss
+
+Unpack the previous and candidate builds into separate folders. From the repository root, run the following with both CLI paths. On Mac the CLI lives in `Bobnevis.app/Contents/MacOS/bobnevis-cli`. On Windows use `Bobnevis-CLI.exe` from each extracted ZIP.
+
+```sh
+python3 scripts/check-upgrade.py /path/to/old/bobnevis-cli /path/to/new/bobnevis-cli
+```
+
+The script creates a temporary library with the previous CLI, adds settings, dictation history and a failed recording, then imports another clip with the new CLI. It checks SQLite integrity, old rows and both recording files. Also check the GUI on each OS to catch changes to default folder selection, permissions and shortcuts.
+
+## Checking download counts
+
+Run `python3 scripts/release-downloads.py` from the repository root. It reads published [GitHub release asset counts](https://docs.github.com/en/rest/releases/assets) for the filenames above, including previews. A dash means that release lacks a package for that OS. Checksums, drafts and source archives are excluded. Repeat downloads count, so these numbers cannot tell you how many people installed or still use Bobnevis. No telemetry service or API token is needed.
+
+## Future updates
 
 Start with an in-app **Check for Updates** action that compares the installed version with the latest stable release, displays the changes and opens the correct download. Keep it optional for offline users. Never interrupt a recording, dictation or export. Use a signed update channel before allowing the app to install downloaded code.
 
