@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+root=${APPDIR:-$(CDPATH='' cd "$(dirname "$0")" && pwd)}
+export LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export BOBNEVIS_MODELS="$root/usr/bin/models"
+if [ "${1:-}" = --cli ]; then
+    shift
+    exec "$root/usr/bin/bobnevis-core" "$@"
+fi
+exec "$root/usr/bin/bobnevis" "$@"

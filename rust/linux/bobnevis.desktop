@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bobnevis
+Name[fa]=باب‌نویس
+Comment=Transcribe Persian and English audio offline
+Exec=bobnevis %f
+Icon=bobnevis
+Terminal=false
+Categories=AudioVideo;Audio;
