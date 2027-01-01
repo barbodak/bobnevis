@@ -17,6 +17,7 @@ mod recovery;
 mod timeline;
 use people::Edit;
 mod live;
+mod pip;
 mod platform;
 mod settings;
 mod sound;
