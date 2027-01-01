@@ -469,6 +469,17 @@ private func insertText(_ pid:Int32,_ text:String) -> Insertion {
     return paste(text,pid,current) ? .pasteRequested : .failed
 }
 
+// A stream can also be denied after preflight. Use the same recovery guidance
+// in both cases so the user can distinguish copies with the same display name.
+private func captureErrorMessage(_ error:Error) -> String {
+    let nsError=error as NSError
+    guard nsError.domain == SCStreamError.errorDomain,
+          nsError.code == SCStreamError.userDeclined.rawValue else{return error.localizedDescription}
+    return englishUI
+        ? "Allow Screen & System Audio Recording for Bobnevis, then reopen the app."
+        : "به باب‌نویس اجازهٔ ضبط صفحه و صدای سیستم بدهید و برنامه را دوباره باز کنید."
+}
+
 private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label:"local.bobnevis.system")
     var stream: SCStream?
@@ -505,9 +516,8 @@ private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     var converter: AVAudioConverter?
     let mono = AVAudioFormat(standardFormatWithSampleRate:16000,channels:1)!
     func start(_ id: String, _ path: String) async throws {
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            throw NSError(domain:"Capture",code:1,userInfo:[NSLocalizedDescriptionKey:(englishUI ? "Allow Bobnevis to record system audio, then reopen the app." : "در تنظیمات سیستم به باب‌نویس راست اجازهٔ ضبط صدا بدهید و سپس برنامه را دوباره باز کنید.")])
-        }
+        // Let ScreenCaptureKit authorize the actual operation. A false
+        // preflight alone is not a reason to block a user's recording.
         let content = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:false)
         guard let display = content.displays.first else { throw CocoaError(.featureUnsupported) }
         let filter: SCContentFilter
@@ -538,7 +548,7 @@ private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         self.stream = stream
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        queue.async { self.failure = error.localizedDescription }
+        queue.async { self.failure = captureErrorMessage(error) }
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         if type == .audio { append(sample,mic:false) }
@@ -627,7 +637,7 @@ private final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             }
         } catch {
             await recorder.stop()
-            recorder.queue.sync { recorder.failure=error.localizedDescription }
+            recorder.queue.sync { recorder.failure=captureErrorMessage(error) }
         }
         done.signal()
     }
@@ -1167,6 +1177,15 @@ private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:T
 // In-memory AppKit controls only. Never read or modify another application's focus.
 func testDestination() {
     _ = NSApplication.shared
+    // Both locales currently use these words to offer the permission button.
+    let previousLanguage=englishUI
+    englishUI=true
+    precondition(captureErrorMessage(SCStreamError(.userDeclined)).contains("Allow Screen & System Audio Recording"))
+    englishUI=false
+    precondition(captureErrorMessage(SCStreamError(.userDeclined)).contains("اجازهٔ"))
+    englishUI=previousLanguage
+    let audioFailure=SCStreamError(.failedToStartAudioCapture)
+    precondition(captureErrorMessage(audioFailure)==audioFailure.localizedDescription)
     let a = SheetText(frame:NSRect(x:0,y:0,width:400,height:100))
     let b = SheetText(frame:a.frame)
     a.string="A"
@@ -1767,8 +1786,24 @@ private struct ReadingAnchor {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
         }
         openPrivacy("Accessibility")
-    default:
-        if CGPreflightScreenCaptureAccess() || !CGRequestScreenCaptureAccess(){openPrivacy("ScreenCapture")}
+    case 3:
+        if CGPreflightScreenCaptureAccess() {
+            openPrivacy("ScreenCapture")
+            return
+        }
+        // Querying shareable content triggers the same native permission flow
+        // as Record without starting a stream or saving any audio or images.
+        Task { @MainActor in
+            do {
+                _ = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+            } catch {
+                if !CGPreflightScreenCaptureAccess() {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    openPrivacy("ScreenCapture")
+                }
+            }
+        }
+    default:break
     }
 }
 private func openPrivacy(_ name:String){
