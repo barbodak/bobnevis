@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+mod bina;
+mod rank;
+pub use rank::{Frequencies, Suggestions};
 
 pub(crate) fn filler(w: &str) -> bool {
     matches!(
@@ -65,63 +67,11 @@ pub(crate) fn filler(w: &str) -> bool {
     )
 }
 
-/// Only repeated phrases in different sentences qualify. Use the first surface
-/// spelling even if the matching key folds Arabic and Persian letter variants.
+/// Suggest a standalone title without other library items as context.
 pub fn suggest(text: &str, fallback: &str) -> String {
-    let mut phrases = HashMap::new();
-    for (n, line) in text
-        .split(['.', '!', '?', '؟', '\n', '؛', ',', '،', ';', ':'])
-        .enumerate()
-    {
-        let words: Vec<_> = line
-            .split_whitespace()
-            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
-            .filter(|w| !w.is_empty())
-            .collect();
-        let keys: Vec<_> = words
-            .iter()
-            .map(|w| w.to_lowercase().replace('ي', "ی").replace('ك', "ک"))
-            .collect();
-        for start in 0..keys.len() {
-            if filler(&keys[start]) {
-                continue;
-            }
-            for end in start + 2..=(start + 6).min(keys.len()) {
-                if filler(&keys[end - 1]) {
-                    continue;
-                }
-                let key = keys[start..end].join(" ");
-                if key.chars().count() > 56 || !key.chars().any(char::is_alphabetic) {
-                    continue;
-                }
-                let entry = phrases.entry(key).or_insert_with(|| {
-                    (
-                        0usize,
-                        usize::MAX,
-                        n,
-                        words[start..end].join(" "),
-                        end - start,
-                    )
-                });
-                if entry.1 != n {
-                    entry.0 += 1;
-                    entry.1 = n;
-                }
-            }
-        }
-    }
-    phrases
-        .into_values()
-        .filter(|v| v.0 > 1)
-        .max_by_key(|v| {
-            (
-                v.0 * (v.4.min(4) + 3),
-                std::cmp::Reverse(v.2),
-                std::cmp::Reverse(v.4),
-                v.3.clone(),
-            )
-        })
-        .map(|v| v.3)
+    Frequencies::default()
+        .suggest(text)
+        .title
         .unwrap_or_else(|| fallback.to_owned())
 }
 

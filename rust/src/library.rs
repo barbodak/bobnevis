@@ -54,6 +54,7 @@ impl Library {
                 INSERT OR REPLACE INTO activity(clip,at) VALUES(new.id,unixepoch());
             END;
             CREATE TABLE IF NOT EXISTS automatic_titles(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS declined_tags(sheet INTEGER REFERENCES clips ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY(sheet,tag)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS pending(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS recording_names(clip INTEGER PRIMARY KEY REFERENCES recordings(clip) ON DELETE CASCADE,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS capture_tags(path TEXT REFERENCES pending ON DELETE CASCADE,value TEXT,PRIMARY KEY(path,value)) WITHOUT ROWID;
@@ -64,6 +65,15 @@ impl Library {
         Self::prepare_people(&db)?;
         Ok(Self(db))
     }
+    /// Compare only on the same connection. SQLite's data_version covers
+    /// other writers, while total_changes covers our own commits.
+    pub fn revision(&self) -> Result<(u64, i64)> {
+        let version = self
+            .0
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        Ok((self.0.total_changes(), version))
+    }
+
     pub fn preference(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .0
@@ -420,7 +430,7 @@ impl Library {
                 CASE WHEN c.id=latest.sheet THEN coalesce((SELECT substr(body,1,100) FROM documents WHERE clip=c.id),
                   (SELECT group_concat(token,' ') FROM (SELECT token FROM words WHERE clip=c.id ORDER BY n LIMIT 20)), '') ELSE '' END, (SELECT name FROM recording_names WHERE clip=c.id)
                 FROM clips c LEFT JOIN recordings r ON r.clip=c.id LEFT JOIN sections s ON s.part=c.id LEFT JOIN clips root ON root.id=s.sheet JOIN latest ON latest.sheet=coalesce(s.sheet,c.id)
-                WHERE EXISTS(SELECT 1 FROM words WHERE words.clip=c.id) OR EXISTS(SELECT 1 FROM documents d WHERE d.clip=c.id AND length(trim(d.body))>0) OR EXISTS(SELECT 1 FROM sections WHERE sections.sheet=c.id) ORDER BY c.id DESC")?;
+                WHERE r.clip IS NOT NULL OR EXISTS(SELECT 1 FROM words WHERE words.clip=c.id) OR EXISTS(SELECT 1 FROM documents d WHERE d.clip=c.id AND length(trim(d.body))>0) OR EXISTS(SELECT 1 FROM sections WHERE sections.sheet=c.id) ORDER BY c.id DESC")?;
         Ok(stmt
             .query_map([], |r| {
                 Ok(Entry {
@@ -490,8 +500,31 @@ impl Library {
         parent: Option<i64>,
         slots: &[i64],
     ) -> Result<Entry> {
+        self.store_audio(path, t, owned, parent, slots, false)
+    }
+    /// The desktop shows a usable transcript before the idle worker names it.
+    pub fn store_deferred(
+        &mut self,
+        path: &Path,
+        t: &Transcript,
+        owned: bool,
+        parent: Option<i64>,
+        slots: &[i64],
+    ) -> Result<Entry> {
+        self.store_audio(path, t, owned, parent, slots, true)
+    }
+    fn store_audio(
+        &mut self,
+        path: &Path,
+        t: &Transcript,
+        owned: bool,
+        parent: Option<i64>,
+        slots: &[i64],
+        defer_title: bool,
+    ) -> Result<Entry> {
         ensure!(
-            t.words.iter().any(|w| !w.text.trim().is_empty()),
+            t.words.iter().any(|w| !w.text.trim().is_empty())
+                || (owned && defer_title && t.words.is_empty() && t.duration.is_finite() && t.duration > 0.),
             "No words to save"
         );
         let name = path
@@ -507,7 +540,12 @@ impl Library {
         } else {
             name.to_string()
         };
-        let title = title::suggest(&t.text(), &fallback);
+        // A new section inherits its sheet's title. Avoid loading the model for it.
+        let title = if parent.is_none() && !defer_title {
+            title::suggest(&t.text(), &fallback)
+        } else {
+            fallback
+        };
         let tx = self.0.transaction()?;
         tx.execute(
             "INSERT INTO clips(path,title,lang,duration) VALUES(?,?,?,?)",
@@ -519,6 +557,9 @@ impl Library {
             ],
         )?;
         let id = tx.last_insert_rowid();
+        if defer_title && parent.is_none() && !t.words.is_empty() {
+            tx.execute("INSERT INTO automatic_titles VALUES(?)", [id])?;
+        }
         {
             let mut stmt = tx.prepare("INSERT INTO words VALUES(?,?,?,?,?,?)")?;
             for (n, w) in t.words.iter().enumerate() {
@@ -683,13 +724,14 @@ impl Library {
         ensure!(
             self.0.execute(
                 "INSERT INTO sections(part,sheet) SELECT ?1,?2 WHERE ?1<>?2
-             AND EXISTS (SELECT 1 FROM words WHERE clip=?1)
+             AND (EXISTS (SELECT 1 FROM words WHERE clip=?1) OR EXISTS (SELECT 1 FROM recordings WHERE clip=?1))
              AND EXISTS (SELECT 1 FROM clips WHERE id=?2)
              AND NOT EXISTS (SELECT 1 FROM sections WHERE part IN (?1,?2) OR sheet=?1)",
                 params![part, sheet],
             )? == 1,
             "Invalid transcript destination"
         );
+        self.0.execute("DELETE FROM automatic_titles WHERE clip=?", [part])?;
         Ok(())
     }
     /// Rename only the sheet, leaving its labels and transcript untouched.
@@ -976,6 +1018,26 @@ fn inline_rename_preserves_labels_and_does_not_follow_the_body() -> Result<()> {
 }
 
 #[test]
+fn revision_survives_reads_but_changes_on_local_and_external_edits() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("bobnevis-revision-{}.sqlite", std::process::id()));
+    let mut db = Library::open(&path)?;
+    let mut other = Library::open(&path)?;
+    let note = db.create_note("Draft")?;
+    let initial = db.revision()?;
+    db.load(&note)?;
+    assert_eq!(initial, db.revision()?);
+    db.rename(note.id, "Edited")?;
+    let local = db.revision()?;
+    assert_ne!(initial, local);
+    other.rename(note.id, "External")?;
+    assert_ne!(local, db.revision()?);
+    drop(other);
+    drop(db);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
 fn dictations_default_to_local_history_and_stay_out_of_sheets() -> Result<()> {
     let path = std::env::temp_dir().join(format!("bobnevis-history-{}.sqlite", std::process::id()));
     let db = Library::open(&path)?;
@@ -1017,9 +1079,67 @@ impl Entry {
     }
 }
 impl Library {
+    pub fn pending_audio_titles(&self) -> Result<Vec<i64>> {
+        Ok(self.0.prepare(
+            "SELECT clip FROM automatic_titles JOIN clips ON id=clip
+             WHERE path<>'' AND clip NOT IN (SELECT part FROM sections) ORDER BY clip DESC"
+        )?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The marker is removed by a manual rename, including one made while
+    /// suggestions were being computed. Notes keep their first-line behavior.
+    pub fn finish_audio_title(&mut self, sheet: i64, title: Option<&str>) -> Result<bool> {
+        let tx = self.0.transaction()?;
+        let pending = tx.execute(
+            "DELETE FROM automatic_titles WHERE clip=? AND clip IN
+             (SELECT id FROM clips WHERE path<>'' AND id NOT IN (SELECT part FROM sections))",
+            [sheet],
+        )? == 1;
+        if pending && let Some(title) = title {
+            Self::update_title(&tx, sheet, title)?;
+        }
+        tx.commit()?;
+        Ok(pending && title.is_some())
+    }
+
+    pub fn decline_tag(&self, sheet: i64, tag: &str) -> Result<()> {
+        self.0.execute("INSERT OR IGNORE INTO declined_tags VALUES(?,?)", params![sheet,tag])?;
+        Ok(())
+    }
+
+    /// Run off the UI thread. Only read the current sheet in full. Reuse the
+    /// sidebar excerpts for a bounded estimate of common words in this library.
+    pub fn sheet_suggestions(path: &Path, sheet: i64) -> Result<title::Suggestions> {
+        let db = Self(Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?);
+        let entries = db.recent()?;
+        let text = db.sheet_text_from(sheet, &entries)?;
+        let mut frequencies = title::Frequencies::default();
+        for entry in entries
+            .iter()
+            .filter(|e| e.sheet == e.id && e.id != sheet && !e.excerpt.is_empty())
+            .take(100)
+        {
+            frequencies.observe(&entry.excerpt);
+        }
+        frequencies.observe(&text);
+        let mut suggestions = frequencies.suggest(&text);
+        let declined = db.0.prepare("SELECT tag FROM declined_tags WHERE sheet=?")?
+            .query_map([sheet], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        suggestions.tags = crate::people::tags(&suggestions.tags.join(" "))?;
+        suggestions.tags.retain(|tag| !declined.contains(tag));
+        Ok(suggestions)
+    }
+
     pub fn sheet_text(&self, sheet: i64) -> Result<String> {
+        self.sheet_text_from(sheet, &self.recent()?)
+    }
+    fn sheet_text_from(&self, sheet: i64, entries: &[Entry]) -> Result<String> {
         let mut pieces = Vec::new();
-        for entry in self.recent()?.iter().rev().filter(|e| e.sheet == sheet) {
+        for entry in entries.iter().rev().filter(|e| e.sheet == sheet) {
             let t = self.load(entry)?;
             let doc = self.document(entry.id, &t)?;
             if !doc.body.trim().is_empty() {
@@ -1218,6 +1338,8 @@ impl Library {
                     "UPDATE clips SET title=(SELECT title FROM clips WHERE id=?) WHERE id=?",
                     params![e.id, promoted],
                 )?;
+                tx.execute("DELETE FROM automatic_titles WHERE clip=?", [promoted])?;
+                tx.execute("UPDATE OR IGNORE declined_tags SET sheet=? WHERE sheet=?", params![promoted, e.sheet])?;
                 tx.execute(
                     "UPDATE labels SET clip=? WHERE clip=?",
                     params![promoted, e.sheet],
@@ -1269,6 +1391,96 @@ fn fold(value: &str) -> String {
         .replace('‌', " ")
         .to_lowercase()
 }
+#[test]
+fn idle_analysis_preserves_user_choices_and_skips_silent_sections() -> Result<()> {
+    let mut db = Library::open(Path::new(":memory:"))?;
+    let path = Path::new("source.wav");
+    let mut t = Transcript {
+        language: "en".into(),
+        duration: 1.,
+        words: vec![Word {start: 0., end: 1., text: "Audio".into(), join: false}],
+    };
+    let root = db.store_deferred(path, &t, false, None, &[])?;
+    let part = db.store_deferred(path, &t, false, Some(root.id), &[])?;
+    assert_eq!(db.pending_audio_titles()?, [root.id]);
+    db.rename(root.id, "Manual")?;
+    assert!(!db.finish_audio_title(root.id, Some("Late"))?);
+    assert!(db.recent()?.iter().all(|e| e.title == "Manual"));
+    let other = db.store_deferred(path, &t, false, None, &[])?;
+    assert!(db.finish_audio_title(other.id, Some("Automatic"))?);
+    assert!(!db.finish_audio_title(other.id, Some("Repeated"))?);
+    assert!(db.pending_audio_titles()?.is_empty());
+
+    let detection = |slot| crate::people::Detection {
+        turns: vec![(slot,0.,1.)], ..Default::default()
+    };
+    assert!(db.missing_speakers()?.contains(&part.id));
+    db.save_missing_detection(part.id, Path::new("another.wav"), detection(2))?;
+    assert!(db.word_slots(part.id)?.is_empty());
+    db.save_missing_detection(part.id, path, detection(3))?;
+    db.save_missing_detection(part.id, path, detection(4))?;
+    assert_eq!(db.word_slots(part.id)?, [3]);
+    assert!(!db.missing_speakers()?.contains(&part.id));
+
+    t.words.clear();
+    assert!(db.store_deferred(path, &t, false, None, &[]).is_err());
+    let recording = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    db.register_capture(&recording, Some(root.id), "")?;
+    let silent = db.store_deferred(&recording, &t, true, Some(root.id), &[])?;
+    assert_eq!(silent.sheet, root.id);
+    assert!(db.load(&silent)?.words.is_empty());
+    assert!(!db.missing_speakers()?.contains(&silent.id));
+    db.register_capture(&recording, None, "")?;
+    let draft = db.store_deferred(&recording, &t, true, None, &[])?;
+    assert!(db.recent()?.iter().any(|entry| entry.id == draft.id));
+    db.attach_transcript(draft.id, root.id)?;
+    assert!(db.recoveries()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn suggestions_use_edited_sections_and_leave_metadata_alone() -> Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "bobnevis-suggestions-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let mut db = Library::open(&path)?;
+    let root = db.create_note_named("Hello", "My chosen date")?;
+    db.set_tags(root.id, "#class/math")?;
+    db.create_note("Unrelated lecture")?;
+    let t = Transcript {
+        language: "en".into(),
+        duration: 1.,
+        words: vec![Word {
+            start: 0.,
+            end: 1.,
+            text: "Original topic".into(),
+            join: false,
+        }],
+    };
+    let child = db.store(Path::new("source.wav"), &t, false, Some(root.id))?;
+    let mut doc = db.document(child.id, &t)?;
+    doc.replace("Quantum physics".into());
+    db.write_document(child.id, &doc)?;
+    let suggestion = Library::sheet_suggestions(&path, root.id)?;
+    assert_eq!(suggestion.title.as_deref(), Some("Quantum physics"));
+    assert!(!suggestion.tags.is_empty());
+    let tag = &suggestion.tags[0];
+    db.decline_tag(root.id, tag)?;
+    assert!(!Library::sheet_suggestions(&path, root.id)?.tags.contains(tag));
+    for entry in db.recent()?.iter().filter(|e| e.sheet == root.id) {
+        assert_eq!(entry.title, "My chosen date");
+        assert_eq!(entry.tags, ["class/math"]);
+    }
+    assert_eq!(db.sheet_text(root.id)?, "Hello\n\nQuantum physics");
+    drop(db);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
 #[test]
 fn search_uses_edited_body_and_links_to_child() -> Result<()> {
     let path = std::env::temp_dir().join(format!(

@@ -1,9 +1,10 @@
 #!/bin/sh
-# Stage immutable inputs. Only the four selected assets enter the app bundle.
+# Stage the pinned speech and text assets listed in models.sha256.
 set -eu
 cd "$(dirname "$0")"
 rev=39021c5372df3d311c9968583c60331e03ab097b
 models=7a22af6ecb5b28aab96afb92be6b528b079a4d7d
+bina=https://huggingface.co/SamModelLab/bina-embed-fa-12m/resolve/2373c431e9842e2ad9bb1dea2337c283f84fa5f2
 mkdir -p vendor models
 if [ ! -f "vendor/tinyasr/.rev" ] || [ "$(cat vendor/tinyasr/.rev)" != "$rev" ]; then
   src="../build/tinyasr/$rev/source"
@@ -29,7 +30,12 @@ while read -r hash file; do
     if [ -f "$cache/$file" ]; then
       cp "$cache/$file" "models/$file.part"
     else
-      curl -fL --retry 3 "https://huggingface.co/TelegramMessenger/TinyASR/resolve/$models/models/$file" -o "models/$file.part"
+      case "$file" in
+        bina-tokenizer.json) url="$bina/tokenizer.json" ;;
+        bina-int8.safetensors) url="$bina/model_int8.safetensors" ;;
+        *) url="https://huggingface.co/TelegramMessenger/TinyASR/resolve/$models/models/$file" ;;
+      esac
+      curl -fL --retry 3 "$url" -o "models/$file.part"
     fi
     echo "$hash  models/$file.part" | shasum -a 256 -c -
     mv "models/$file.part" "models/$file"
