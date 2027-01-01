@@ -1,14 +1,28 @@
 <div dir="rtl">
 
-<p align="center"><img src="docs/icon.png" width="160" alt="آیکون باب‌نویس"></p>
+<p align="center"><img src="rust/desktop/pip/icon-512.png" width="160" alt="آیکون باب‌نویس"></p>
 
 # باب‌نویس
 
-نسخهٔ اصلی باب‌نویس با Rust و GPUI ساخته شده است. صداهای فارسی و انگلیسی را روی دستگاه به متن تبدیل کنید، در برگه‌ها بنویسید و خروجی مارک‌داون بگیرید. متن دیکته‌ها به‌طور پیش‌فرض در تاریخچهٔ محلی ذخیره می‌شود.
+<p align="center"><a href="README.md" dir="ltr">English</a></p>
 
-[دریافت نسخهٔ آزمایشی برای مک، ویندوز و لینوکس](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1)
+باب‌نویس صدای فارسی و انگلیسی را بدون نیاز به اینترنت روی مک، ویندوز و لینوکس به متن تبدیل می‌کند.
+گفت‌وگو را ضبط کنید یا فایل صوتی را روی برگه بکشید. با کلیک روی هر واژه، صدای آن را دوباره بشنوید و متن را به صورت مارک‌داون یا زیرنویس ذخیره کنید.
 
-[راهنمای ساخت و استفاده](rust/README.md) · [طرح و نمودارها](rust/plan.html)
+برنامه با Rust و GPUI ساخته شده است. هر سه نسخه مدل‌های TinyASR برای تبدیل گفتار به متن و Bina برای پیشنهاد عنوان و برچسب را همراه دارند.
+متن دیکته‌ها به‌طور پیش‌فرض در تاریخچهٔ محلی ذخیره می‌شود. از تنظیمات می‌توانید این گزینه را خاموش کنید.
+
+## دانلود نسخهٔ آزمایشی
+
+[باب‌نویس ۰٫۱٫۰، پیش‌نمایش اول](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1) · به‌روزرسانی دستی
+
+| سیستم‌عامل | دانلود | راه‌اندازی |
+|---|---|---|
+| مک با تراشهٔ اپل و macOS 14 یا جدیدتر | [DMG](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-macOS-arm64.dmg) | برنامه را به پوشهٔ Applications بکشید. این نسخه هنوز تأییدیهٔ اپل را ندارد. |
+| ویندوز ۱۰ یا ۱۱، ۶۴ بیتی | [ZIP](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-Windows-x64.zip) | همهٔ فایل‌ها را از حالت فشرده خارج کنید و `Bobnevis.exe` را اجرا کنید. [راهنمای ویندوز](rust/windows/README.md) |
+| لینوکس x86-64 | [AppImage](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/Bobnevis-x86_64.AppImage) | به فایل مجوز اجرا بدهید و آن را باز کنید. [راهنمای لینوکس](rust/linux/README.md) |
+
+[راهنمای ساخت و استفاده](rust/README.md) · [طرح و نمودارها](rust/plan.html) · [بررسی صحت فایل‌ها](https://github.com/barbodak/bobnevis/releases/download/v0.1.0-preview.1/SHA256SUMS)
 
 ## نسخهٔ قدیمی سوئیفت (Deprecated Swift)
 

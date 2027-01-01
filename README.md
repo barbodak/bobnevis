@@ -1,15 +1,19 @@
-<p align="center"><img src="docs/icon.png" width="160" alt="Bobnevis icon"></p>
+<p align="center"><img src="rust/desktop/pip/icon-512.png" width="160" alt="Bobnevis icon"></p>
 
 <h1 align="center">Bobnevis</h1>
 <p align="center"><a href="README.fa.md">فارسی</a></p>
 
-Bobnevis is a local Persian and English transcription notebook built in Rust and GPUI.
-Drop audio onto a sheet, dictate a note, play back a word, or export Markdown.
-TinyASR runs offline. Dictation history saves finished text locally by default.
+Bobnevis transcribes Persian and English audio offline on macOS, Windows and Linux.
+Record a conversation or drop an audio file onto a sheet. Click a word to hear it again,
+then export your transcript as Markdown or subtitles.
+
+The desktop app is built with Rust and GPUI. Each download includes TinyASR for speech
+recognition and Bina for title and tag suggestions. Dictation history is stored locally
+by default. You can turn it off in Settings.
 
 ## Download the desktop preview
 
-[Bobnevis 0.1.0 Preview 1](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1) includes the offline transcription models. These test builds require manual updates.
+[Bobnevis 0.1.0 Preview 1](https://github.com/barbodak/bobnevis/releases/tag/v0.1.0-preview.1) · Manual updates
 
 | Platform | Download | Getting started |
 |---|---|---|
