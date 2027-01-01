@@ -76,7 +76,7 @@ public final class ResumableDownloader: @unchecked Sendable {
 
     // MARK: - Internals
 
-    private func withRetries<T>(_ retries: Int, _ body: () async throws -> T) async throws -> T {
+    func withRetries<T>(_ retries: Int, _ body: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
             do {
@@ -92,7 +92,7 @@ public final class ResumableDownloader: @unchecked Sendable {
     }
 
     /// Streams one file to `<local>.part`, resuming from its current size, then moves it into place.
-    private func fetch(repo: String, path: String, to local: URL, expectedSize: Int64?,
+    func fetch(repo: String, revision: String = "main", path: String, to local: URL, expectedSize: Int64?,
                        progress: @escaping @Sendable (Int64) -> Void) async throws {
         let part = local.appendingPathExtension("part")
         if !FileManager.default.fileExists(atPath: part.path) {
@@ -106,7 +106,7 @@ public final class ResumableDownloader: @unchecked Sendable {
         let encodedPath = path.split(separator: "/").map {
             String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0)
         }.joined(separator: "/")
-        var request = URLRequest(url: URL(string: "\(endpoint.absoluteString)/\(repo)/resolve/main/\(encodedPath)")!)
+        var request = URLRequest(url: URL(string: "\(endpoint.absoluteString)/\(repo)/resolve/\(revision)/\(encodedPath)")!)
         if offset > 0 { request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range") }
 
         let (bytes, response) = try await session.bytes(for: request)

@@ -53,7 +53,7 @@ final class Server: @unchecked Sendable {
         [
             "name": "transcribe",
             "description": """
-            Transcribe a local audio or video file to text, entirely on this Mac (Bobnevis, on-device Whisper; \
+            Transcribe a local audio or video file to text, entirely on this Mac (Bobnevis, on-device Whisper or TinyASR, \
             excellent for Persian/Farsi, also English). Use this instead of uploading audio. Supports m4a, mp3, wav, \
             ogg/opus (Telegram/WhatsApp voice notes), flac, mp4, mov, mkv, webm and more. Returns plain text, \
             subtitles (srt/vtt) or timestamped segments.
@@ -64,7 +64,7 @@ final class Server: @unchecked Sendable {
                     "path": ["type": "string", "description": "Absolute path to the audio or video file."],
                     "language": ["type": "string", "enum": ["fa", "en", "auto"], "description": "Spoken language. Default: fa (Persian)."],
                     "format": ["type": "string", "enum": ["text", "srt", "vtt", "segments"], "description": "Output format. Default: text."],
-                    "model": ["type": "string", "description": "Optional model id; defaults to the model selected in Bobnevis."],
+                    "model": ["type": "string", "description": "Optional model ID such as tinyasr. Defaults to the model selected in Bobnevis."],
                 ],
                 "required": ["path"],
             ],
@@ -88,9 +88,7 @@ final class Server: @unchecked Sendable {
             let samples = try await AudioDecoder.decode(url: url)
             let transcript = try await engine.transcribeChunked(samples: samples, language: language, progress: nil)
             let normalizer = PersianNormalizer()
-            let segments = transcript.segments.map {
-                TranscriptSegment(start: $0.start, end: $0.end, text: normalizer.normalize($0.text), words: $0.words)
-            }
+            let segments = transcript.segments.map(normalizer.normalize)
             switch format {
             case "srt": return SubtitleBuilder.srt(SubtitleBuilder.cues(from: segments))
             case "vtt": return SubtitleBuilder.vtt(SubtitleBuilder.cues(from: segments))

@@ -23,6 +23,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Build TinyASR
+        run: scripts/prepare-tinyasr.sh
       - name: Package tests
         working-directory: Packages/BobnevisKit
         run: swift test

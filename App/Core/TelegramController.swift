@@ -23,9 +23,7 @@ final class AppTranscriptionService: TranscriptionService, @unchecked Sendable {
         let samples = try await AudioDecoder.decode(url: url)
         let transcript = try await engine.transcribeChunked(samples: samples, language: language, progress: nil)
         let normalizer = await MainActor.run { Prefs.normalizer(isolateLatin: false) }
-        let segments = transcript.segments.map {
-            TranscriptSegment(start: $0.start, end: $0.end, text: normalizer.normalize($0.text), words: $0.words)
-        }
+        let segments = transcript.segments.map(normalizer.normalize)
         return IntegrationTranscript(text: normalizer.normalize(transcript.text), segments: segments,
                                      duration: transcript.duration, language: transcript.language, modelID: modelID)
     }

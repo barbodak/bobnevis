@@ -96,7 +96,9 @@ public actor MLXBridgeEngine: TranscriptionEngine {
         let state = stderrState
         errors.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            // EOF keeps a pipe readable. Stop watching it when the helper exits.
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            guard let text = String(data: data, encoding: .utf8) else { return }
             state.consume(text)
         }
         try p.run()
@@ -185,6 +187,7 @@ final class LineReader: @unchecked Sendable {
     init(handle: FileHandle) {
         handle.readabilityHandler = { [weak self] h in
             let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil }
             self?.receive(data)
         }
     }

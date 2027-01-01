@@ -8,3 +8,4 @@ xcuserdata/
 Packages/BobnevisKit/.swiftpm/
 *.dmg
 Config/Local.xcconfig
+Packages/BobnevisKit/Vendor/CTinyASR.xcframework/

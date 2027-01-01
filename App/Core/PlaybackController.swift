@@ -111,7 +111,31 @@ final class PlaybackController {
 /// Maps transcript segments to character ranges in the section text (so the spoken
 /// part can be highlighted and a click can be turned into a time).
 enum SegmentTextMap {
-    struct Item { let range: NSRange; let start: TimeInterval; let end: TimeInterval; var words: [TranscriptWord] = []; var index = 0 }
+    struct Item {
+        let range: NSRange
+        let start: TimeInterval
+        let end: TimeInterval
+        let words: [(range: NSRange, timing: TranscriptWord)]
+        let index: Int
+    }
+
+    /// Match in order, within the segment. Spaces and Persian half-spaces may
+    /// differ after normalization, so character proportions are unreliable.
+    private static func timedRanges(_ words: [TranscriptWord], in text: NSString, segment: NSRange)
+        -> [(NSRange, TranscriptWord)] {
+        var cursor = segment.location
+        var result: [(NSRange, TranscriptWord)] = []
+        for word in words {
+            let needle = word.text.trimmingCharacters(in: .whitespaces)
+            guard !needle.isEmpty else { continue }
+            let search = NSRange(location: cursor, length: NSMaxRange(segment) - cursor)
+            let range = text.range(of: needle, options: .literal, range: search)
+            guard range.location != NSNotFound else { return [] }
+            result.append((range, word))
+            cursor = NSMaxRange(range)
+        }
+        return result
+    }
 
     static func items(text: String, segments: [TranscriptSegment]) -> [Item] {
         let ns = text as NSString
@@ -122,7 +146,8 @@ enum SegmentTextMap {
             guard !needle.isEmpty, cursor < ns.length else { continue }
             let found = ns.range(of: needle, options: [], range: NSRange(location: cursor, length: ns.length - cursor))
             if found.location != NSNotFound {
-                items.append(Item(range: found, start: seg.start, end: seg.end, words: seg.words ?? [], index: index))
+                items.append(Item(range: found, start: seg.start, end: seg.end,
+                                  words: timedRanges(seg.words ?? [], in: ns, segment: found), index: index))
                 cursor = found.location + found.length
             }
         }
@@ -139,28 +164,22 @@ enum SegmentTextMap {
     static func progress(at time: TimeInterval, in items: [Item]) -> (range: NSRange, spoken: NSRange)? {
         guard let item = items.first(where: { time >= $0.start && time < $0.end })
             ?? items.last(where: { time >= $0.start }) else { return nil }
-        let length = item.range.length
-        var fraction = item.end > item.start ? (time - item.start) / (item.end - item.start) : 1
-        let words = item.words.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-        if !words.isEmpty {
-            // Character share of each word; interpolate inside the word being spoken.
-            let total = Double(words.reduce(0) { $0 + $1.text.count })
-            var done = 0.0
-            for w in words {
-                let share = Double(w.text.count) / max(total, 1)
-                if time >= w.end { done += share; continue }
-                if time > w.start, w.end > w.start { done += share * (time - w.start) / (w.end - w.start) }
-                break
-            }
-            fraction = done
+        let spoken: NSRange
+        if let word = item.words.last(where: { $0.timing.start <= time }) {
+            // Highlight each word as it starts, holding the last one through pauses.
+            spoken = NSRange(location: item.range.location, length: NSMaxRange(word.range) - item.range.location)
+        } else {
+            let fraction = item.end > item.start ? (time - item.start) / (item.end - item.start) : 1
+            let length = item.words.isEmpty ? Int((Double(item.range.length) * min(max(fraction, 0), 1)).rounded()) : 0
+            spoken = NSRange(location: item.range.location, length: length)
         }
-        fraction = min(max(fraction, 0), 1)
-        let spoken = NSRange(location: item.range.location, length: Int((Double(length) * fraction).rounded()))
         return (item.range, spoken)
     }
 
     static func time(atCharacter location: Int, in items: [Item]) -> TimeInterval? {
-        if let hit = items.first(where: { NSLocationInRange(location, $0.range) }) { return hit.start }
+        if let hit = items.first(where: { NSLocationInRange(location, $0.range) }) {
+            return hit.words.last(where: { $0.range.location <= location })?.timing.start ?? hit.start
+        }
         return items.last(where: { $0.range.location <= location })?.start
     }
 }

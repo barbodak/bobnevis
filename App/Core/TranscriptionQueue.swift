@@ -117,10 +117,10 @@ final class TranscriptionQueue {
         live[entryID] = Live(fraction: 0, partialText: "", phase: .decoding)
         do {
             let engine = try await app.readyEngine()
+            let model = app.models.selectedModel
             let samples = try await AudioDecoder.decode(url: url)
             live[entryID]?.phase = .transcribing
             let normalizer = Prefs.normalizer(isolateLatin: false)
-            // Long files: split at pauses into ≤25 s pieces (measured: WER 41% → 30% on long Persian audio).
             let transcript = try await engine.transcribeChunked(samples: samples, language: Prefs.language) { update in
                 Task { @MainActor [weak self] in
                     guard self?.live[entryID] != nil else { return }
@@ -130,11 +130,11 @@ final class TranscriptionQueue {
                 }
             }
             var normalized = transcript
-            normalized.segments = transcript.segments.map {
-                TranscriptSegment(start: $0.start, end: $0.end, text: normalizer.normalize($0.text))
-            }
-            entry.apply(normalized, text: normalizer.normalize(transcript.text), modelID: app.models.selectedModel.id)
-            if transcript.text.isEmpty {
+            normalized.segments = transcript.segments.map(normalizer.normalize)
+            entry.apply(normalized, text: normalizer.normalize(transcript.text), modelID: model.id)
+            if transcript.text.isEmpty && model.engine == .tinyASR {
+                entry.errorMessage = String(localized: "TinyASR couldn’t transcribe this audio. Try again with Whisper.")
+            } else if transcript.text.isEmpty {
                 entry.errorMessage = entry.kind == .live ? String(localized: "No speech was found in this recording.")
                     : String(localized: "No speech was found in this file.")
             } else if entry.kind == .video, UserDefaults.standard.bool(forKey: Prefs.Key.autoSaveSubtitles) {

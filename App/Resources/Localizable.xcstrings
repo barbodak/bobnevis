@@ -891,12 +891,22 @@
         }
       }
     },
-    "On-device Farsi speech-to-text. Open source under the MIT license.\nBuilt with WhisperKit, KeyboardShortcuts, libopus and the Vazirmatn font.": {
+    "On-device Persian and English with word timestamps. Auto picks one language per recording.": {
       "localizations": {
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "تبدیل گفتار فارسی به متن، روی خود دستگاه. متن‌باز با مجوز MIT.\nساخته‌شده با WhisperKit، KeyboardShortcuts، libopus و قلم وزیرمتن."
+            "value": "فارسی و انگلیسی با زمان‌بندی واژه‌ها روی دستگاه. حالت خودکار برای هر ضبط یک زبان انتخاب می‌کند."
+          }
+        }
+      }
+    },
+    "On-device Farsi speech-to-text.\nBuilt with TinyASR (GPLv3+), WhisperKit, KeyboardShortcuts, libopus and the Vazirmatn font.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبدیل گفتار فارسی به متن، روی خود دستگاه.\nساخته‌شده با TinyASR (GPLv3+)، WhisperKit، KeyboardShortcuts، libopus و قلم وزیرمتن."
           }
         }
       }
@@ -1341,6 +1351,16 @@
         }
       }
     },
+    "TinyASR couldn’t transcribe this audio. Try again with Whisper.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TinyASR نتوانست این صدا را به متن تبدیل کند. دوباره با Whisper امتحان کنید."
+          }
+        }
+      }
+    },
     "Transcribe again with the current model": {
       "localizations": {
         "fa": {
@@ -1657,6 +1677,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "میکروفون"
+          }
+        }
+      }
+    },
+    "Audio from app": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدای برنامه"
+          }
+        }
+      }
+    },
+    "All apps": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همهٔ برنامه‌ها"
+          }
+        }
+      }
+    },
+    "%@ isn't open. Pick another app or record the whole system.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ باز نیست. برنامهٔ دیگری را انتخاب کنید یا صدای کل سیستم را ضبط کنید."
           }
         }
       }

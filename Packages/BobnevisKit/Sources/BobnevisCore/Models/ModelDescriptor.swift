@@ -5,6 +5,7 @@ public enum EngineKind: String, Codable, Sendable {
     case whisperKit
     /// MLX Whisper weights run through Python `mlx_whisper` (advanced).
     case mlx
+    case tinyASR
 }
 
 /// A downloadable speech model. Built-ins come from `ModelCatalog`; users can add
@@ -55,12 +56,19 @@ public struct ModelDescriptor: Codable, Hashable, Sendable, Identifiable {
 public enum ModelCatalog {
     public static let whisperKitRepo = "argmaxinc/whisperkit-coreml"
 
+    public static let tinyASR = ModelDescriptor(
+        displayName: "Telegram TinyASR",
+        subtitle: "On-device Persian and English with word timestamps. Auto picks one language per recording.",
+        engine: .tinyASR, repo: "TelegramMessenger/TinyASR", variant: "tinyasr",
+        approximateSizeMB: 72, minMemoryGB: 4)
+
     public static let builtIn: [ModelDescriptor] = [
         ModelDescriptor(
             displayName: "Whisper Large v3 Turbo",
             subtitle: "Best balance of accuracy and speed. Recommended.",
             repo: whisperKitRepo, variant: "openai_whisper-large-v3-v20240930",
             approximateSizeMB: 1600, isRecommended: true, accuracy: 3, speed: 3, minMemoryGB: 8),
+        tinyASR,
         ModelDescriptor(
             displayName: "Whisper Large v3 Turbo (compact)",
             subtitle: "Compressed turbo for Macs with 8 GB of memory.",

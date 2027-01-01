@@ -372,7 +372,7 @@ private struct AboutSettings: View {
             Text("Bobnevis").font(Theme.Fonts.display(24))
             Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("On-device Farsi speech-to-text. Open source under the MIT license.\nBuilt with WhisperKit, KeyboardShortcuts, libopus and the Vazirmatn font.")
+            Text("On-device Farsi speech-to-text.\nBuilt with TinyASR (GPLv3+), WhisperKit, KeyboardShortcuts, libopus and the Vazirmatn font.")
                 .font(Theme.Fonts.ui(12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

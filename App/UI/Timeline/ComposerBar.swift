@@ -1,3 +1,4 @@
+import AppKit
 import BobnevisCore
 import BobnevisStorage
 import SwiftUI
@@ -12,6 +13,9 @@ struct ComposerBar: View {
     @AppStorage(Prefs.Key.language) private var language = SpokenLanguage.persian.rawValue
     @AppStorage(Prefs.Key.recordingSource) private var source = AudioSourceKind.microphone.rawValue
     @AppStorage(Prefs.Key.liveTranscription) private var liveTranscription = false
+    @AppStorage(Prefs.Key.recordingAppBundleID) private var appID = ""
+    @AppStorage(Prefs.Key.recordingAppName) private var appName = ""
+    @State private var audioApps: [AudioApp] = []
     @State private var recordPressed = false
 
     // Sizes in one place so the pill stays easy to retune.
@@ -53,6 +57,9 @@ struct ComposerBar: View {
             .animation(Motion.settle, value: isRecording)
         }
         .help(String(localized: "Drop voice files or tap the mic"))
+        .onAppear { refreshApps() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in refreshApps() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in refreshApps() }
     }
 
     // MARK: State
@@ -169,9 +176,38 @@ struct ComposerBar: View {
             } else {
                 Text("Record")
                     .font(Theme.Fonts.ui(Metrics.labelSize, weight: .semibold))
+                if sourceKind != .microphone && !appID.isEmpty {
+                    Text("·").opacity(0.65)
+                    Text(verbatim: appName)
+                        .font(Theme.Fonts.ui(12, weight: .medium))
+                        .lineLimit(1).truncationMode(.tail).frame(maxWidth: 105)
+                }
             }
         }
         .foregroundStyle(.white)
+    }
+
+    private struct AudioApp: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    private func refreshApps() {
+        var seen = Set<String>()
+        audioApps = NSWorkspace.shared.runningApplications.compactMap { running -> AudioApp? in
+            guard running.activationPolicy == .regular, !running.isTerminated,
+                  let id = running.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+                  let name = running.localizedName, seen.insert(id).inserted else { return nil }
+            return AudioApp(id: id, name: name)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private var audioAppSelection: Binding<String> {
+        Binding(get: { appID }, set: { id in
+            appName = audioApps.first { $0.id == id }?.name ?? ""
+            appID = id
+            if sourceKind == .microphone { source = AudioSourceKind.system.rawValue }
+        })
     }
 
     private var sourceMenu: some View {
@@ -182,6 +218,21 @@ struct ComposerBar: View {
                 Label("Mic + system", systemImage: symbol(for: .both)).tag(AudioSourceKind.both.rawValue)
             }
             .pickerStyle(.inline)
+            Divider()
+            Menu {
+                Picker("Audio from app", selection: audioAppSelection) {
+                    Label("All apps", systemImage: "speaker.wave.2").tag("")
+                    if !appID.isEmpty && !audioApps.contains(where: { $0.id == appID }) {
+                        Text(verbatim: appName).tag(appID).disabled(true)
+                    }
+                    ForEach(audioApps) { item in
+                        Text(verbatim: item.name).tag(item.id)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("Audio from app", systemImage: "macwindow.on.rectangle")
+            }
             Divider()
             Toggle("Live transcript while recording", isOn: $liveTranscription)
             Text(liveTranscription ? "Uses more power: best for short talks."

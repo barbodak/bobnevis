@@ -71,7 +71,14 @@ public final class ModelStore {
     public func refreshInstalled() {
         localMLX = ModelCatalog.localMLXModels().map { (model: $0.0, folder: $0.1) }
         installedIDs = Set(allModels.filter { model in
-            model.engine == .mlx ? localMLX.contains { $0.model.id == model.id } : Self.looksComplete(folder(for: model))
+            switch model.engine {
+            case .mlx: return localMLX.contains { $0.model.id == model.id }
+            case .whisperKit: return Self.looksComplete(folder(for: model))
+            case .tinyASR:
+                let folder = folder(for: model)
+                return FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.completeMarker).path)
+                    && TinyASRPack.isComplete(in: folder)
+            }
         }.map(\.id))
     }
 
@@ -97,18 +104,24 @@ public final class ModelStore {
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
                 // Resumable, file-by-file download (survives flaky Wi-Fi and sleep).
                 let repoFolder = base.appendingPathComponent("models/\(model.repo)", isDirectory: true)
-                let folder = try await ResumableDownloader().download(
-                    repo: model.repo, folder: model.variant, to: repoFolder,
-                    progress: { fraction in
-                        Task { @MainActor in
-                            guard let store = self else { return }
-                            if case .downloading = store.downloadStates[model.id] {
-                                store.downloadStates[model.id] = .downloading(fraction)
-                            }
+                let report: @Sendable (Double) -> Void = { [weak self] fraction in
+                    Task { @MainActor in
+                        guard let store = self else { return }
+                        if case .downloading = store.downloadStates[model.id] {
+                            store.downloadStates[model.id] = .downloading(fraction)
                         }
-                    })
-                FileManager.default.createFile(
-                    atPath: folder.appendingPathComponent(ModelStore.completeMarker).path, contents: Data())
+                    }
+                }
+                let folder: URL
+                if model.engine == .tinyASR {
+                    folder = repoFolder.appendingPathComponent(model.variant)
+                    try await ResumableDownloader().downloadTinyASR(to: folder, progress: report)
+                } else {
+                    folder = try await ResumableDownloader().download(
+                        repo: model.repo, folder: model.variant, to: repoFolder, progress: report)
+                }
+                try Task.checkCancellation()
+                try Data().write(to: folder.appendingPathComponent(ModelStore.completeMarker), options: .atomic)
                 await MainActor.run {
                     self?.downloadStates[model.id] = nil
                     self?.tasks[model.id] = nil

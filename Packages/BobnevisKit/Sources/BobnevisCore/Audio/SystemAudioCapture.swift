@@ -58,6 +58,27 @@ public final class SystemAudioCapture: NSObject, AudioSource, SCStreamOutput, SC
         return false
     }
 
+    /// Whether a process was started (directly or not) by one of `roots`. Firefox-family
+    /// browsers play sound from "plugin-container" helpers whose bundle ID doesn't
+    /// resemble the browser's, but they are its child processes.
+    static func descends(_ pid: pid_t, from roots: Set<pid_t>) -> Bool {
+        var current = pid
+        for _ in 0 ..< 8 {
+            if roots.contains(current) { return true }
+            guard let parent = parentPID(of: current), parent > 1, parent != current else { return false }
+            current = parent
+        }
+        return false
+    }
+
+    static func parentPID(of pid: pid_t) -> pid_t? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_eproc.e_ppid
+    }
+
     public static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     @discardableResult
@@ -83,7 +104,10 @@ public final class SystemAudioCapture: NSObject, AudioSource, SCStreamOutput, SC
         }
         let filter: SCContentFilter
         if let appBundleID {
-            let apps = content.applications.filter { Self.matches(appBundleID, app: $0.bundleIdentifier) }
+            let roots = Set(content.applications.filter { $0.bundleIdentifier == appBundleID }.map(\.processID))
+            let apps = content.applications.filter {
+                Self.matches(appBundleID, app: $0.bundleIdentifier) || Self.descends($0.processID, from: roots)
+            }
             guard !apps.isEmpty else {
                 throw AudioDecoderError.readFailed("The app to record isn't running any more.")
             }

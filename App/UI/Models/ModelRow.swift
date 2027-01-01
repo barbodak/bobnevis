@@ -81,11 +81,13 @@ struct ModelRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(subtitleText)
-            HStack(spacing: 18) {
-                Meter(label: String(localized: "Accuracy"), value: model.accuracy)
-                Meter(label: String(localized: "Speed"), value: model.speed)
+            if model.engine != .tinyASR {
+                HStack(spacing: 18) {
+                    Meter(label: String(localized: "Accuracy"), value: model.accuracy)
+                    Meter(label: String(localized: "Speed"), value: model.speed)
+                }
+                .fixedSize()
             }
-            .fixedSize()
             chips
             if case .failed(let message) = app.models.downloadStates[model.id] {
                 Text(message)
@@ -137,9 +139,12 @@ struct ModelRow: View {
         }
     }
 
-    private var engineChip: some View {
-        MetaChip(text: model.engine == .mlx ? String(localized: "MLX · GPU") : String(localized: "CoreML · Neural Engine"),
-                 systemImage: model.engine == .mlx ? "cpu" : "brain")
+    @ViewBuilder private var engineChip: some View {
+        switch model.engine {
+        case .tinyASR: MetaChip(text: "TinyASR · CPU", systemImage: "cpu")
+        case .mlx: MetaChip(text: String(localized: "MLX · GPU"), systemImage: "cpu")
+        case .whisperKit: MetaChip(text: String(localized: "CoreML · Neural Engine"), systemImage: "brain")
+        }
     }
 
     private var memoryChip: some View {

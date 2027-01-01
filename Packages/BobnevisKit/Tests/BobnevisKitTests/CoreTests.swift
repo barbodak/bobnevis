@@ -253,3 +253,18 @@ final class SpeakerAssignTests: XCTestCase {
         XCTAssertEqual(out.map(\.speaker), [0, 1, 1])
     }
 }
+
+final class MLXPipeTests: XCTestCase {
+    func testHelperExitStopsReadingAndPreservesBufferedLines() async throws {
+        let pipe = Pipe()
+        let input = pipe.fileHandleForReading
+        let reader = LineReader(handle: input)
+        try pipe.fileHandleForWriting.write(contentsOf: Data("ready\n".utf8))
+        try pipe.fileHandleForWriting.close()
+        let line = await reader.nextLine()
+        let eof = await reader.nextLine()
+        XCTAssertEqual(line, "ready")
+        XCTAssertNil(eof)
+        XCTAssertNil(input.readabilityHandler)
+    }
+}

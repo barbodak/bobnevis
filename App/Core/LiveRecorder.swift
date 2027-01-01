@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import BobnevisCore
 import BobnevisStorage
@@ -77,12 +78,23 @@ final class LiveRecorder {
                 }
             }
         }
-        let audioSource = source ?? kind.makeSource()
-        if let system = audioSource as? SystemAudioCapture {
-            system.onError = { [weak self] error in
-                Task { @MainActor in self?.errorMessage = error.localizedDescription }
+        // System audio can be limited to one app (chosen in the record menu).
+        var appBundleID: String?
+        if source == nil, kind != .microphone,
+           let chosen = UserDefaults.standard.string(forKey: Prefs.Key.recordingAppBundleID), !chosen.isEmpty {
+            guard NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == chosen }) else {
+                let name = UserDefaults.standard.string(forKey: Prefs.Key.recordingAppName) ?? chosen
+                errorMessage = String(localized: "\(name) isn't open. Pick another app or record the whole system.")
+                state = .idle
+                return
             }
+            appBundleID = chosen
         }
+        let audioSource = source ?? kind.makeSource(appBundleID: appBundleID)
+        let onCaptureError: @Sendable (Error) -> Void = { [weak self] error in
+            Task { @MainActor in self?.errorMessage = error.localizedDescription }
+        }
+        (audioSource as? SystemAudioCapture)?.onError = onCaptureError
         if !UserDefaults.standard.bool(forKey: Prefs.Key.liveTranscription) {
             startRecordingOnly(in: project, source: audioSource)
             return
@@ -210,7 +222,7 @@ final class LiveRecorder {
             let entry = Entry(kind: .live)
             entry.createdAt = startedAt
             var t = transcript
-            t.segments = t.segments.map { TranscriptSegment(start: $0.start, end: $0.end, text: normalizer.normalize($0.text)) }
+            t.segments = t.segments.map(normalizer.normalize)
             entry.apply(t, text: normalizer.normalize(transcript.text), modelID: app.models.selectedModel.id)
             if !session.recordedAudio.isEmpty {
                 entry.audioFileName = try? AudioLibrary.save(session.recordedAudio)

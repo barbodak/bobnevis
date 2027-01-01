@@ -104,6 +104,10 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
     func unload() async
     var loadedModelID: String? { get async }
 
+    /// Defaults to Whisper's pause-based chunker. Other engines can handle long audio natively.
+    func transcribeChunked(samples: [Float], language: SpokenLanguage,
+                           progress: (@Sendable (TranscriptionProgressUpdate) -> Void)?) async throws -> Transcript
+
     /// Transcribes 16 kHz mono samples.
     /// - Parameter mode: `.accurate` for files and final passes (temperature fallback on);
     ///   `.fast` for intermediate live passes (single greedy decode, lowest latency).
@@ -143,6 +147,7 @@ public enum EngineFactory {
         switch kind {
         case .whisperKit: return WhisperKitEngine()
         case .mlx: return MLXBridgeEngine()
+        case .tinyASR: return TinyASREngine()
         }
     }
 }

@@ -79,9 +79,7 @@ func run() async throws {
         let normalizer = PersianNormalizer(options: .init(persianDigits: false))
         switch format {
         case "srt", "vtt":
-            let segments = transcript.segments.map {
-                TranscriptSegment(start: $0.start, end: $0.end, text: raw ? $0.text : normalizer.normalize($0.text), words: $0.words)
-            }
+            let segments = raw ? transcript.segments : transcript.segments.map(normalizer.normalize)
             let cues = SubtitleBuilder.cues(from: segments)
             print(format == "srt" ? SubtitleBuilder.srt(cues) : SubtitleBuilder.vtt(cues))
         default:

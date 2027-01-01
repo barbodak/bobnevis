@@ -53,6 +53,18 @@ public struct PersianNormalizer: Sendable {
         return text
     }
 
+    /// Preserve timing and speaker metadata when cleaning text for playback and subtitles.
+    public func normalize(_ segment: TranscriptSegment) -> TranscriptSegment {
+        var result = segment
+        result.text = normalize(segment.text)
+        if let words = segment.words {
+            result.words = words.map {
+                TranscriptWord(start: $0.start, end: $0.end, text: normalize($0.text))
+            }
+        }
+        return result
+    }
+
     // MARK: - Steps
 
     static let characterMap: [Character: Character] = [

@@ -18,15 +18,17 @@ let package = Package(
         .package(url: "https://github.com/alta/swift-opus", exact: "0.0.2"),
     ],
     targets: [
+        .binaryTarget(name: "CTinyASR", path: "Vendor/CTinyASR.xcframework"),
         // Audio decoding, Persian text cleanup, engines, model management, streaming.
         .target(
             name: "BobnevisCore",
             dependencies: [
+                "CTinyASR",
                 .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "SpeakerKit", package: "WhisperKit"),
                 .product(name: "Copus", package: "swift-opus"),
             ],
-            resources: [.copy("Resources/mlx_helper.py")]
+            resources: [.copy("Resources/mlx_helper.py"), .copy("Resources/TinyASR-LICENSE.txt")]
         ),
         // SwiftData models (projects, entries).
         .target(name: "BobnevisStorage", dependencies: ["BobnevisCore"]),

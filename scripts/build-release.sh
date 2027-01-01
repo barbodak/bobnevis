@@ -11,9 +11,10 @@ case "${1:-}" in
     ;;
   --deprecated-swift)
     NAME="Bobnevis (Deprecated Swift)"
+    scripts/prepare-tinyasr.sh
     command -v xcodegen >/dev/null && xcodegen generate >/dev/null
     xcodebuild -project Bobnevis.xcodeproj -scheme Bobnevis -configuration Release \
-      -derivedDataPath build/DD-release clean build
+      -derivedDataPath build/DD-release ARCHS=arm64 clean build
 
     APP=build/DD-release/Build/Products/Release/Bobnevis.app
     [ -d "$APP" ] || { echo "build failed"; exit 1; }

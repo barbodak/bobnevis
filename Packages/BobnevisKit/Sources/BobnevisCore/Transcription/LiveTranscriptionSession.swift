@@ -28,7 +28,8 @@ public enum LiveStopReason: Sendable {
 
 /// Streams the microphone through a `TranscriptionEngine`.
 ///
-/// Every ~0.5 s the not-yet-confirmed tail of the audio is re-transcribed. All
+/// TinyASR receives each new sample once and emits its own partial and final words.
+/// For engines without native streaming, every ~0.5 s the not-yet-confirmed tail of the audio is re-transcribed. All
 /// segments except the most recent ones are then "confirmed": their text is final
 /// and the audio window moves past them, so each pass stays short and fast.
 /// Audio only lives in memory and is dropped when the session ends.
@@ -75,6 +76,8 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
     private var confirmedOffset = 0
     private var tentativeText = ""
     private var lastProcessedCount = 0
+    private var nativeStream: TinyASRStream?
+    private var detectedLanguage: String?
     /// Segments from the previous pass (absolute times), for agreement-based confirmation.
     private var previousPass: [TranscriptSegment] = []
 
@@ -113,6 +116,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
            let full = try? await engine.transcribeChunked(samples: all, language: config.language, progress: nil),
            !full.text.isEmpty {
             finalSegments = full.segments
+            detectedLanguage = full.language
         }
         if let finalSegments {
             confirmedSegments = finalSegments
@@ -121,6 +125,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         } else {
             await process(final: true)
         }
+        nativeStream = nil
         let text = confirmedSegments.map(\.text).joined(separator: " ")
         if config.keepAudio { recordedAudio = all }
         lock.withLock {
@@ -128,7 +133,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
             voiceSampleIndices.removeAll()
         }
         return Transcript(text: text, segments: confirmedSegments,
-                          language: config.language.whisperCode, duration: duration)
+                          language: detectedLanguage ?? config.language.whisperCode, duration: duration)
     }
 
     /// Discards everything without a final pass.
@@ -181,7 +186,34 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
         }
     }
 
+    private func processNative(_ engine: TinyASREngine, final: Bool) async {
+        let (chunk, total, level) = lock.withLock { () -> ([Float], Int, Float) in
+            let count = samples.count
+            // Wait for some voiced audio before Auto commits to a language.
+            if config.language == .auto, !final, lastProcessedCount == 0,
+               lastVoiceSample < 0 || count - (voiceSampleIndices.first ?? count) < 32_000 {
+                return ([], count, self.level)
+            }
+            return (Array(samples[min(lastProcessedCount, count)..<count]), count, self.level)
+        }
+        let elapsed = AudioDecoder.duration(ofSamples: total)
+        defer { emit(elapsed: elapsed, level: level) }
+        guard !chunk.isEmpty || final else { return }
+        if nativeStream == nil {
+            nativeStream = try? await engine.makeStream(language: config.language, initialAudio: chunk)
+            detectedLanguage = nativeStream?.code
+        }
+        guard let stream = nativeStream, let update = try? await stream.push(chunk, final: final) else { return }
+        lastProcessedCount = total
+        confirmedSegments += update.confirmed
+        tentativeText = update.tentative
+    }
+
     private func process(final: Bool) async {
+        if let native = engine as? TinyASREngine {
+            await processNative(native, final: final)
+            return
+        }
         let (window, total, hasVoice, level) = lock.withLock { () -> ([Float], Int, Bool, Float) in
             let total = samples.count
             let start = min(confirmedOffset, total)
@@ -209,9 +241,7 @@ public final class LiveTranscriptionSession: @unchecked Sendable {
             return
         }
         let offsetSeconds = AudioDecoder.duration(ofSamples: confirmedOffset)
-        let segments = result.segments.map {
-            TranscriptSegment(start: $0.start + offsetSeconds, end: $0.end + offsetSeconds, text: $0.text)
-        }
+        let segments = result.segments.map { $0.shifted(by: offsetSeconds) }
 
         // A segment is confirmed when two consecutive passes agree on it (same text), except
         // the newest `keep` segments. Long windows confirm everything but the last segment,

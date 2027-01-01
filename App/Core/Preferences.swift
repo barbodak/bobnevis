@@ -26,6 +26,9 @@ enum Prefs {
         static let appearance = "appearance"              // system / light / dark
         static let autoSaveSubtitles = "autoSaveSubtitles"
         static let recordingSource = "recordingSource"    // mic / system / both
+        /// System audio from one app only (its bundle ID; empty = everything the Mac plays).
+        static let recordingAppBundleID = "recordingAppBundleID"
+        static let recordingAppName = "recordingAppName"
         /// Transcribe while recording in projects (off: record now, transcribe when it ends).
         static let liveTranscription = "liveTranscription"
         static let titlePrompt = "titlePrompt"
