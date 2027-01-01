@@ -19,7 +19,10 @@ struct SettingsState {
     hotkey: bool,
     source: String,
     language: String,
+    detected: bobnevis_core::SpeechLanguage,
+    live_preview: bool,
     count: usize,
+    unfinished: bool,
 }
 impl SettingsState {
     fn read(app: &Desktop) -> Self {
@@ -30,12 +33,64 @@ impl SettingsState {
             hotkey: app.hotkeys.is_some(),
             source: app.source_name(),
             language: app.language.clone(),
+            detected: app.live.as_ref().map(|l| l.detected).unwrap_or_default(),
+            live_preview: app.live_preview,
             count: app.history.len(),
+            unfinished: !app.pending.is_empty(),
         }
     }
 }
+
+// Scrolling rebuilds the settings view. Read persisted values on open and
+// after edits, outside both rendering and the frequent Desktop observer.
+struct SavedPreferences {
+    spacing: String,
+    digits: String,
+    auto_srt: String,
+    history: bool,
+}
+impl SavedPreferences {
+    fn read(db: &Library) -> Self {
+        Self {
+            spacing: pref(db, "spacing", "on"),
+            digits: pref(db, "digits", "on"),
+            auto_srt: pref(db, "auto_srt", "off"),
+            history: db.keep_dictations().unwrap_or(true),
+        }
+    }
+}
+
+#[derive(Default)]
+struct RecordingSummary {
+    bytes: u64,
+    count: usize,
+}
+impl RecordingSummary {
+    fn read(app: &Desktop) -> Self {
+        if !cfg!(target_os = "macos") {
+            return Self::default();
+        }
+        Self {
+            bytes: app.db.usage().unwrap_or(0),
+            count: app
+                .history
+                .iter()
+                .filter(|e| available_recording(e))
+                .count(),
+        }
+    }
+}
+
+fn available_recording(entry: &Entry) -> bool {
+    entry.recording && !entry.archived && entry.path.is_file()
+}
+
 struct Settings {
     observed: SettingsState,
+    saved: SavedPreferences,
+    recordings: RecordingSummary,
+    #[cfg(target_os = "macos")]
+    login_enabled: bool,
     #[cfg(target_os = "macos")]
     permissions: [i32; 3],
     reduce_motion: bool,
@@ -101,6 +156,10 @@ impl Desktop {
                     cx.observe_window_activation(w, |s: &mut Settings, w, cx| {
                         #[cfg(target_os = "macos")]
                         if w.is_window_active() {
+                            s.login_enabled = editor::login(-1) == 1;
+                            if let Some(owner) = s.owner.upgrade() {
+                                s.recordings = RecordingSummary::read(owner.read(cx));
+                            }
                             s.permissions = editor::permissions();
                             s.reduce_motion = editor::reduce_motion();
                             cx.notify();
@@ -113,13 +172,21 @@ impl Desktop {
                     cx.observe(&watcher, |s: &mut Settings, owner, cx| {
                         let next = SettingsState::read(owner.read(cx));
                         if next != s.observed {
+                            if next.count != s.observed.count || (s.observed.busy && !next.busy) {
+                                s.recordings = RecordingSummary::read(owner.read(cx));
+                            }
                             s.observed = next;
                             cx.notify();
                         }
                     })
                     .detach();
+                    let app = watcher.read(cx);
                     Settings {
-                        observed: SettingsState::read(watcher.read(cx)),
+                        observed: SettingsState::read(app),
+                        saved: SavedPreferences::read(&app.db),
+                        recordings: RecordingSummary::read(app),
+                        #[cfg(target_os = "macos")]
+                        login_enabled: editor::login(-1) == 1,
                         #[cfg(target_os = "macos")]
                         permissions: editor::permissions(),
                         #[cfg(target_os = "macos")]
@@ -207,10 +274,14 @@ impl Settings {
                 }
                 #[cfg(target_os = "macos")]
                 if key == "login" {
-                    anyhow::ensure!(
-                        editor::login(if value == "on" { 1 } else { 0 }) >= 0,
-                        crate::i18n::tr("تغییر ورود خودکار انجام نشد.")
-                    );
+                    let status = editor::login(if value == "on" { 1 } else { 0 });
+                    anyhow::ensure!(status >= 0, crate::i18n::tr("تغییر ورود خودکار انجام نشد."));
+                    self.login_enabled = status == 1;
+                }
+                if key == "live_preview" {
+                    s.set_live_preview(value == "on")?;
+                    cx.notify();
+                    return Ok(());
                 }
                 s.db.remember(key, value)?;
                 match key {
@@ -223,18 +294,16 @@ impl Settings {
                         s.voice.trigger = value.into();
                         s.voice.reset_key();
                     }
-                    "live_preview" => {
-                        if let Some(live) = &mut s.live {
-                            live.set_enabled(value == "on");
-                        }
-                    }
                     "duration" => s.limit_secs = value.parse()?,
-                    "language" => s.language = value.into(),
+                    "language" => {
+                        s.set_recording_language(bobnevis_core::SpeechLanguage::from_code(value))
+                    }
                     "sounds" => s.voice.sounds = value == "on",
-                    "history" => {}
+                    "history" => self.saved.history = value == "on",
                     "output" => s.voice.output = value.into(),
                     "silence" => s.voice.silence = value.parse()?,
-                    "family" | "weight" | "size" | "ui" => {
+                    "weight" | "size" | "ui" => {
+                        s.typeface = TranscriptStyle::read(&s.db);
                         #[cfg(target_os = "macos")]
                         {
                             s.editor = None;
@@ -244,7 +313,10 @@ impl Settings {
                             i18n::set(value == "en");
                         }
                     }
-                    "login" | "auto_srt" | "digits" | "spacing" => {}
+                    "auto_srt" => self.saved.auto_srt = value.into(),
+                    "digits" => self.saved.digits = value.into(),
+                    "spacing" => self.saved.spacing = value.into(),
+                    "login" => {}
                     _ => unreachable!(),
                 }
                 cx.notify();
@@ -293,7 +365,9 @@ impl Settings {
                                             .text_color(rgb(palette().accent))
                                             .font_weight(FontWeight::BOLD)
                                     })
-                                    .hover(|d| d.bg(rgb(palette().hover)))
+                                    .when(selected != value, |d| {
+                                        d.hover(|d| d.bg(rgb(palette().hover)))
+                                    })
                                     .child(title)
                                     .on_click(
                                         cx.listener(move |s, _, _, cx| s.apply(key, value, cx)),
@@ -304,21 +378,18 @@ impl Settings {
             .child(label)
     }
     fn general(&self, app: &Desktop, cx: &Context<Self>) -> Div {
-        let size = app.db.usage().unwrap_or(0) as f64 / 1e9;
+        let size = self.recordings.bytes as f64 / 1e9;
         let gb = digits(format!("{size:.2}"));
-        let (family, weight, size) = font_values(&app.db);
+        let TranscriptStyle { weight, size } = app.typeface;
         let controls = &[
             ("on", crate::i18n::tr("روشن")),
             ("off", crate::i18n::tr("خاموش")),
         ];
-        let count = app
-            .history
-            .iter()
-            .filter(|e| e.recording && !e.archived && e.path.is_file())
-            .count();
+        let count = self.recordings.count;
+        #[cfg(not(target_os = "macos"))]
         let login = "off";
         #[cfg(target_os = "macos")]
-        let login = if editor::login(-1) == 1 { "on" } else { login };
+        let login = if self.login_enabled { "on" } else { "off" };
         let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
         let target = bounds.clone();
         let keys = [
@@ -337,7 +408,7 @@ impl Settings {
             (crate::i18n::tr("بازگشت"), "Esc"),
         ];
         div().flex().flex_col().gap_3()
-        .child(group().child(self.choices("ui",crate::i18n::tr("زبان برنامه"),&pref(&app.db,"ui","fa"),&[("fa",crate::i18n::tr("فارسی")),("en","English")],cx))
+        .child(group().child(self.choices("ui",crate::i18n::tr("زبان برنامه"),if i18n::english(){"en"}else{"fa"},&[("fa",crate::i18n::tr("فارسی")),("en","English")],cx))
             .when(cfg!(target_os="macos"),|d|d.child(self.choices("login",crate::i18n::tr("اجرا هنگام ورود"),login,controls,cx)))
             .child(self.choices("appearance",crate::i18n::tr("ظاهر برنامه"),app.appearance.key(),
             &[("system",crate::i18n::tr("سیستم")),("light",if i18n::english(){"Light"}else{"روشن"}),("dark",crate::i18n::tr("تیره"))],cx))
@@ -351,19 +422,31 @@ impl Settings {
         .when(cfg!(target_os="macos"),|d|d.child(group().child(self.choices("limit",crate::i18n::tr("فضای ضبط‌ها"),&app.org.limit.unwrap_or(0).to_string(),
             &[("0",crate::i18n::tr("نامحدود")),("1000000000",crate::i18n::tr("۱ گیگ")),("5000000000",crate::i18n::tr("۵ گیگ")),("10000000000",crate::i18n::tr("۱۰ گیگ"))],cx))
             .child(hint(if i18n::english(){format!("Using {gb} GB. Older recordings over the limit move to Trash. Imported files, pinned audio, unfinished recordings and the latest recording are kept.")}else{format!("مصرف فعلی {gb} گیگابایت است. ضبط‌های قدیمیِ مازاد به سطل زباله می‌روند.\nفایل‌های ورودی، ضبط‌های سنجاق‌شده، ناتمام و آخرین ضبط حفظ می‌شوند.")}))))
-        .child(group().child(self.choices("language",crate::i18n::tr("زبان گفتار"),&app.language,&[("auto",crate::i18n::tr("خودکار")),("fa",crate::i18n::tr("فارسی")),("en",crate::i18n::tr("انگلیسی"))],cx)))
+        .child(group().child(div().flex().justify_between().items_center()
+            .child(voice::language_switch(
+                bobnevis_core::SpeechLanguage::from_code(&app.language),
+                app.live.as_ref().map(|l| l.detected).unwrap_or_default(),
+                |choice| {
+                    let language = if app.language == choice.code() { "auto" } else { choice.code() };
+                    cx.listener(move |s,_,_,cx|s.apply("language", language, cx))
+                }))
+            .child(i18n::tr("زبان ضبط‌ها و فایل‌ها")))
+            .child(hint(if i18n::english() {
+                "Speech is detected automatically. Select a language to lock it. Select it again to unlock."
+            } else {
+                "زبان گفتار خودکار تشخیص داده می‌شود. برای ثابت نگه داشتن زبان، آن را انتخاب کنید. با انتخاب دوباره، قفل باز می‌شود."
+            })))
         .child(group()
-            .child(self.choices("live_preview",i18n::tr("متن زنده هنگام ضبط"),&pref(&app.db,"live_preview","on"),controls,cx))
+            .child(self.choices("live_preview",i18n::tr("متن زنده هنگام ضبط"),if app.live_preview {"on"} else {"off"},controls,cx))
             .child(hint(i18n::tr("برای کاهش مصرف باتری خاموش کنید. پس از توقف ضبط، متن کامل نوشته می‌شود."))))
         .when(cfg!(any(windows,target_os="macos")),|d| d.child(group().child(self.choices("duration",crate::i18n::tr("توقف خودکار ضبط"),&app.limit_secs.to_string(),&[("3600",crate::i18n::tr("۱ ساعت")),("7200",crate::i18n::tr("۲ ساعت")),("14400",crate::i18n::tr("۴ ساعت")),("0",crate::i18n::tr("نامحدود"))],cx))))
         .child(group().child(div().flex().justify_between().items_center()
             .child(action("tour",crate::i18n::tr("دیدن راهنما"),"info").bg(rgb(palette().selected)).on_click(cx.listener(|s,_,_,cx|{s.tour=Some(0);cx.notify()})))
             .child(crate::i18n::tr("آشنایی با باب‌نویس"))))
-        .child(group().child(self.choices("spacing",crate::i18n::tr("نیم‌فاصله"),&pref(&app.db,"spacing","on"),controls,cx))
-            .child(self.choices("digits",crate::i18n::tr("عددهای فارسی"),&pref(&app.db,"digits","on"),controls,cx))
-            .child(self.choices("auto_srt",crate::i18n::tr("ذخیرهٔ خودکار زیرنویس کنار ویدیو"),&pref(&app.db,"auto_srt","off"),controls,cx)))
-        .child(group().child(self.choices("family",crate::i18n::tr("قلم"),&family,&[("Vazirmatn",crate::i18n::tr("وزیرمتن")),("Estedad",crate::i18n::tr("استعداد")),("Shabnam",crate::i18n::tr("شبنم")),("IBMPlexSansArabic","IBM Plex")],cx))
-            .child(self.choices("weight",crate::i18n::tr("ضخامت"),&weight,&[("Thin",crate::i18n::tr("نازک")),("ExtraLight",crate::i18n::tr("خیلی سبک")),("Light",crate::i18n::tr("سبک")),("Regular",crate::i18n::tr("معمولی"))],cx))
+        .child(group().child(self.choices("spacing",crate::i18n::tr("نیم‌فاصله"),&self.saved.spacing,controls,cx))
+            .child(self.choices("digits",crate::i18n::tr("عددهای فارسی"),&self.saved.digits,controls,cx))
+            .child(self.choices("auto_srt",crate::i18n::tr("ذخیرهٔ خودکار زیرنویس کنار ویدیو"),&self.saved.auto_srt,controls,cx)))
+        .child(group().child(self.choices("weight",crate::i18n::tr("ضخامت"),weight,&[("Thin",crate::i18n::tr("نازک")),("ExtraLight",crate::i18n::tr("خیلی سبک")),("Light",crate::i18n::tr("سبک")),("Regular",crate::i18n::tr("معمولی"))],cx))
             .child(div().flex().gap_3().items_center()
                 .child(button("smaller","−").on_click(cx.listener(move|s,_,_,cx|s.apply("size",&(size-1.).max(13.).to_string(),cx))))
                 .child(digits(size))
@@ -375,13 +458,21 @@ impl Settings {
                         let n=((event.position().x-b.origin.x)/b.size.width).clamp(0.,1.);
                         s.apply("size",&(13.+13.*n).round().to_string(),cx);
                     }))).child(crate::i18n::tr("اندازه")))
-            .child(div().p_3().text_center().font_family(if family=="IBMPlexSansArabic"{"IBM Plex Sans Arabic".to_string()}else{family}).font_weight(match weight.as_str(){"Thin"=>FontWeight::THIN,"ExtraLight"=>FontWeight::EXTRA_LIGHT,"Light"=>FontWeight::LIGHT,_=>FontWeight::NORMAL}).text_size(px(size as f32)).child("امروز یاد گرفتم   ·   A new idea  ۱۲۳")))
+            .child(div().p_3().text_center().font_family(PLEX).font_weight(app.typeface.weight()).text_size(px(size)).child("امروز یاد گرفتم   ·   A new idea  ۱۲۳")))
         .when(cfg!(target_os="macos"),|d|d.child(group()
             .child(div().flex().items_center().justify_between()
                 .child(button("open-audio",crate::i18n::tr("پوشهٔ ضبط‌ها")).on_click(cx.listener(|s,_,_,cx|{
                     if let Some(owner)=s.owner.upgrade(){cx.open_with_system(&owner.read(cx).root.join("captures"));}
                 })))
                 .child(div().text_sm().child(format!("{} {}",digits(count),if i18n::english(){"recordings"}else{"ضبط"}))))
+            .when(!app.pending.is_empty(),|d|d.child(
+                button("unfinished-recordings",if i18n::english(){"Unfinished recordings"}else{"ضبط‌های ناتمام"})
+                    .on_click(cx.listener(|s,_,w,cx| {
+                        if s.owner.update(cx, |app,cx| {
+                            app.panel(Pane::Recovery);
+                            cx.notify();
+                        }).is_ok() { w.remove_window(); }
+                    }))))
             .child(button("clear-audio",if self.clearing{crate::i18n::tr("تأیید انتقال همهٔ ضبط‌ها به سطل زباله")}else{crate::i18n::tr("پاک کردن صدای ضبط‌ها")}).text_color(rgb(if count==0{palette().muted}else{palette().warning}))
                 .when(count>0,|d|d.on_click(cx.listener(|s,_,_,cx|{
                     if !s.clearing{s.clearing=true;cx.notify();return}
@@ -390,10 +481,11 @@ impl Settings {
                         anyhow::ensure!(!app.in_progress(),crate::i18n::tr("ابتدا کار جاری را تمام کنید"));
                         app.player=None;
                         let mut failed=0;
-                        for e in app.history.iter().filter(|e|e.recording && !e.archived && e.path.is_file()){
+                        for e in app.history.iter().filter(|e|available_recording(e)){
                             if app.db.archive_recording(e.id,&app.root.join("captures"),platform::trash).is_err(){failed+=1}
                         }
                         app.refresh()?;
+                        s.recordings=RecordingSummary::read(app);
                         #[cfg(target_os="macos")]{app.editor=None;}
                         cx.notify();anyhow::ensure!(failed==0,"{failed} فایل جابه‌جا نشد");Ok(())
                     }).and_then(|v|v);
@@ -468,7 +560,7 @@ impl Settings {
             .child(self.choices("silence",crate::i18n::tr("توقف بعد از سکوت"),&app.voice.silence.to_string(),
             &[("0",crate::i18n::tr("هرگز")),("2",crate::i18n::tr("۲ ثانیه")),("3",crate::i18n::tr("۳ ثانیه")),("5",crate::i18n::tr("۵ ثانیه"))],cx))
             .child(self.choices("sounds",crate::i18n::tr("صدای شروع و پایان"),if app.voice.sounds{"on"}else{"off"},&[("on",crate::i18n::tr("روشن")),("off",crate::i18n::tr("خاموش"))],cx))
-            .child(self.choices("history",crate::i18n::tr("نگهداری تاریخچهٔ دیکته"),if app.db.keep_dictations().unwrap_or(true) {"on"} else {"off"},
+            .child(self.choices("history",crate::i18n::tr("نگهداری تاریخچهٔ دیکته"),if self.saved.history {"on"} else {"off"},
                 &[("on",crate::i18n::tr("روشن")),("off",crate::i18n::tr("خاموش"))],cx))
             .child(hint(crate::i18n::tr("فقط متن دیکته روی این دستگاه ذخیره می‌شود. خاموش کردن، تاریخچهٔ قبلی را پاک نمی‌کند.")))
             .child(hint(crate::i18n::tr("صدا روی دستگاه پردازش می‌شود و ذخیره نمی‌شود. هر دیکته تا پنج دقیقه ادامه دارد."))));
@@ -544,6 +636,7 @@ impl Settings {
             .w_full()
             .when(compact, |d| d.max_w(px(448.)))
             .children(kinds.iter().enumerate().map(|(index, &kind)| {
+                let state = self.permissions[kind as usize - 1];
                 let (glyph, title, description) = match kind {
                     1 => ("mic", "میکروفون", "ضبط صدا و دیکته"),
                     2 => (
@@ -551,13 +644,17 @@ impl Settings {
                         "دسترسی‌پذیری",
                         "نوشتن دیکته در کادر فعال برنامه‌های دیگر",
                     ),
+                    3 if state == 0 => (
+                        "speaker",
+                        "ضبط صدای سیستم",
+                        "ضبط صفحه و صدای سیستم را فعال کنید. اگر از قبل فعال است، مورد قبلی را حذف کنید و این نسخه را از فایندر اضافه کنید.",
+                    ),
                     _ => (
                         "speaker",
                         "ضبط صدای سیستم",
                         "ضبط صدای یک برنامه یا همهٔ برنامه‌ها",
                     ),
                 };
-                let state = self.permissions[kind as usize - 1];
                 let allowed = state == 1;
                 let label = match state {
                     1 => "مجاز",
@@ -661,7 +758,7 @@ impl Settings {
             .child(div().mt_4().text_center().child(crate::i18n::tr(
                 "تبدیل گفتار فارسی و انگلیسی به متن روی دستگاه شما",
             )))
-            .child(hint("Rust   ·   GPUI   ·   TinyASR   ·   Vazirmatn"))
+            .child(hint("Rust   ·   GPUI   ·   TinyASR   ·   IBM Plex"))
             .child(hint("GPL-3.0-or-later"))
             .when(cfg!(target_os = "macos"), |d| {
                 d.child(
@@ -786,7 +883,9 @@ impl Render for Settings {
                                     action(glyph, label, glyph)
                                         .rounded_lg()
                                         .when(self.tab == tab, |d| {
-                                            d.bg(rgb(p.selected)).text_color(rgb(p.accent))
+                                            d.bg(rgb(p.selected))
+                                                .text_color(rgb(p.accent))
+                                                .hover(|d| d.bg(rgb(p.selected)))
                                         })
                                         .on_click(cx.listener(move |s, _, _, cx| {
                                             if s.capturing {
@@ -1191,13 +1290,42 @@ fn pref(db: &Library, key: &str, default: &str) -> String {
         .flatten()
         .unwrap_or_else(|| default.into())
 }
-pub fn font_values(db: &Library) -> (String, String, f64) {
-    (
-        pref(db, "family", "Vazirmatn"),
-        pref(db, "weight", "Light"),
-        pref(db, "size", "17")
-            .parse::<f64>()
-            .unwrap_or(17.)
-            .clamp(13., 26.),
-    )
+pub const PLEX: &str = "IBM Plex Sans Arabic";
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct TranscriptStyle {
+    pub weight: &'static str,
+    pub size: f32,
+}
+
+impl TranscriptStyle {
+    pub fn read(db: &Library) -> Self {
+        Self {
+            weight: match pref(db, "weight", "Light").as_str() {
+                "Thin" => "Thin",
+                "ExtraLight" => "ExtraLight",
+                "Regular" => "Regular",
+                _ => "Light",
+            },
+            size: pref(db, "size", "17")
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .unwrap_or(17.)
+                .clamp(13., 26.),
+        }
+    }
+
+    pub fn weight(self) -> FontWeight {
+        match self.weight {
+            "Thin" => FontWeight::THIN,
+            "ExtraLight" => FontWeight::EXTRA_LIGHT,
+            "Light" => FontWeight::LIGHT,
+            _ => FontWeight::NORMAL,
+        }
+    }
+
+    pub fn leading(self) -> f32 {
+        (self.size * 1.68).ceil()
+    }
 }

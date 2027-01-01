@@ -13,6 +13,7 @@ mod windows;
 use bobnevis_core::document::Document;
 mod organize;
 mod people;
+mod background;
 mod recovery;
 mod timeline;
 use people::Edit;
@@ -83,7 +84,8 @@ impl Mode {
 }
 enum Event {
     #[cfg(target_os = "macos")]
-    Detected(i64, Result<bobnevis_core::people::Detection>),
+    Detected(i64, Result<()>),
+    Suggestions(i64, Result<bobnevis_core::title::Suggestions>),
     Menu(i32, String, String),
     Edited(i64, String),
     #[cfg(target_os = "macos")]
@@ -103,9 +105,9 @@ enum Event {
     Field(i64, isize, String),
     Shortcut(u32, bool, std::time::Instant),
     EscapeVoice,
-    VoicePreview(u64, String, String),
+    VoicePreview(u64, bobnevis_core::SpeechLanguage, String, String),
     Recording(PathBuf),
-    Live(std::time::Instant, Option<String>),
+    Live(std::time::Instant, bobnevis_core::SpeechLanguage, Option<(String, String)>),
     Level(std::time::Instant, f32),
     Saved(Result<PathBuf>),
     Loaded(Result<(Entry, Transcript)>),
@@ -123,12 +125,16 @@ struct Desktop {
     capture: Option<Capture>,
     menu: Option<Entity<menus::Popup>>,
     appearance: Appearance,
+    typeface: settings::TranscriptStyle,
     doc: Document,
     generation: i64,
     #[cfg(target_os = "macos")]
     editor: Option<editor::Editor>,
+    #[cfg(target_os = "macos")]
+    recent_editors: std::collections::VecDeque<editor::Editor>,
     org: Organize,
     tools: people::Tools,
+    background: background::Background,
     progress: Option<timeline::Progress>,
     progress_animating: bool,
     file: Option<FileJob>,
@@ -154,6 +160,7 @@ struct Desktop {
     denied: Option<i32>,
     failed: Vec<FileJob>,
     live: Option<live::Live>,
+    live_preview: bool,
     resume: std::collections::VecDeque<PathBuf>,
     recording_since: Option<std::time::Instant>,
     limit_secs: u64,
@@ -162,7 +169,6 @@ struct Desktop {
     #[cfg(target_os = "macos")]
     date_hint: String,
     focus_picker: bool,
-    focus_title: bool,
     focus_editor: bool,
     source: Option<(String, String)>,
     pending: Vec<bobnevis_core::library::Recovery>,
@@ -259,8 +265,6 @@ impl Desktop {
                         if offscreen {
                             return;
                         }
-                        #[cfg(target_os = "macos")]
-                        app.pump_people();
                         cx.notify();
                     })
                     .is_err()
@@ -300,19 +304,22 @@ impl Desktop {
                 Mode::Microphone
             });
         let pending = db.recoveries().unwrap_or_default();
-        let history_empty = history.is_empty();
         let mut app = Self {
             tools: people::Tools::default(),
+            background: Default::default(),
             progress: None,
             progress_animating: false,
             file: None,
             queue: Default::default(),
+            typeface: settings::TranscriptStyle::read(&db),
             appearance: Appearance::from_pref(db.preference("appearance").ok().flatten()),
             doc: Document::default(),
             generation: 0,
             menu: None,
             #[cfg(target_os = "macos")]
             editor: None,
+            #[cfg(target_os = "macos")]
+            recent_editors: Default::default(),
             org: Organize::new(&db, cx),
             voice: voice::Voice::new(&db),
             resident: false,
@@ -320,6 +327,7 @@ impl Desktop {
             denied: None,
             failed: vec![],
             live: None,
+            live_preview: db.preference("live_preview").ok().flatten().as_deref() != Some("off"),
             resume: Default::default(),
             capture: None,
             recording_since: None,
@@ -355,7 +363,6 @@ impl Desktop {
             #[cfg(target_os = "macos")]
             date_hint: editor::today(),
             focus_picker: false,
-            focus_title: history_empty,
             focus_editor: false,
             source,
             pending,
@@ -372,10 +379,6 @@ impl Desktop {
 
             retry: None,
         };
-        #[cfg(target_os = "macos")]
-        if history_empty {
-            app.draft_title = app.date_hint.clone();
-        }
         let _ = app.reload_people();
         if let Some(entry) = app.history.first().cloned() {
             if let Ok(t) = app.db.load(&entry) {
@@ -399,6 +402,7 @@ impl Desktop {
             }
             app.next_file()
         }
+        app.start_background(cx);
         app
     }
     fn receive(&mut self, event: Event, cx: &mut Context<Self>) -> Result<()> {
@@ -432,17 +436,19 @@ impl Desktop {
                         .clone()
                         .or_else(|| self.db.dictations(0).ok()?.first().map(|v| v.2.clone()))
                     {
-                        if !platform::insert(platform::target(), &text) {
+                        if platform::insert(platform::target(), &text)
+                            == platform::Insertion::Failed
+                        {
                             cx.write_to_clipboard(ClipboardItem::new_string(text));
                             self.state = crate::i18n::tr("متن کپی شد").into();
                         }
                     }
                 }
-                20..=22 if !self.dictating() && (code != 22 || !self.active()) => {
+                20 | 22 if !self.dictating() && (code != 22 || !self.active()) => {
                     let sheet: i64 = key.parse()?;
-                    let Some(entry) = self.history.iter().find(|e| e.id == sheet).cloned() else {
+                    if !self.history.iter().any(|e| e.id == sheet) {
                         return Ok(());
-                    };
+                    }
                     let active = self.current.as_ref().is_some_and(|e| e.sheet == sheet);
                     if code == 22 {
                         if active {
@@ -462,6 +468,8 @@ impl Desktop {
                             )?;
                         }
                         self.db.delete_sheet(sheet)?;
+                        self.background.suggestions.remove(&sheet);
+                        self.background.requested_titles.remove(&sheet);
                         self.refresh()?;
                         if active {
                             if let Some(e) = self.history.first().cloned() {
@@ -471,18 +479,9 @@ impl Desktop {
                             }
                         }
                     } else {
-                        let title = if code == 21 {
-                            bobnevis_core::title::suggest(&self.db.sheet_text(sheet)?, &entry.title)
-                        } else {
-                            name.trim().to_owned()
-                        };
+                        let title = name.trim().to_owned();
                         if !title.is_empty() {
-                            self.db.rename(sheet, &title)?;
-                            self.refresh()?;
-                            #[cfg(target_os = "macos")]
-                            if active && let Some(editor) = &self.editor {
-                                editor.set_title(&title)?;
-                            }
+                            self.rename_sheet(sheet, &title)?;
                         }
                     }
                 }
@@ -496,13 +495,6 @@ impl Desktop {
                     self.mode = mode;
                     self.missing_source = false;
                     self.state.clear();
-                }
-                7 if self.capture.is_none()
-                    && !self.dictating()
-                    && matches!(key.as_str(), "fa" | "en" | "auto") =>
-                {
-                    self.db.remember("language", &key)?;
-                    self.language = key;
                 }
                 11 => self.dictate(false, cx),
                 13 if !self.in_progress() => cx.quit(),
@@ -571,8 +563,10 @@ impl Desktop {
                     return Ok(());
                 }
                 if let Some(entry) = &mut self.current {
+                    let title = if title.is_empty() { self.date_hint.clone() } else { title };
                     if entry.title != title {
                         self.db.rename(entry.sheet, &title)?;
+                        self.background.requested_titles.remove(&entry.sheet);
                         entry.title = title.clone();
                         for item in self
                             .history
@@ -617,6 +611,7 @@ impl Desktop {
                         editor.edited(id, doc);
                     }
                     self.db.write_document(id, doc)?;
+                    self.background.edited(e.sheet);
                     if let Some(item) = self.history.iter_mut().find(|it| it.id == e.sheet) {
                         item.age = 0;
                         item.excerpt = doc
@@ -625,6 +620,13 @@ impl Desktop {
                             .take(100)
                             .collect::<String>()
                             .replace(['\n', '\r'], " ");
+                    }
+                    return Ok(());
+                }
+                if action == -13 {
+                    let mut parts = data.split('|');
+                    if let (Some(slot), Some(person), Some(choice)) = (parts.next(), parts.next(), parts.next()) {
+                        self.respond_to_speaker(id, slot.parse()?, person.parse()?, choice=="1")?;
                     }
                     return Ok(());
                 }
@@ -669,7 +671,7 @@ impl Desktop {
                     if let Some(title) = self.db.write_document(e.id, &self.doc)? {
                         #[cfg(target_os = "macos")]
                         if let Some(editor) = &self.editor {
-                            editor.set_title(&title)?;
+                            editor.set_title(&title, false)?;
                         }
                         e.title = title.clone();
                         if let Some(item) = self.history.iter_mut().find(|item| item.id == e.id) {
@@ -701,6 +703,10 @@ impl Desktop {
                         .db
                         .create_note_named(&self.doc.body, &self.draft_title)?;
                     self.commit_draft_tags(&mut entry)?;
+                    #[cfg(target_os = "macos")]
+                    if self.draft_title.is_empty() && let Some(editor) = &self.editor {
+                        editor.set_title(&entry.title, false)?;
+                    }
                     self.draft_title.clear();
                     self.transcript = Some(self.db.load(&entry)?);
                     let recording = self.viewing_capture();
@@ -710,6 +716,9 @@ impl Desktop {
                     }
                     self.current = Some(entry);
                     self.history = self.db.recent()?;
+                }
+                if let Some(e) = &self.current {
+                    self.background.edited(e.sheet);
                 }
             }
             Event::Seek(generation, offset) => {
@@ -742,36 +751,12 @@ impl Desktop {
                 }
             }
             Event::EscapeVoice => self.cancel_voice(cx),
-            Event::VoicePreview(token, text, partial) => self.voice_preview(token, text, partial),
-            #[cfg(target_os = "macos")]
-            Event::Detected(id, result) => {
-                self.tools.detecting = None;
-                if self.history.iter().any(|e| e.id == id) && !self.db.section_features(id)?.1 {
-                    self.db.save_detection(id, result?)?;
-                    self.reload_people()?;
-                    if let Some(editor) = &mut self.editor
-                        && let Some(active) = &self.current
-                        && let Some(e) = self
-                            .history
-                            .iter()
-                            .find(|e| e.id == id && e.sheet == active.sheet)
-                    {
-                        if active.id == id {
-                            editor.detected(id, &self.tools.slots, &self.doc)
-                        } else {
-                            let t = self.db.load(e)?;
-                            editor.detected(
-                                id,
-                                &self.db.word_slots(id)?,
-                                &self.db.document(id, &t)?,
-                            );
-                        }
-                        if self.tools.show {
-                            self.refresh_badges(Some(id))?;
-                        }
-                    }
-                }
+            Event::VoicePreview(token, lang, text, partial) => {
+                self.voice_preview(token, lang, text, partial)
             }
+            #[cfg(target_os = "macos")]
+            Event::Detected(id, result) => self.speakers_ready(id, result)?,
+            Event::Suggestions(sheet, result) => self.suggestions_ready(sheet, result)?,
             Event::Level(id, v) => {
                 if let Some(l) = &mut self.live
                     && id == l.started
@@ -779,16 +764,18 @@ impl Desktop {
                     l.level = v
                 }
             }
-            Event::Live(id, text) => {
+            Event::Live(id, detected, text) => {
                 if let Some(l) = &mut self.live
                     && id == l.started
                 {
-                    if let Some(text) = text {
+                    if let Some((text, tentative)) = text {
                         if l.enabled() {
-                            l.update_text(text)
+                            l.detected = detected;
+                            l.update_text(text, tentative)
                         }
                     } else {
-                        l.slower = true;
+                        l.detected = bobnevis_core::SpeechLanguage::Auto;
+                        l.unavailable = true;
                         l.level = 0.
                     }
                 }
@@ -908,6 +895,11 @@ impl Desktop {
         }
         self.pending = self.db.recoveries()?;
         self.history = self.db.recent()?;
+        self.background.edited(entry.sheet);
+        #[cfg(target_os = "macos")]
+        if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
+            self.queue_speakers(entry.sheet);
+        }
         if !follow {
             return Ok(());
         }
@@ -937,8 +929,6 @@ impl Desktop {
             return Ok(());
         }
         self.state.clear();
-        #[cfg(target_os = "macos")]
-        let already_showing = self.tools.show;
         let visible = self.tools.show
             || self
                 .db
@@ -956,9 +946,6 @@ impl Desktop {
         #[cfg(target_os = "macos")]
         {
             self.scroll_y = scroll;
-            if already_showing && self.queue.is_empty() {
-                self.queue_speakers();
-            }
         }
         Ok(())
     }
@@ -998,15 +985,25 @@ impl Desktop {
         self.generation += 1;
         self.paper_scroll = ScrollHandle::new();
         self.focus_editor = false;
-        self.focus_title = false;
         #[cfg(target_os = "macos")]
         {
             self.editor = None;
-            self.tools.pending.clear();
             self.date_hint = editor::today();
             self.scroll_y = None;
         }
     }
+    fn set_recording_language(&mut self, language: bobnevis_core::SpeechLanguage) {
+        self.language = language.code().into();
+        if self.stop.is_some() {
+            if let Some(capture) = self.capture.as_mut() {
+                capture.language = self.language.clone();
+            }
+            if let Some(live) = self.live.as_mut() {
+                live.select(language);
+            }
+        }
+    }
+
     fn source_name(&self) -> String {
         let name = self
             .source
@@ -1026,11 +1023,6 @@ impl Desktop {
         self.panel(Pane::Project);
         self.reset_editor();
         self.draft_title.clear();
-        #[cfg(target_os = "macos")]
-        {
-            self.draft_title = self.date_hint.clone();
-        }
-        self.focus_title = true;
         self.current = None;
         self.transcript = None;
         self.order.clear();
@@ -1054,8 +1046,9 @@ impl Desktop {
         self.page = 0;
 
         self.draft_title.clear();
+        self.background.request(e.sheet);
         self.current = Some(e);
-        if let Err(e) = self.reload_people() {
+        if let Err(e) = self.load_sheet_speakers() {
             self.state = e.to_string()
         }
         self.set_transcript(t);
@@ -1077,6 +1070,18 @@ impl Desktop {
         self.transcript
             .as_ref()?
             .ordered_marker_word(seconds, &self.order)
+    }
+    fn switch_sheet(&mut self, e: Entry) {
+        if self.current.as_ref().is_some_and(|active| active.id == e.id) {
+            self.org.pane = Pane::Project;
+            self.close_edit();
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let previous = self.editor.take().filter(|_| !self.tools.show && !self.viewing_work());
+        self.select(e);
+        #[cfg(target_os = "macos")]
+        self.restore_recent_editor(previous);
     }
     fn select(&mut self, e: Entry) {
         self.state.clear();
@@ -1235,14 +1240,19 @@ impl Desktop {
                             _ => {}
                         }
                     }
-                    Ok((e.file_language(&path, &language, report)?, vec![]))
+                    let transcript = if owned && replace.is_none() {
+                        e.recording_language(&path, &language, report)?
+                    } else {
+                        e.file_language(&path, &language, report)?
+                    };
+                    Ok((transcript, vec![]))
                 })?;
                 bobnevis_core::writing::Writing::from(&library).transcript(&mut t, &slots);
                 if let Some(original) = replace {
                     return Ok((library.replace_transcript(&original, &t)?, t));
                 }
                 let mut entry = if owned {
-                    let entry = library.store_tracks(&path, &t, true, parent, &slots)?;
+                    let entry = library.store_deferred(&path, &t, true, parent, &slots)?;
                     if dual {
                         for p in [raw, mic] {
                             let _ = std::fs::remove_file(p);
@@ -1255,7 +1265,7 @@ impl Desktop {
                     }
                     entry
                 } else {
-                    library.store(&path, &t, false, parent)?
+                    library.store_deferred(&path, &t, false, parent, &[])?
                 };
                 if parent.is_none() && !draft_title.is_empty() {
                     library.rename(entry.id, &draft_title)?;
@@ -1491,59 +1501,27 @@ fn main() -> Result<()> {
         cx.activate(true);
     });
     application.run(move |cx| {
-        let _ = cx.text_system().add_fonts(vec![
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Estedad-ExtraLight.otf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Estedad-Light.otf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Estedad-Regular.otf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Estedad-Thin.otf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/IBMPlexSansArabic-ExtraLight.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/IBMPlexSansArabic-Light.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/IBMPlexSansArabic-Regular.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/IBMPlexSansArabic-Thin.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Shabnam-Light.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Shabnam-Thin.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!("../../../App/Resources/Fonts/Shabnam.ttf")),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Vazirmatn-Bold.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Vazirmatn-ExtraLight.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Vazirmatn-Light.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Vazirmatn-Medium.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Vazirmatn-Regular.ttf"
-            )),
-            std::borrow::Cow::Borrowed(include_bytes!(
-                "../../../App/Resources/Fonts/Vazirmatn-Thin.ttf"
-            )),
-        ]);
+        let fonts: &[&'static [u8]] = &[
+            include_bytes!("../../../App/Resources/Fonts/IBMPlexSansArabic-ExtraLight.ttf"),
+            include_bytes!("../../../App/Resources/Fonts/IBMPlexSansArabic-Light.ttf"),
+            include_bytes!("../../../App/Resources/Fonts/IBMPlexSansArabic-Regular.ttf"),
+            include_bytes!("../../../App/Resources/Fonts/IBMPlexSansArabic-Thin.ttf"),
+            include_bytes!("../../../App/Resources/Fonts/Vazirmatn-Bold.ttf"),
+            include_bytes!("../../../App/Resources/Fonts/Vazirmatn-Medium.ttf"),
+            include_bytes!("../../../App/Resources/Fonts/Vazirmatn-Regular.ttf"),
+        ];
         #[cfg(target_os = "macos")]
-        editor::configure_font(&db);
+        for font in fonts {
+            editor::load_font(font);
+        }
+        let _ = cx.text_system().add_fonts(
+            fonts.iter().copied().map(std::borrow::Cow::Borrowed).collect()
+        );
+        #[cfg(target_os = "macos")]
+        {
+            editor::configure_font(&db);
+            cx.set_reduce_motion(editor::reduce_motion());
+        }
         i18n::set(db.preference("ui").ok().flatten().as_deref() == Some("en"));
         commands::install(cx);
         let bounds = Bounds::centered(None, size(px(1040.), px(710.)), cx);

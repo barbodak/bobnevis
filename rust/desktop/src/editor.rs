@@ -32,10 +32,11 @@ unsafe extern "C" {
         accent: u32,
         muted: u32,
         workspace: u32,
+        dark: bool,
     );
     fn bn_today() -> *mut c_char;
     fn bn_free(s: *mut c_char);
-    fn bn_sheet_name(ptr: *mut c_void, text: *const c_char);
+    fn bn_sheet_name(ptr: *mut c_void, text: *const c_char, animate: bool);
     fn bn_editor_release(ptr: *mut c_void);
     fn bn_highlight(ptr: *mut c_void, start: usize, end: usize, playing: bool);
 }
@@ -88,6 +89,7 @@ pub fn today() -> String {
 pub struct Editor {
     pub title: TextSurface,
     pub body: TextSurface,
+    snapshot: Option<(i64, (u64, i64))>,
     // Keep only turn boundaries. Never decode a lecture again on a visibility change.
     turns: std::collections::BTreeMap<i64, Vec<(usize, i64, u32)>>,
 }
@@ -96,22 +98,58 @@ pub struct TextSurface {
     paper: u32,
     ptr: NonNull<c_void>,
 }
+impl Desktop {
+    // Reuse only unchanged, already typeset pages in this window. Always
+    // reload the document model and rebind callbacks to the new selection.
+    pub fn restore_recent_editor(&mut self, previous: Option<Editor>) {
+        let Ok(revision) = self.db.revision() else {
+            self.recent_editors.clear();
+            return;
+        };
+        let current = self.current.as_ref().map(|e| e.id);
+        self.recent_editors
+            .retain(|v| v.snapshot.is_some_and(|(_, rev)| rev == revision));
+        if !self.viewing_work()
+            && !self.tools.show
+            && let Some(index) = self
+                .recent_editors
+                .iter()
+                .position(|v| v.snapshot.map(|(id, _)| id) == current)
+            && let Some(editor) = self.recent_editors.remove(index)
+        {
+            unsafe extern "C" {
+                fn bn_reopen_editor(title: *mut c_void, body: *mut c_void, generation: i64)
+                -> bool;
+            }
+            if unsafe {
+                bn_reopen_editor(
+                    editor.title.ptr.as_ptr(),
+                    editor.body.ptr.as_ptr(),
+                    self.generation,
+                )
+            } {
+                self.editor = Some(editor);
+            }
+        }
+        if let Some(editor) = previous
+            && let Some((id, rev)) = editor.snapshot
+            && rev == revision
+            && Some(id) != current
+        {
+            self.recent_editors.push_front(editor);
+            self.recent_editors.truncate(2);
+        }
+    }
+}
 impl Editor {
     pub fn new(app: &Desktop, window: &mut Window, cx: &mut App) -> Result<Self> {
         let _ = SENDER.set(app.events.clone());
-        configure_font(&app.db);
         let rtl = app.transcript.as_ref().is_none_or(|t| t.language == "fa");
         let value = app
             .current
             .as_ref()
             .map(|e| e.title.as_str())
-            .unwrap_or_else(|| {
-                if app.draft_title == app.date_hint {
-                    ""
-                } else {
-                    &app.draft_title
-                }
-            });
+            .unwrap_or(&app.draft_title);
         let date = CString::new(app.date_hint.as_str())?;
         let body = TextSurface::new(
             app.generation,
@@ -133,10 +171,22 @@ impl Editor {
                 .rev()
                 .filter(|e| e.sheet == selected.sheet)
             {
-                let t = app.db.load(e)?;
-                let doc = app.db.document(e.id, &t)?;
-                let edited = !t.words.is_empty() && Document::from_transcript(&t).body != doc.body;
-                let starts = boundaries(&app.db.word_slots(e.id)?, &doc);
+                // The selected section is already loaded, including any edits.
+                let owned;
+                let (t, doc, slots) = if e.id == selected.id
+                    && let Some(t) = &app.transcript
+                {
+                    (t, &app.doc, &app.tools.slots)
+                } else {
+                    let t = app.db.load(e)?;
+                    let doc = app.db.document(e.id, &t)?;
+                    owned = (t, doc, app.db.word_slots(e.id)?);
+                    (&owned.0, &owned.1, &owned.2)
+                };
+                let edited = !t.words.is_empty()
+                    && app.db.section_features(e.id)?.2
+                    && Document::from_transcript(t).body != doc.body;
+                let starts = boundaries(slots, doc);
                 let labels = if app.tools.show {
                     labels(app, e.id, &starts)?
                 } else {
@@ -145,22 +195,29 @@ impl Editor {
                 turns.insert(e.id, starts);
                 let media = !e.path.as_os_str().is_empty();
                 let title = CString::new(format!(
-                    "{}   ·   {}{}",
+                    "{}\t{}{}\t{}",
                     if i18n::english() && e.recording && e.recording_name.is_none() {
                         "Recording".into()
                     } else if i18n::english() && !media {
                         "Note".into()
                     } else {
-                        e.source()
+                        e.source().replace('\t', " ")
                     },
-                    view::digits(&e.created),
+                    e.created,
                     if media {
                         format!("   ·   {}", view::time(e.duration as f32))
                     } else {
                         String::new()
+                    },
+                    if e.recording {
+                        "mic.fill"
+                    } else if media {
+                        "waveform"
+                    } else {
+                        "note.text"
                     }
                 ))?;
-                let text = CString::new(doc.body)?;
+                let text = CString::new(doc.body.as_str())?;
                 unsafe {
                     bn_section(
                         body.ptr.as_ptr(),
@@ -177,6 +234,11 @@ impl Editor {
             }
         }
         Ok(Self {
+            snapshot: app
+                .current
+                .as_ref()
+                .filter(|_| !app.tools.show)
+                .and_then(|e| Some((e.id, app.db.revision().ok()?))),
             title: TextSurface::new(
                 app.generation,
                 value,
@@ -212,9 +274,9 @@ impl Editor {
             bn_editor_search(self.body.ptr.as_ptr(), active);
         }
     }
-    pub fn set_title(&self, title: &str) -> Result<()> {
+    pub fn set_title(&self, title: &str, animate: bool) -> Result<()> {
         let text = CString::new(title)?;
-        unsafe { bn_sheet_name(self.title.ptr.as_ptr(), text.as_ptr()) };
+        unsafe { bn_sheet_name(self.title.ptr.as_ptr(), text.as_ptr(), animate) };
         Ok(())
     }
 }
@@ -236,16 +298,16 @@ fn labels(app: &Desktop, id: i64, turns: &[(usize, i64, u32)]) -> Result<CString
     if turns.is_empty() {
         return Ok(CString::default());
     }
-    let names = app.db.speaker_names(id)?;
+    let speakers = app.db.speakers(id, &app.tools.contacts)?;
+    let mut shown = std::collections::HashSet::new();
     let mut raw = String::new();
     for &(_, slot, start) in turns {
         if start == u32::MAX {
             continue;
         }
-        let name = names
-            .iter()
-            .find(|(s, _)| *s == slot)
-            .map(|(_, n)| n.clone())
+        let speaker = speakers.iter().find(|s| s.slot == slot);
+        let name = speaker
+            .map(|s| s.name.clone())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| {
                 format!(
@@ -258,9 +320,19 @@ fn labels(app: &Desktop, id: i64, turns: &[(usize, i64, u32)]) -> Result<CString
                     view::digits(slot + 1)
                 )
             });
+        let linked = speaker
+            .and_then(|s| s.person)
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        let suggested = speaker
+            .and_then(|s| s.suggestion)
+            .filter(|_| shown.insert(slot))
+            .and_then(|id| app.tools.contacts.iter().find(|p| p.id == id))
+            .map(|p| format!("{}|{}", p.id, p.name.replace(['\n', '\r', '|'], " ")))
+            .unwrap_or_default();
         raw.push_str(&format!(
-            "{start}|{slot}|{}\n",
-            name.replace(['\n', '\r'], " ")
+            "{start}|{slot}|{}|{linked}|{suggested}\n",
+            name.replace(['\n', '\r', '|'], " ")
         ));
     }
     Ok(CString::new(raw)?)
@@ -332,7 +404,17 @@ impl TextSurface {
         }
         self.paper = p.paper;
         self.view.set_background(rgb(p.paper), cx);
-        unsafe { bn_editor_palette(self.ptr.as_ptr(), p.paper, p.ink, p.accent, p.muted, p.bg) }
+        unsafe {
+            bn_editor_palette(
+                self.ptr.as_ptr(),
+                p.paper,
+                p.ink,
+                p.accent,
+                p.muted,
+                p.bg,
+                theme::dark(),
+            )
+        }
     }
     pub fn paper_offset(&self) -> (f32, bool) {
         unsafe extern "C" {
@@ -342,7 +424,15 @@ impl TextSurface {
         let y = unsafe { bn_page_offset(self.ptr.as_ptr(), &mut bottom) };
         (y as f32, bottom)
     }
-    pub fn paper_inset(&self, heading: &Self, height: f32, bottom: f32, gutter: f32, top: f32) {
+    pub fn paper_inset(
+        &self,
+        heading: &Self,
+        height: f32,
+        bottom: f32,
+        gutter: f32,
+        top: f32,
+        preview: f32,
+    ) {
         unsafe extern "C" {
             fn bn_page_inset(
                 ptr: *mut c_void,
@@ -351,6 +441,7 @@ impl TextSurface {
                 bottom: f64,
                 gutter: f64,
                 top: f64,
+                preview: f64,
             );
         }
         unsafe {
@@ -361,8 +452,33 @@ impl TextSurface {
                 bottom.into(),
                 gutter.into(),
                 top.into(),
+                preview.into(),
             )
         }
+    }
+    pub fn size_for_first_layout(&self, width: f32, height: f32) {
+        unsafe extern "C" {
+            fn bn_first_layout(ptr: *mut c_void, width: f64, height: f64);
+        }
+        unsafe { bn_first_layout(self.ptr.as_ptr(), width.into(), height.into()) }
+    }
+    pub fn paper_height(&self) -> f32 {
+        unsafe extern "C" {
+            fn bn_paper_height(ptr: *mut c_void) -> f64;
+        }
+        unsafe { bn_paper_height(self.ptr.as_ptr()) as f32 }
+    }
+    pub fn preview_bottom(&self) -> f32 {
+        unsafe extern "C" {
+            fn bn_preview_bottom(ptr: *mut c_void) -> f64;
+        }
+        unsafe { bn_preview_bottom(self.ptr.as_ptr()) as f32 }
+    }
+    pub fn jump_to_end(&self) {
+        unsafe extern "C" {
+            fn bn_page_end(ptr: *mut c_void);
+        }
+        unsafe { bn_page_end(self.ptr.as_ptr()) }
     }
     pub fn paper_wheel(&self, delta: f32) {
         unsafe extern "C" {
@@ -492,7 +608,7 @@ pub fn sidebar(app: &Desktop, width: f32, frost: f32) -> bool {
             palette().accent,
             width.into(),
             frost.into(),
-            palette().paper != 0xffffff,
+            theme::dark(),
         )
     }
 }
@@ -547,6 +663,18 @@ pub fn restore() {
 pub fn permissions() -> [i32; 3] {
     [1, 2, 3].map(|kind| unsafe { bn_permission_status(kind) })
 }
+pub fn borderless_panel(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    unsafe extern "C" {
+        fn bn_borderless_panel(view: *mut c_void);
+    }
+    if let Ok(handle) = HasWindowHandle::window_handle(window)
+        && let RawWindowHandle::AppKit(raw) = handle.as_raw()
+    {
+        unsafe { bn_borderless_panel(raw.ns_view.as_ptr()) }
+    }
+}
+
 pub fn reduce_motion() -> bool {
     unsafe { bn_reduce_motion() }
 }
@@ -561,23 +689,21 @@ pub fn login(action: i32) -> i32 {
     }
     unsafe { bn_login(action) }
 }
+pub fn load_font(data: &'static [u8]) {
+    unsafe extern "C" {
+        fn bn_load_font(bytes: *const u8, len: usize);
+    }
+    unsafe { bn_load_font(data.as_ptr(), data.len()) }
+}
+
 pub fn configure_font(db: &Library) {
-    let (family, weight, size) = settings::font_values(db);
-    let weight = if family == "Shabnam" && weight == "ExtraLight" {
-        "Light".to_owned()
-    } else {
-        weight
-    };
-    let name = if family == "Shabnam" && weight == "Regular" {
-        family
-    } else {
-        format!("{family}-{weight}")
-    };
+    let style = settings::TranscriptStyle::read(db);
+    let name = format!("IBMPlexSansArabic-{}", style.weight);
     if let Ok(name) = CString::new(name) {
         unsafe {
             bn_font(
                 name.as_ptr(),
-                size,
+                style.size.into(),
                 db.preference("ui").ok().flatten().as_deref() == Some("en"),
             )
         }

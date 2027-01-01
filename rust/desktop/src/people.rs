@@ -1,7 +1,7 @@
 use super::*;
 mod profile;
 use bobnevis_core::people::{Contact, Speaker, tags};
-use view::{action, button, digits, icon, time};
+use view::{button, digits, icon, time};
 
 #[derive(Default, Copy, Clone, PartialEq)]
 pub enum Edit {
@@ -23,10 +23,6 @@ pub struct Tools {
     pub field: Option<NativeView>,
     #[cfg(target_os = "macos")]
     pub serial: i64,
-    #[cfg(target_os = "macos")]
-    pub pending: std::collections::VecDeque<(i64, PathBuf)>,
-    #[cfg(target_os = "macos")]
-    pub detecting: Option<i64>,
     pub query: String,
     pub replace: bool,
     pub draft_tags: Vec<String>,
@@ -65,10 +61,91 @@ fn chip(id: (&'static str, usize)) -> Stateful<Div> {
         .text_sm()
         .hover(|d| d.bg(rgb(palette().hover)))
 }
+fn tag_chip(id: (&'static str, usize)) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .max_w_full()
+        .h(px(28.))
+        .px(px(11.))
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(palette().line))
+        .bg(rgb(palette().raised))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+}
+fn header_pill(
+    id: &'static str,
+    text: &'static str,
+    glyph: &'static str,
+    count: usize,
+    active: bool,
+    busy: bool,
+) -> Stateful<Div> {
+    let p = palette();
+    let ink = if active { p.on_accent } else { p.muted };
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .when(!i18n::english(), |d| d.flex_row_reverse())
+        .gap(px(6.))
+        .px(px(11.))
+        .h(px(30.))
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(if active { p.accent } else { p.line }))
+        .bg(rgb(if active { p.accent } else { p.raised }))
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(ink))
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .hover(move |d| {
+            if active {
+                d.opacity(0.9)
+            } else {
+                d.bg(rgb(p.hover))
+            }
+        })
+        .child(icon(glyph).size(px(15.)).text_color(rgb(ink)))
+        .child(text)
+        .when(busy || count > 0, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .min_w(px(19.))
+                    .h(px(19.))
+                    .px(px(5.))
+                    .rounded_full()
+                    .bg(if active {
+                        rgba(0xffffff44)
+                    } else {
+                        rgb(p.line)
+                    })
+                    .text_size(px(11.))
+                    .child(if busy { "…".into() } else { digits(count) }),
+            )
+        })
+}
+
 impl Desktop {
     pub fn reload_people(&mut self) -> Result<()> {
-        self.tools.profile_stats.take();
         self.tools.contacts = self.db.contacts()?;
+        self.load_sheet_speakers()
+    }
+    pub fn load_sheet_speakers(&mut self) -> Result<()> {
+        self.tools.profile_stats.take();
         self.tools.speakers.clear();
         self.tools.slots.clear();
         self.tools.count = 0;
@@ -133,7 +210,6 @@ impl Desktop {
                 _ => {}
             }
             self.tools.replace = !self.tools.query.is_empty();
-            self.focus_title = false;
             w.focus(&self.org.focus, cx);
         }
         self.state.clear();
@@ -142,6 +218,11 @@ impl Desktop {
     pub fn tag_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.org.pane == Pane::Project {
             self.edit(Edit::Tags, w, cx);
+            if self.tools.edit == Edit::Tags
+                && let Some(e) = &self.current
+            {
+                self.background.request(e.sheet);
+            }
         }
     }
     fn selected_tags(&self) -> &[String] {
@@ -155,6 +236,18 @@ impl Desktop {
             self.db
                 .set_tags(entry.id, &self.tools.draft_tags.join(" "))?;
             entry.tags = std::mem::take(&mut self.tools.draft_tags);
+        }
+        Ok(())
+    }
+    pub fn remove_tag(&mut self, tag: &str) -> Result<()> {
+        if self.selected_tags().iter().any(|t| t == tag) {
+            self.toggle_tags(tag, true)?;
+            if let Some(e) = &self.current {
+                self.db.decline_tag(e.sheet, tag)?;
+                if let Some(s) = self.background.suggestions.get_mut(&e.sheet) {
+                    s.tags.retain(|t| t != tag);
+                }
+            }
         }
         Ok(())
     }
@@ -194,11 +287,45 @@ impl Desktop {
         self.db.assign(id, slot, name, local)?;
         self.refresh()?;
         #[cfg(target_os = "macos")]
-        self.refresh_badges(Some(id))?;
+        self.refresh_badges(None)?;
         self.close_edit();
         self.state.clear();
         Ok(())
     }
+    pub fn respond_to_speaker(
+        &mut self,
+        clip: i64,
+        slot: i64,
+        id: i64,
+        accept: bool,
+    ) -> Result<()> {
+        // Never apply an old suggestion to a changed speaker or a different clip.
+        if !self
+            .db
+            .speakers(clip, &self.tools.contacts)?
+            .iter()
+            .any(|s| s.slot == slot && s.suggestion == Some(id))
+        {
+            return Ok(());
+        }
+        if accept {
+            let contact = self
+                .tools
+                .contacts
+                .iter()
+                .find(|p| p.id == id)
+                .context("Contact unavailable")?;
+            self.db.assign(clip, slot, &contact.name, false)?;
+            self.refresh()?;
+        } else {
+            self.db.reject(clip, slot, id)?;
+            self.reload_people()?;
+        }
+        #[cfg(target_os = "macos")]
+        self.refresh_badges(None)?;
+        Ok(())
+    }
+
     pub fn submit_edit(&mut self) -> Result<()> {
         let name = self.tools.query.trim().to_owned();
         if name.is_empty() && !matches!(self.tools.edit, Edit::Recovery(_)) {
@@ -215,16 +342,7 @@ impl Desktop {
             }
             Edit::Tags => return self.toggle_tags(&name, false),
             Edit::Speaker(slot) => return self.assign_speaker(slot, &name, false),
-            Edit::Sheet(id) => {
-                self.db.rename(id, &name)?;
-                self.refresh()?;
-                #[cfg(target_os = "macos")]
-                if self.current.as_ref().is_some_and(|e| e.sheet == id)
-                    && let Some(editor) = &self.editor
-                {
-                    editor.set_title(&name)?;
-                }
-            }
+            Edit::Sheet(id) => self.rename_sheet(id, &name)?,
             Edit::Rename(id) => {
                 self.db.rename_contact(id, &name)?;
                 #[cfg(target_os = "macos")]
@@ -234,8 +352,7 @@ impl Desktop {
             }
             Edit::Title => {
                 if let Some(e) = &self.current {
-                    self.db.rename(e.sheet, &name)?;
-                    self.refresh()?;
+                    self.rename_sheet(e.sheet, &name)?;
                 } else {
                     self.draft_name(name)?;
                 }
@@ -310,7 +427,17 @@ impl Desktop {
             .find(|s| s.slot == slot)
             .filter(|s| !s.name.is_empty())
             .map(|s| s.name.clone())
-            .unwrap_or_else(|| format!("گویندهٔ {}", digits(slot + 1)))
+            .unwrap_or_else(|| {
+                format!(
+                    "{} {}",
+                    if i18n::english() {
+                        "Speaker"
+                    } else {
+                        "گویندهٔ"
+                    },
+                    digits(slot + 1)
+                )
+            })
     }
     pub fn speaker_button(&self, slot: i64, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let name = self.speaker_label(slot);
@@ -327,31 +454,149 @@ impl Desktop {
             .child(avatar(&name, id))
             .on_click(cx.listener(move |s, _, w, cx| s.edit(Edit::Speaker(slot), w, cx)))
     }
-    pub fn title_row(&self, cx: &mut Context<Self>) -> Div {
-        let n = self.tools.count;
-        let mut speakers = if self.current.as_ref().is_some_and(|e| {
-            self.history
-                .iter()
-                .any(|v| e.sheet == v.sheet && !v.path.as_os_str().is_empty())
-        }) {
-            crate::i18n::tr("گویندگان").to_string()
-        } else {
-            crate::i18n::tr("افراد").to_string()
-        };
-        if n > 0 {
-            speakers.push_str(&format!(" · {}", digits(n)))
+    fn proposed_tag(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let sheet = self.current.as_ref()?.sheet;
+        let tag = self
+            .background
+            .suggestions
+            .get(&sheet)?
+            .tags
+            .iter()
+            .find(|t| !self.selected_tags().contains(t))?
+            .clone();
+        let p = palette();
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .rounded_full()
+            .when(!i18n::english(), |d| d.flex_row_reverse())
+            .border_1()
+            .border_dashed()
+            .border_color(rgb(p.line))
+            .p(px(3.))
+            .max_w_full()
+            .text_size(px(12.))
+            .text_color(rgb(p.muted))
+            .child(icon("spark").mx_1().size(px(13.)).text_color(rgb(p.accent)))
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(188.))
+                    .truncate()
+                    .child(format!("#{tag}")),
+            );
+        for (id, glyph, accept) in [
+            ("accept-tag", "check", true),
+            ("decline-tag", "close", false),
+        ] {
+            let tag = tag.clone();
+            row = row.child(
+                div()
+                    .id(id)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(20.))
+                    .cursor_pointer()
+                    .rounded_full()
+                    .bg(rgb(if accept { p.selected } else { p.raised }))
+                    .hover(|d| d.bg(rgb(p.hover)))
+                    .child(icon(glyph).size(px(12.)).text_color(rgb(if accept {
+                        p.accent
+                    } else {
+                        p.muted
+                    })))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        if s.current.as_ref().map(|e| e.sheet) != Some(sheet) {
+                            return;
+                        }
+                        let result = if accept {
+                            s.toggle_tags(&tag, false)
+                        } else {
+                            s.db.decline_tag(sheet, &tag)
+                        };
+                        match result {
+                            Ok(()) => {
+                                if let Some(values) = s.background.suggestions.get_mut(&sheet) {
+                                    values.tags.retain(|v| v != &tag);
+                                }
+                            }
+                            Err(e) => s.state = e.to_string(),
+                        }
+                        cx.notify()
+                    })),
+            );
         }
-        #[cfg(target_os = "macos")]
-        if self.tools.show && self.tools.detecting.is_some() {
-            speakers = crate::i18n::tr("شناسایی…").into()
-        }
+        Some(row)
+    }
 
+    pub fn title_row(&self, cx: &mut Context<Self>) -> Div {
         let count = self.selected_tags().len();
-        let label = if count == 0 {
-            crate::i18n::tr("برچسب").to_string()
-        } else {
-            format!("{} · {}", i18n::tr("برچسب"), digits(count))
-        };
+        let suggestion = self.proposed_tag(cx);
+        let mut actions = div().flex().flex_none().items_center().gap(px(7.)).child(
+            header_pill(
+                "tags",
+                i18n::tr("برچسب"),
+                "tag",
+                count,
+                self.tools.edit == Edit::Tags,
+                false,
+            )
+            .on_click(cx.listener(|s, _, w, cx| s.tag_editor(w, cx))),
+        );
+        if let Some(e) = &self.current {
+            let mut sections = self.history.iter().filter(|v| e.sheet == v.sheet);
+            #[cfg(target_os = "macos")]
+            let busy = sections.clone().any(|e| self.background.detecting(e.id));
+            #[cfg(not(target_os = "macos"))]
+            let busy = false;
+            let audio = sections.any(|v| !v.path.as_os_str().is_empty());
+            let text = if audio {
+                i18n::tr("گویندگان")
+            } else {
+                i18n::tr("افراد")
+            };
+            let pill = header_pill(
+                "speakers",
+                text,
+                if audio { "voices" } else { "people" },
+                self.tools.count,
+                self.tools.show,
+                busy,
+            )
+            .on_click(cx.listener(|s, _, w, cx| s.speakers(w, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, ev: &MouseDownEvent, _, cx| s.speaker_menu(ev.position, cx)),
+            )
+            .child(
+                div()
+                    .id("speaker-menu")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .w(px(14.))
+                    .h(px(24.))
+                    .cursor_pointer()
+                    .child(
+                        icon("down")
+                            .size(px(11.))
+                            .text_color(rgb(if self.tools.show {
+                                palette().on_accent
+                            } else {
+                                palette().muted
+                            })),
+                    )
+                    .on_click(cx.listener(|s, ev: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        s.speaker_menu(ev.position(), cx)
+                    })),
+            );
+            actions = actions.child(pill);
+        }
         div()
             .flex()
             .flex_col()
@@ -361,86 +606,21 @@ impl Desktop {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap_2()
+                    .when(i18n::english(), |d| d.flex_row_reverse())
+                    .child(actions)
                     .child(
-                        action("tags", &label, "tag")
-                            .rounded_full()
-                            .bg(rgb(if self.tools.edit == Edit::Tags {
-                                palette().selected
-                            } else {
-                                palette().bg
-                            }))
-                            .on_click(cx.listener(|s, _, w, cx| s.tag_editor(w, cx))),
-                    )
-                    .when(self.current.is_some(), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .items_center()
-                                .h(px(34.))
-                                .rounded_full()
-                                .bg(rgb(if self.tools.show {
-                                    palette().accent
-                                } else {
-                                    palette().bg
-                                }))
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(|s, e: &MouseDownEvent, _, cx| {
-                                        s.speaker_menu(e.position, cx)
-                                    }),
-                                )
-                                .child(
-                                    div()
-                                        .id("speaker-menu")
-                                        .size(px(26.))
-                                        .rounded_full()
-                                        .cursor_pointer()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .hover(|d| d.bg(rgba(0xffffff22)))
-                                        .child(icon("down").size(px(14.)).text_color(rgb(
-                                            if self.tools.show {
-                                                0xffffff
-                                            } else {
-                                                palette().muted
-                                            },
-                                        )))
-                                        .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
-                                            s.speaker_menu(e.position(), cx)
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .id("speakers")
-                                        .h_full()
-                                        .w(px(100.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_end()
-                                        .pr_2()
-                                        .gap_1()
-                                        .cursor_pointer()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(if self.tools.show {
-                                            0xffffff
-                                        } else {
-                                            palette().ink
-                                        }))
-                                        .child(speakers)
-                                        .child(icon("people").text_color(rgb(if self.tools.show {
-                                            0xffffff
-                                        } else {
-                                            palette().ink
-                                        })))
-                                        .on_click(cx.listener(|s, _, w, cx| s.speakers(w, cx))),
-                                ),
-                        )
-                    })
-                    .child(div().flex_1().min_w_0().child(self.sheet_title(cx))),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .relative()
+                            .child(self.sheet_title(cx))
+                            .children(
+                                self.current
+                                    .as_ref()
+                                    .and_then(|e| self.title_feedback(e.sheet)),
+                            ),
+                    ),
             )
             .when_some(self.current.as_ref(), |d, e| {
                 let mut total = 0.;
@@ -451,7 +631,7 @@ impl Desktop {
                 }
                 d.child(
                     div()
-                        .text_right()
+                        .when(!i18n::english(), |d| d.text_right())
                         .text_xs()
                         .text_color(rgb(palette().muted))
                         .child(format!(
@@ -467,23 +647,35 @@ impl Desktop {
                         )),
                 )
             })
-            .when(count > 0, |d| {
+            .when(count > 0 || suggestion.is_some(), |d| {
                 let row = div()
                     .flex()
-                    .flex_row_reverse()
+                    .when(!i18n::english(), |d| d.flex_row_reverse())
                     .flex_wrap()
-                    .gap_1()
+                    .items_center()
+                    .px_2()
+                    .gap(px(6.))
                     .children(self.selected_tags().iter().enumerate().map(|(i, name)| {
                         let tag = name.clone();
-                        chip(("tag-link", i))
+                        let remove = tag.clone();
+                        tag_chip(("tag-link", i))
                             .text_color(rgb(palette().accent))
-                            .child(format!("#{name}"))
+                            .hover(|d| d.border_color(rgb(palette().accent)))
+                            .child(div().min_w_0().truncate().child(format!("#{name}")))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |s, ev: &MouseDownEvent, w, cx| {
+                                    w.prevent_default();
+                                    cx.stop_propagation();
+                                    s.tag_menu(remove.clone(), ev.position, cx);
+                                }),
+                            )
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.group(tag.clone(), false);
                                 cx.notify()
                             }))
                     }));
-                d.child(row)
+                d.child(row.children(suggestion))
             })
     }
     pub fn add_speaker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -506,19 +698,17 @@ impl Desktop {
             if let Err(err) = self.refresh_badges(None) {
                 self.state = err.to_string()
             }
-            if !self.tools.show {
-                self.tools.pending.clear();
-            }
         }
         if self.tools.show {
             #[cfg(target_os = "macos")]
             if let Some(active) = self.current.clone() {
-                self.queue_speakers();
-                if self.tools.detecting.is_some()
-                    || self
-                        .history
-                        .iter()
-                        .any(|e| e.sheet == active.sheet && !e.path.as_os_str().is_empty())
+                if std::env::var_os("BOBNEVIS_PREVIEW").is_none() {
+                    self.queue_speakers(active.sheet);
+                }
+                if self
+                    .history
+                    .iter()
+                    .any(|e| e.sheet == active.sheet && !e.path.as_os_str().is_empty())
                 {
                     cx.notify();
                     return;
@@ -543,7 +733,11 @@ impl Desktop {
             div()
                 .flex_1()
                 .min_w_0()
-                .h(px(30.))
+                .h(px(34.))
+                .px_2()
+                .py(px(2.))
+                .bg(rgb(palette().paper))
+                .rounded(px(12.))
                 .child(v.clone())
                 .into_any_element()
         });
@@ -551,13 +745,21 @@ impl Desktop {
         let field: Option<AnyElement> = None;
         let row = div()
             .flex()
+            .when(i18n::english(), |d| d.flex_row_reverse())
             .items_center()
-            .gap_2()
+            .gap_1()
             .child(
-                button("close-editor", "×").on_click(cx.listener(|s, _, _, cx| {
-                    s.close_edit();
-                    cx.notify()
-                })),
+                button("close-editor", "×")
+                    .rounded_full()
+                    .size(px(30.))
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.close_edit();
+                        cx.notify()
+                    })),
             )
             .when(!raw.is_empty() || matches!(mode, Edit::Recovery(_)), |r| {
                 r.child(
@@ -582,9 +784,9 @@ impl Desktop {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_right()
+                    .when(!i18n::english(), |d| d.text_right())
                     .truncate()
-                    .rounded_md()
+                    .rounded(px(12.))
                     .py_1()
                     .px_2()
                     .bg(rgb(if self.tools.replace {
@@ -615,11 +817,11 @@ impl Desktop {
             }));
         let mut box_ = div()
             .id("edit-box")
-            .p_2()
-            .rounded_lg()
-            .bg(rgb(palette().bg))
+            .p_3()
+            .rounded(px(15.))
+            .bg(rgb(palette().raised))
             .text_sm()
-            .text_right()
+            .when(!i18n::english(), |d| d.text_right())
             .child(row)
             .on_mouse_down_out(cx.listener(|s, _, _, cx| {
                 s.close_edit();
@@ -630,18 +832,30 @@ impl Desktop {
         }
         if mode == Edit::Tags {
             let selected = self.selected_tags();
+            let proposed = self
+                .current
+                .as_ref()
+                .and_then(|e| self.background.suggestions.get(&e.sheet))
+                .map(|s| s.tags.as_slice())
+                .unwrap_or_default();
             let known = self
                 .history
                 .iter()
                 .flat_map(|e| e.tags.iter())
                 .chain(selected)
+                .chain(proposed)
                 .collect::<std::collections::BTreeSet<_>>();
             let q = raw.trim_start_matches('#').to_lowercase();
             let mut matching = known
                 .into_iter()
                 .filter(|t| t.contains(&q))
                 .collect::<Vec<_>>();
-            matching.sort_by_key(|t| !selected.contains(t));
+            matching.sort_by_key(|t| {
+                (
+                    !selected.contains(t),
+                    proposed.iter().position(|v| v == *t).unwrap_or(usize::MAX),
+                )
+            });
             if !matching.is_empty() {
                 box_ = box_.child(
                     div()
@@ -650,20 +864,43 @@ impl Desktop {
                         .overflow_y_scroll()
                         .flex()
                         .flex_wrap()
-                        .flex_row_reverse()
-                        .gap_1()
-                        .mt_1()
+                        .when(!i18n::english(), |d| d.flex_row_reverse())
+                        .px_1()
+                        .gap(px(6.))
+                        .mt_2()
                         .children(matching.into_iter().enumerate().map(|(i, t)| {
                             let on = selected.contains(t);
+                            let suggested = !on && proposed.contains(t);
+                            let generation = self.generation;
                             let tag = t.clone();
-                            chip(("tag-choice", i))
+                            tag_chip(("tag-choice", i))
+                                .when(!on, |d| {
+                                    d.hover(|d| {
+                                        d.bg(rgb(palette().hover))
+                                            .border_color(rgb(palette().muted))
+                                    })
+                                })
+                                .when(suggested, |d| {
+                                    d.text_color(rgb(palette().accent))
+                                        .child(icon("spark").size(px(13.)))
+                                })
                                 .when(on, |d| {
                                     d.bg(rgb(palette().selected))
+                                        .border_color(rgb(palette().accent).opacity(0.45))
                                         .text_color(rgb(palette().accent))
                                 })
-                                .child(format!("#{tag}  {}", if on { "×" } else { "+" }))
+                                .child(div().min_w_0().truncate().child(format!("#{tag}")))
+                                .child(icon(if on { "close" } else { "plus" }).size(px(12.)))
                                 .on_click(cx.listener(move |s, _, _, cx| {
-                                    if let Err(e) = s.toggle_tags(&tag, on) {
+                                    if s.generation != generation {
+                                        return;
+                                    }
+                                    let result = if on {
+                                        s.remove_tag(&tag)
+                                    } else {
+                                        s.toggle_tags(&tag, false)
+                                    };
+                                    if let Err(e) = result {
                                         s.state = e.to_string()
                                     }
                                     cx.notify()
@@ -703,8 +940,7 @@ impl Desktop {
                                 move |s, _, _, cx| {
                                     if let Some(e) = &s.current
                                         && let Err(err) =
-                                            s.db.reject(e.id, slot, id)
-                                                .and_then(|_| s.reload_people())
+                                            s.respond_to_speaker(e.id, slot, id, false)
                                     {
                                         s.state = err.to_string()
                                     }
@@ -725,7 +961,12 @@ impl Desktop {
                     .children(choices.map(|p| {
                         let name = p.name.clone();
                         chip(("link", p.id as usize))
-                            .flex_row_reverse()
+                            .when(!i18n::english(), |d| d.flex_row_reverse())
+                            .when(linked == Some(p.id), |d| {
+                                d.bg(rgb(palette().selected))
+                                    .text_color(rgb(palette().accent))
+                                    .hover(|d| d.bg(rgb(palette().selected)))
+                            })
                             .child(avatar(&name, p.id))
                             .child(name.clone())
                             .child(
@@ -842,51 +1083,9 @@ impl Desktop {
                 }))
         }))
     }
-    #[cfg(target_os = "macos")]
-    pub fn queue_speakers(&mut self) {
-        if let Some(active) = self.current.clone() {
-            self.tools.pending = self
-                .history
-                .iter()
-                .rev()
-                .filter(|e| {
-                    e.sheet == active.sheet
-                        && !e.archived
-                        && e.path.is_file()
-                        && Some(e.id) != self.tools.detecting
-                        && self
-                            .db
-                            .section_features(e.id)
-                            .is_ok_and(|(_, has_speakers, _)| !has_speakers)
-                })
-                .map(|e| (e.id, e.path.clone()))
-                .collect();
-            self.pump_people();
-        }
-    }
-    #[cfg(target_os = "macos")]
-    pub fn pump_people(&mut self) {
-        if self.in_progress()
-            || self.tools.detecting.is_some()
-            || std::env::var_os("BOBNEVIS_PREVIEW").is_some()
-        {
-            return;
-        }
-        let Some((clip, path)) = self.tools.pending.pop_front() else {
-            return;
-        };
-        self.tools.detecting = Some(clip);
-        // The Speakers pill shows detection progress without moving the editor.
-        let tx = self.events.clone();
-        let root = self.root.join("speakers");
-        std::thread::spawn(move || {
-            let result = detect(&path, &root);
-            let _ = tx.send_blocking(Event::Detected(clip, result));
-        });
-    }
 }
 #[cfg(target_os = "macos")]
-fn detect(
+pub(super) fn detect(
     path: &std::path::Path,
     base: &std::path::Path,
 ) -> Result<bobnevis_core::people::Detection> {

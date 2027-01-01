@@ -1,4 +1,5 @@
 use super::*;
+use bobnevis_core::{DictationInput, SpeechLanguage};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,7 +24,9 @@ pub struct Voice {
     token: u64,
     started: Instant,
     worker: Arc<Mutex<Option<Engine>>>,
-    stream: Option<mpsc::Sender<Vec<f32>>>,
+    stream: Option<mpsc::Sender<DictationInput>>,
+    pub language: SpeechLanguage,
+    detected: SpeechLanguage,
     target: i32,
     app: String,
     preview: String,
@@ -33,6 +36,14 @@ pub struct Voice {
     escape: bool,
 }
 impl Voice {
+    fn click_language(&self, language: SpeechLanguage) -> SpeechLanguage {
+        if self.language == language {
+            SpeechLanguage::Auto
+        } else {
+            language
+        }
+    }
+
     pub fn reset_key(&mut self) {
         self.down = None;
     }
@@ -62,6 +73,8 @@ impl Voice {
             started: Instant::now(),
             worker: Default::default(),
             stream: None,
+            language: SpeechLanguage::from_code(&pref("dictation_language", "auto")),
+            detected: SpeechLanguage::Auto,
             target: 0,
             app: String::new(),
             preview: String::new(),
@@ -104,6 +117,24 @@ pub fn escape_key() -> HotKey {
     HotKey::new(None, Code::Escape)
 }
 impl Desktop {
+    pub fn set_dictation_language(&mut self, language: SpeechLanguage) {
+        if self.voice.language == language {
+            return;
+        }
+        self.voice.language = language;
+        self.voice.detected = SpeechLanguage::Auto;
+        if let Some(tx) = &self.voice.stream {
+            // Keep the command in order with the audio already captured.
+            if let Some(mic) = &self.mic {
+                let pending = mic.drain();
+                if !pending.is_empty() {
+                    let _ = tx.send(DictationInput::Audio(pending));
+                }
+            }
+            let _ = tx.send(DictationInput::Select(language));
+        }
+    }
+
     pub fn shortcut(&mut self, pressed: bool, now: Instant, cx: &mut Context<Self>) {
         if self.voice.transition(
             pressed,
@@ -123,7 +154,9 @@ impl Desktop {
     pub fn preview_voice(&mut self, cx: &mut Context<Self>) {
         if self.mic.is_none() && !self.voice.working() {
             self.voice.token += 1;
+            self.voice.started = Instant::now();
             self.voice.stage = Stage::Preview;
+            self.voice.detected = SpeechLanguage::Auto;
             open(cx);
             cx.notify();
         }
@@ -195,7 +228,7 @@ impl Desktop {
             match tail {
                 Ok(data) => {
                     if !data.is_empty() {
-                        let _ = sender.send(data);
+                        let _ = sender.send(DictationInput::Audio(data));
                     }
                 }
                 Err(e) => {
@@ -259,14 +292,16 @@ impl Desktop {
         self.voice.started = Instant::now();
         let engine = self.voice.worker.clone();
         let events = self.events.clone();
-        let language = self.language.clone();
+        self.voice.detected = SpeechLanguage::Auto;
+        let language = self.voice.language;
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 recognize(engine, |e| {
-                    e.live(blocks, &language, |stable, partial| {
+                    e.live_interactive(blocks, language, |detected, stable, partial| {
                         let text = timeline::tail_pair(stable, &[]);
                         let _ = events.try_send(Event::VoicePreview(
                             token,
+                            detected,
                             text,
                             timeline::tail_pair(&[], partial),
                         ));
@@ -277,6 +312,7 @@ impl Desktop {
             let _ = events.send_blocking(Event::Dictated(token, result));
         });
         cx.spawn(async move |this, cx| {
+            let mut in_pause = true;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(160))
@@ -294,7 +330,13 @@ impl Desktop {
                         if !block.is_empty()
                             && let Some(tx) = s.voice.stream.as_ref()
                         {
-                            let _ = tx.send(block);
+                            let _ = tx.send(DictationInput::Audio(block));
+                            // Send only one boundary per pause, even during long silences.
+                            let paused = quiet >= 0.64;
+                            if paused && !in_pause {
+                                let _ = tx.send(DictationInput::Pause);
+                            }
+                            in_pause = paused;
                         }
                         if end
                             || s.voice.started.elapsed().as_secs() >= 300
@@ -315,8 +357,17 @@ impl Desktop {
         open(cx);
         cx.notify()
     }
-    pub fn voice_preview(&mut self, token: u64, text: String, partial: String) {
+    pub fn voice_preview(
+        &mut self,
+        token: u64,
+        detected: SpeechLanguage,
+        text: String,
+        partial: String,
+    ) {
         if self.voice.token == token && self.voice.stage == Stage::Listening {
+            if self.voice.language == SpeechLanguage::Auto {
+                self.voice.detected = detected;
+            }
             self.voice.preview = text;
             self.voice.partial = partial
         }
@@ -424,8 +475,34 @@ impl Desktop {
     }
 }
 
+#[derive(Default)]
+struct Beak {
+    extension: f32,
+}
+impl Beak {
+    fn pose(&self) -> u8 {
+        (self.extension * pip::LAST_POSE as f32).round() as u8
+    }
+    fn update(&mut self, level: f32) {
+        let target = pip::extension(level);
+        let response = if target > self.extension { 0.64 } else { 0.41 };
+        self.extension += response * (target - self.extension);
+    }
+}
+
+// Three short syllables and a rest. Settings preview never opens the mic.
+fn demo_level(seconds: f32) -> f32 {
+    let time = seconds % 1.94;
+    [0.35, 0.74, 1.11]
+        .into_iter()
+        .zip([0.6, 0.94, 0.47])
+        .map(|(beat, strength)| (1. - ((time - beat) / 0.17).abs()).max(0.) * strength)
+        .sum()
+}
+
 struct Panel {
-    levels: [f32; 9],
+    beak: Beak,
+    second: u64,
     owner: WeakEntity<Desktop>,
     focus: FocusHandle,
 }
@@ -438,7 +515,7 @@ fn open(cx: &mut Context<Desktop>) {
         {
             return;
         }
-        let size = size(px(414.), px(96.));
+        let size = size(px(470.), px(78.));
         let mut bounds = Bounds::centered(None, size, cx);
         if let Some(display) = cx.primary_display() {
             bounds.origin.y = display.visible_bounds().bottom() - size.height - px(26.);
@@ -455,6 +532,8 @@ fn open(cx: &mut Context<Desktop>) {
         let watcher = app.clone();
         let result = cx.open_window(options, move |window, cx| {
             window.set_window_title(crate::i18n::tr("دیکته"));
+            #[cfg(target_os = "macos")]
+            editor::borderless_panel(window);
             let weak = owner.clone();
             window.on_window_should_close(cx, move |_, cx| {
                 let _ = weak.update(cx, |s, cx| s.cancel_voice(cx));
@@ -471,22 +550,13 @@ fn open(cx: &mut Context<Desktop>) {
                     }
                 })
                 .detach();
-                // One timer per panel. Redraw only the small meter during capture.
                 cx.spawn(async move |this, cx| {
                     loop {
                         cx.background_executor()
-                            .timer(Duration::from_millis(85))
+                            .timer(Duration::from_millis(33))
                             .await;
                         if this
-                            .update(cx, |s: &mut Panel, cx| {
-                                if let Some(owner) = s.owner.upgrade()
-                                    && let Some(mic) = owner.read(cx).mic.as_ref()
-                                {
-                                    s.levels.rotate_left(1);
-                                    s.levels[8] = mic.meter().0.sqrt();
-                                    cx.notify();
-                                }
-                            })
+                            .update(cx, |panel: &mut Panel, cx| panel.tick(cx))
                             .is_err()
                         {
                             break;
@@ -497,7 +567,12 @@ fn open(cx: &mut Context<Desktop>) {
                 Panel {
                     owner,
                     focus,
-                    levels: [0.; 9],
+                    beak: Beak::default(),
+                    second: if watcher.read(cx).voice.stage == Stage::Preview {
+                        8
+                    } else {
+                        0
+                    },
                 }
             })
         });
@@ -513,6 +588,61 @@ fn open(cx: &mut Context<Desktop>) {
     });
 }
 impl Panel {
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let app = owner.read(cx);
+        let elapsed = app.voice.started.elapsed();
+        let level = match app.voice.stage {
+            Stage::Preview => demo_level(elapsed.as_secs_f32()),
+            Stage::Listening => app.mic.as_ref().map_or(0., |mic| mic.meter().0),
+            _ => return,
+        };
+        let old = self.beak.pose();
+        if !cx.reduce_motion() {
+            self.beak.update(level);
+        }
+        let second = if app.voice.stage == Stage::Preview {
+            8
+        } else {
+            elapsed.as_secs()
+        };
+        if old != self.beak.pose() || self.second != second {
+            self.second = second;
+            cx.notify();
+        }
+    }
+
+    fn languages(&self, voice: &Voice, cx: &Context<Self>) -> Div {
+        use SpeechLanguage::Auto;
+        let detected = if voice.stage == Stage::Listening {
+            voice.detected
+        } else {
+            Auto
+        };
+        language_switch(voice.language, detected, |language| {
+            cx.listener(move |panel, _, _, cx| {
+                let _ = panel.owner.update(cx, |app, cx| {
+                    let language = app.voice.click_language(language);
+                    if let Err(e) = app.db.remember("dictation_language", language.code()) {
+                        app.state = e.to_string();
+                    }
+                    app.set_dictation_language(language);
+                    cx.notify();
+                });
+            })
+        })
+    }
+
+    fn finish(&mut self, cx: &mut Context<Self>) {
+        let _ = self.owner.update(cx, |app, cx| match app.voice.stage {
+            Stage::Listening => app.finish_voice(false, cx),
+            Stage::Working => (), // A second click must never cancel delivery.
+            _ => app.cancel_voice(cx),
+        });
+    }
+
     fn close(&mut self, cx: &mut Context<Self>) {
         let _ = self.owner.update(cx, |s, cx| s.cancel_voice(cx));
     }
@@ -527,8 +657,7 @@ impl Render for Panel {
         app.appearance.apply(w.appearance());
         let v = &app.voice;
         let stage = v.stage;
-        let demo = stage == Stage::Preview;
-        let live = stage == Stage::Listening || demo;
+        let live = matches!(stage, Stage::Listening | Stage::Preview);
         let rtl = !i18n::english();
         let p = palette();
         let status = match stage {
@@ -538,44 +667,28 @@ impl Render for Panel {
             Stage::Error => i18n::tr("دیکته"),
             _ => i18n::tr("باب‌نویس"),
         };
-        let meter = if demo {
-            [0.12, 0.42, 0.73, 0.23, 1., 0.62, 0.28, 0.54, 0.08]
-        } else {
-            self.levels
-        };
-        let elapsed = if demo {
-            8.
-        } else {
-            v.started.elapsed().as_secs_f32()
-        };
-        let header =
-            div()
-                .flex()
-                .items_center()
-                .h(px(20.))
-                .gap(px(8.))
-                .when(rtl, |d| d.flex_row_reverse())
-                .text_size(px(12.))
-                .line_height(px(19.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(if stage == Stage::Error {
-                    p.warning
-                } else {
-                    p.ink
-                }))
-                .child(status)
-                .when(live, |d| {
-                    d.child(div().flex().items_center().gap(px(2.)).children(
-                        meter.into_iter().map(|sample| {
-                            div()
-                                .w(px(2.5))
-                                .h(px(3. + sample * 14.))
-                                .rounded_full()
-                                .bg(rgb(p.accent))
-                        }),
-                    ))
-                    .child(div().text_color(rgb(p.muted)).child(view::time(elapsed)))
-                });
+        let header = div()
+            .flex()
+            .items_center()
+            .h(px(20.))
+            .gap(px(8.))
+            .when(rtl, |d| d.flex_row_reverse())
+            .text_size(px(12.))
+            .line_height(px(19.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(if stage == Stage::Error {
+                p.warning
+            } else {
+                p.ink
+            }))
+            .child(status)
+            .when(live, |d| {
+                d.child(
+                    div()
+                        .text_color(rgb(p.muted))
+                        .child(view::time(self.second as f32)),
+                )
+            });
         let (fixed, pending) = match stage {
             Stage::Preview => (i18n::tr("این یک نمونهٔ"), i18n::tr("دیکته است.")),
             Stage::Listening | Stage::Working => (v.preview.as_str(), v.partial.as_str()),
@@ -595,11 +708,7 @@ impl Render for Panel {
             .gap(px(2.))
             .child(header)
             .children(lines.into_iter().map(|(line, stable)| {
-                let rtl_line = line
-                    .chars()
-                    .find(|c| c.is_alphabetic())
-                    .map(|c| matches!(c, '\u{0600}'..='\u{08ff}'))
-                    .unwrap_or(rtl);
+                let rtl_line = live::is_rtl(&line);
                 let len = line.len();
                 let styled = StyledText::new(line).with_highlights((stable < len).then_some((
                     stable..len,
@@ -609,66 +718,64 @@ impl Render for Panel {
                     },
                 )));
                 div()
+                    .font_family(settings::PLEX)
+                    .font_weight(FontWeight::NORMAL)
                     .text_size(px(13.))
                     .line_height(px(19.))
                     .truncate()
                     .when(rtl_line, |d| d.text_right())
                     .child(styled)
             }));
-        let close = div()
-            .id("cancel")
-            .size(px(30.))
-            .rounded_full()
+        let finish = div()
+            .id("voice-finish")
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(p.hover)))
-            .active(|s| s.bg(rgb(p.selected)))
-            .child(view::icon("close").size(px(16.)))
-            .on_click(cx.listener(|s, _, _, cx| s.close(cx)));
+            .h(px(31.))
+            .px(px(13.))
+            .rounded_full()
+            .bg(rgb(p.accent))
+            .text_color(rgb(p.on_accent))
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .shadow(vec![
+                BoxShadow::new(px(0.), px(2.), rgb(p.accent).opacity(0.25).into())
+                    .blur_radius(px(7.)),
+            ])
+            .child(i18n::tr("پایان"))
+            .when(stage == Stage::Working, |d| d.opacity(0.55))
+            .when(stage != Stage::Working, |d| {
+                d.hover(|v| v.bg(rgb(p.active)))
+                    .active(|v| v.opacity(0.8))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|s, _, _, cx| s.finish(cx)))
+            });
         let actions = div()
             .flex()
+            .flex_col()
             .items_center()
-            .gap(px(3.))
+            .gap(px(2.))
             .flex_none()
-            .when(!rtl, |d| d.flex_row_reverse())
-            .child(close)
-            .when(
-                live || matches!(stage, Stage::Access | Stage::Review),
-                |d| {
-                    let label = match stage {
-                        Stage::Access => i18n::tr("دسترسی"),
-                        Stage::Review => i18n::tr("کپی"),
-                        _ => i18n::tr("پایان"),
-                    };
-                    d.child(
-                        div()
-                            .id("voice-primary")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .h(px(31.))
-                            .px(px(13.))
-                            .rounded_full()
-                            .bg(rgb(p.accent))
-                            .text_color(rgb(p.on_accent))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .shadow(vec![
-                                BoxShadow::new(px(0.), px(2.), rgb(p.accent).opacity(0.25).into())
-                                    .blur_radius(px(7.)),
-                            ])
-                            .hover(|v| v.bg(rgb(p.active)))
-                            .active(|v| v.opacity(0.8))
-                            .cursor_pointer()
-                            .child(label)
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                let _ = s.owner.update(cx, |app, cx| match app.voice.stage {
-                                    Stage::Listening => app.finish_voice(false, cx),
-                                    Stage::Preview => app.dismiss_preview(cx),
+            .child(finish)
+            .when(matches!(stage, Stage::Access | Stage::Review), |d| {
+                d.child(
+                    div()
+                        .id("voice-extra")
+                        .text_size(px(12.))
+                        .text_color(rgb(p.ink))
+                        .rounded_full()
+                        .px(px(6.))
+                        .hover(|d| d.bg(rgb(p.hover)))
+                        .cursor_pointer()
+                        .child(if stage == Stage::Access {
+                            i18n::tr("دسترسی")
+                        } else {
+                            i18n::tr("کپی")
+                        })
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            let _ = s.owner.update(cx, |app, cx| {
+                                match app.voice.stage {
                                     Stage::Access => {
-                                        app.cancel_voice(cx);
                                         #[cfg(target_os = "macos")]
                                         editor::permission(2);
                                     }
@@ -678,18 +785,17 @@ impl Render for Panel {
                                                 text.clone(),
                                             ));
                                         }
-                                        app.cancel_voice(cx);
                                     }
-                                    _ => {}
-                                });
-                            })),
-                    )
-                },
-            );
+                                    _ => return,
+                                }
+                                app.cancel_voice(cx);
+                            });
+                        })),
+                )
+            });
         div()
             .track_focus(&self.focus)
             .size_full()
-            .p(px(9.))
             .font_family("Vazirmatn")
             .on_action(cx.listener(|s, _: &commands::Dismiss, _, cx| s.close(cx)))
             .on_action(cx.listener(|s, _: &commands::Close, _, cx| s.close(cx)))
@@ -699,19 +805,15 @@ impl Render for Panel {
                     .rounded(px(19.))
                     .bg(rgb(p.raised))
                     .text_color(rgb(p.ink))
-                    .border_1()
-                    .border_color(rgb(p.line))
-                    .shadow(vec![
-                        BoxShadow::new(px(0.), px(3.), rgba(0x00000030).into()).blur_radius(px(9.)),
-                    ])
                     .flex()
                     .items_center()
                     .when(rtl, |d| d.flex_row_reverse())
                     .gap(px(9.))
                     .px(px(11.))
-                    .child(icons::penguin(48.))
+                    .child(pip::portrait(if live { self.beak.pose() } else { 0 }, cx))
                     .child(text)
                     .child(div().h(px(30.)).w(px(1.)).bg(rgb(p.line)))
+                    .child(self.languages(v, cx))
                     .child(actions),
             )
     }
@@ -753,6 +855,44 @@ fn preview_rows(fixed: &str, pending: &str) -> Vec<(String, usize)> {
 mod tests {
     use super::{Duration, Instant, Library, Voice};
     #[test]
+    fn detected_language_does_not_lock_and_a_second_click_unlocks() {
+        use super::SpeechLanguage::{Auto, English, Persian};
+        let db = Library::open(std::path::Path::new(":memory:")).unwrap();
+        db.remember("language", "fa").unwrap();
+        let mut v = Voice::new(&db);
+        assert_eq!(v.language, Auto);
+        v.detected = English;
+        let lock = v.click_language(English);
+        assert_eq!(lock, English);
+        db.remember("dictation_language", lock.code()).unwrap();
+        let v = Voice::new(&db);
+        assert_eq!(v.language, English);
+        assert_eq!(v.click_language(Persian), Persian);
+        assert_eq!(v.click_language(English), Auto);
+    }
+
+    #[test]
+    fn beak_tracks_speech_and_settles_without_room_noise() {
+        let mut beak = super::Beak::default();
+        for _ in 0..15 {
+            beak.update(0.05);
+        }
+        assert_eq!(beak.pose(), 0);
+        beak.update(0.33);
+        let quiet = beak.pose();
+        assert!(quiet > 0);
+        for _ in 0..5 {
+            beak.update(1.);
+        }
+        assert_eq!(beak.pose(), super::pip::LAST_POSE);
+        beak.update(0.);
+        assert!(beak.pose() > quiet && beak.pose() < super::pip::LAST_POSE);
+        for _ in 0..7 {
+            beak.update(0.);
+        }
+        assert_eq!(beak.pose(), 0);
+    }
+    #[test]
     fn single_preview_keeps_the_stable_boundary_and_latest_words() {
         let rows = super::preview_rows("سلام دنیا", "این یک تست");
         assert_eq!(rows, vec![("سلام دنیا این یک تست".into(), "سلام دنیا".len())]);
@@ -788,4 +928,52 @@ mod tests {
         v.trigger = "off".into();
         assert!(!v.transition(true, false, true, now));
     }
+}
+
+pub fn language_switch<F>(
+    mode: SpeechLanguage,
+    detected: SpeechLanguage,
+    listener: impl Fn(SpeechLanguage) -> F,
+) -> Div
+where
+    F: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+{
+    use SpeechLanguage::{Auto, English, Persian};
+    let p = palette();
+    let choices = [(English, "EN"), (Persian, "فا")];
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .p(px(3.))
+        .gap(px(2.))
+        .rounded_full()
+        .bg(rgb(p.bg))
+        .children(choices.into_iter().map(|(language, label)| {
+            let selected = mode == language;
+            let hearing = mode == Auto && detected == language;
+            div()
+                .id(language.code())
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(35.))
+                .h(px(26.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .rounded_full()
+                .cursor_pointer()
+                .text_color(rgb(p.muted))
+                .when(selected, |d| {
+                    d.bg(rgb(p.accent)).text_color(rgb(p.on_accent))
+                })
+                .when(hearing, |d| {
+                    d.border_1()
+                        .border_color(rgb(p.accent))
+                        .text_color(rgb(p.accent))
+                })
+                .when(!selected, |d| d.hover(|d| d.bg(rgb(p.hover))))
+                .child(label)
+                .on_click(listener(language))
+        }))
 }

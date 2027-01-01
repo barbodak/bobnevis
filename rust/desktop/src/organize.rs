@@ -96,11 +96,19 @@ impl Desktop {
     }
     pub fn organization(&self, cx: &mut Context<Self>) -> AnyElement {
         let panel = div()
-            .text_right()
-            .id("panel")
-            .size_full()
+            .when(!i18n::english(), |d| d.text_right())
+            .id(("panel", self.org.pane as usize))
+            .w_full()
+            .min_h_0()
+            .max_h_full()
+            .rounded(px(20.))
+            .border_1()
+            .border_color(rgb(palette().line))
+            .bg(rgb(palette().paper))
+            .shadow_sm()
             .overflow_y_scroll()
-            .p_7();
+            .px_7()
+            .py_5();
         let heading = |label: &str| {
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -250,7 +258,6 @@ impl Desktop {
                 )
                 .into_any_element(),
             Pane::People => {
-                let panel = panel.when(i18n::english(), |d| d.text_left());
                 if let Some((true, name)) = &self.org.group {
                     return panel.child(self.profile(name, cx)).into_any_element();
                 }
@@ -283,11 +290,15 @@ impl Desktop {
                                 })),
                         )
                         .child(heading(&format!("#{name}")))
-                        .child(note(&format!(
-                            "{} برگه   ·   {} صدا",
-                            entries.len(),
-                            time(secs as f32)
-                        )))
+                        .child(note(&if i18n::english() {
+                            format!("{} sheets   ·   {} audio", entries.len(), time(secs as f32))
+                        } else {
+                            format!(
+                                "{} برگه   ·   {} صدا",
+                                view::digits(entries.len()),
+                                time(secs as f32)
+                            )
+                        }))
                         .children(entries.into_iter().map(|e| {
                             let e = e.clone();
                             div()
@@ -327,9 +338,11 @@ impl Desktop {
                         let level = name.matches('/').count();
                         div()
                             .id(("group", i))
-                            .flex_row_reverse()
+                            .when(!i18n::english(), |d| {
+                                d.flex_row_reverse().pr(px((level.min(6) * 16) as f32))
+                            })
+                            .when(i18n::english(), |d| d.pl(px((level.min(6) * 16) as f32)))
                             .py_3()
-                            .pr(px((level.min(6) * 16) as f32))
                             .flex()
                             .justify_between()
                             .border_b_1()
@@ -400,6 +413,10 @@ impl Desktop {
                     )?;
                 }
                 let next = self.db.remove_section(&e)?;
+                self.background.suggestions.remove(&e.sheet);
+                if let Some(sheet) = next {
+                    self.background.edited(sheet);
+                }
                 self.pending = self.db.recoveries()?;
                 self.history = self.db.recent()?;
                 if let Some(e) = self.history.iter().find(|e| Some(e.id) == next).cloned() {
@@ -753,7 +770,7 @@ impl Desktop {
                                     .when(self.org.cursor == i, |d| {
                                         d.bg(rgb(p.selected)).text_color(rgb(p.accent))
                                     })
-                                    .hover(|d| d.bg(rgb(p.hover)))
+                                    .when(self.org.cursor != i, |d| d.hover(|d| d.bg(rgb(p.hover))))
                                     .child(view::icon("edit").size(px(15.)))
                                     .child(
                                         div()

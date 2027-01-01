@@ -8,6 +8,7 @@ use icons::icon;
 enum Action {
     Section(i64, &'static str),
     Sheet(i64, i32),
+    RemoveTag(imports::Target, String),
     Contact(i64, bool),
     Speaker(Option<i64>),
     Command(i32, String, String),
@@ -57,7 +58,8 @@ fn local(fa: &'static str, en: &'static str) -> &'static str {
 const APP_WIDTH: f32 = 204.;
 // Reserve room for the second column before hover, so the first menu stays still.
 fn columns(at: f32, width: f32, menu: f32, apps: bool, rtl: bool) -> (f32, bool) {
-    let x = (at - 15.).clamp(EDGE, (width - menu - EDGE).max(EDGE));
+    let origin = if rtl { at - menu + 15. } else { at - 15. };
+    let x = origin.clamp(EDGE, (width - menu - EDGE).max(EDGE));
     if !apps {
         return (x, false);
     }
@@ -70,7 +72,7 @@ fn columns(at: f32, width: f32, menu: f32, apps: bool, rtl: bool) -> (f32, bool)
     }
 }
 const ROW: f32 = 28.;
-const EDGE: f32 = 8.;
+const EDGE: f32 = 14.;
 const PAD: f32 = 6.;
 const DIVIDER: f32 = 9.;
 struct List {
@@ -294,7 +296,7 @@ impl Popup {
             .flex_col()
             .p(px(PAD - 1.))
             .bg(rgb(p.raised))
-            .rounded(px(11.))
+            .rounded(px(14.))
             .border_1()
             .border_color(rgb(p.line))
             .shadow_lg()
@@ -348,13 +350,14 @@ impl Popup {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .rounded(px(6.))
+                                    .rounded(px(8.))
                                     .cursor_pointer()
                                     .when(rtl, |d| d.flex_row_reverse())
                                     .text_size(px(13.5))
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(rgb(color))
-                                    .when(selected, |d| d.bg(rgb(p.hover)))
+                                    .when(row.checked, |d| d.bg(rgb(p.selected)))
+                                    .when(selected && !row.checked, |d| d.bg(rgb(p.hover)))
                                     .when(!glyph.is_empty(), |d| {
                                         d.child(icon(glyph).size(px(15.)).text_color(rgb(
                                             if row.danger || row.checked {
@@ -536,21 +539,20 @@ impl Desktop {
             cx,
         )
     }
-    pub fn languages(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let rows = [("auto", "خودکار"), ("fa", "فارسی"), ("en", "انگلیسی")]
-            .into_iter()
-            .map(|(key, label)| {
-                Row::new(tr(label), "", Action::Command(7, key.into(), String::new()))
-                    .check(self.language == key)
-            })
-            .collect();
-        self.open_list(at, 158., rows, cx)
+    pub fn tag_menu(&mut self, tag: String, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let mut row = Row::new(
+            local("حذف از برگه", "Remove from sheet"),
+            "trash",
+            Action::RemoveTag(self.target(), tag),
+        );
+        row.danger = true;
+        self.open_list(at, if i18n::english() { 180. } else { 142. }, vec![row], cx);
     }
     pub fn sheet_menu(&mut self, id: i64, at: Point<Pixels>, cx: &mut Context<Self>) {
         let mut rows = vec![
             Row::new(tr("تغییر نام"), "edit", Action::Sheet(id, 20)),
             Row::new(
-                local("پیشنهاد عنوان", "Suggest title"),
+                local("ساخت عنوان هوشمند", "Generate AI title"),
                 "spark",
                 Action::Sheet(id, 21),
             ),
@@ -725,6 +727,12 @@ impl Desktop {
         match action {
             Action::Command(n, k, v) => self.receive(Event::Menu(n, k, v), cx)?,
             Action::Sheet(id, 20) => self.edit(Edit::Sheet(id), w, cx),
+            Action::Sheet(id, 21) => self.generate_title(id)?,
+            Action::RemoveTag(target, tag) => {
+                if self.on_target(&target) {
+                    self.remove_tag(&tag)?;
+                }
+            }
             Action::Sheet(id, n) => {
                 self.receive(Event::Menu(n, id.to_string(), String::new()), cx)?
             }
@@ -769,6 +777,16 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{APP_WIDTH, Action, DIVIDER, EDGE, List, PAD, ROW, Row, columns};
+    #[test]
+    fn menu_opens_toward_the_reading_direction_and_respects_edges() {
+        assert_eq!(columns(520., 1040., 180., false, true).0, 355.);
+        assert_eq!(columns(520., 1040., 180., false, false).0, 505.);
+        assert_eq!(columns(0., 760., 180., false, true).0, EDGE);
+        assert_eq!(
+            columns(760., 760., 180., false, false).0,
+            760. - EDGE - 180.
+        );
+    }
     #[test]
     fn popup_layout_keeps_both_columns_in_the_window() {
         for screen in [520., 660., 760., 1040.] {

@@ -1,13 +1,28 @@
 use super::*;
+use bobnevis_core::{DictationInput, SpeechLanguage};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+impl Desktop {
+    pub fn set_live_preview(&mut self, enabled: bool) -> Result<()> {
+        self.db
+            .remember("live_preview", if enabled { "on" } else { "off" })?;
+        self.live_preview = enabled;
+        if let Some(live) = &mut self.live {
+            live.set_enabled(enabled);
+        }
+        Ok(())
+    }
+}
+
 pub struct Live {
     pub started: std::time::Instant,
-    text: String,
-    layout: std::cell::RefCell<Option<(Pixels, Vec<SharedString>)>>,
+    preview: PreviewText,
     pub level: f32,
-    pub slower: bool,
+    pub unavailable: bool,
+    pub detected: SpeechLanguage,
+    select: mpsc::Sender<SpeechLanguage>,
     enabled: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
 }
@@ -18,28 +33,37 @@ impl Drop for Live {
 }
 impl Live {
     pub fn start(app: &Desktop, path: PathBuf) -> Self {
+        Self::stream(
+            path,
+            app.live_preview,
+            SpeechLanguage::from_code(app.capture.as_ref().map_or(&app.language, |c| &c.language)),
+            app.events.clone(),
+            app.engine.clone(),
+        )
+    }
+
+    fn stream(
+        path: PathBuf,
+        enabled: bool,
+        mut language: SpeechLanguage,
+        events: async_channel::Sender<Event>,
+        engine: Arc<Mutex<Option<Engine>>>,
+    ) -> Self {
         let started = std::time::Instant::now();
         let done = Arc::new(AtomicBool::new(false));
-        let enabled = Arc::new(AtomicBool::new(
-            app.db.preference("live_preview").ok().flatten().as_deref() != Some("off"),
-        ));
+        let enabled = Arc::new(AtomicBool::new(enabled));
+        let (select, changes) = mpsc::channel();
         let state = Self {
+            select,
+            detected: SpeechLanguage::Auto,
             enabled: enabled.clone(),
             started,
-            text: String::new(),
-            layout: Default::default(),
+            preview: PreviewText::default(),
             level: 0.,
-            slower: false,
+            unavailable: false,
             done: done.clone(),
         };
-        let language = app
-            .capture
-            .as_ref()
-            .map_or(&app.language, |c| &c.language)
-            .clone();
-        let events = app.events.clone();
-        let engine = app.engine.clone();
-        // Keep the durability path independent. Stop preview if inference lags.
+        // Preview reads the growing PCM files. It never writes to the recording.
         std::thread::spawn(move || {
             let result = (|| -> Result<()> {
                 let mut primary = BufReader::new(File::open(&path)?);
@@ -48,33 +72,33 @@ impl Live {
                     .map(BufReader::new);
                 let mut echo = bobnevis_core::echo::EchoGuard::default();
                 let mut read = 0u64;
-                let mut level = 0f32;
+                let mut last_level = 0.;
                 let mut blocks = std::iter::from_fn(|| {
                     loop {
                         if done.load(Ordering::Acquire) {
                             return None;
                         }
-                        let rest = primary
-                            .get_ref()
-                            .metadata()
-                            .ok()?
-                            .len()
-                            .saturating_sub(read);
-                        if rest > 64000 * 8 {
-                            return None;
+                        let mut end = primary.get_ref().metadata().ok()?.len();
+                        if let Some(track) = &mic {
+                            end = end.min(track.get_ref().metadata().ok()?.len());
                         }
-                        if rest < 10240
-                            || mic.as_ref().is_some_and(|f| {
-                                f.get_ref()
-                                    .metadata()
-                                    .map_or(true, |m| m.len() < read + 10240)
-                            })
-                        {
+                        // A slow decode or waking from sleep must not permanently
+                        // stop the live feed. Catch up on both tracks at the same sample.
+                        const BLOCK: u64 = 10_240; // 160 ms of mono f32 at 16 kHz
+                        if end.saturating_sub(read) > 64_000 * 8 {
+                            read = (end / BLOCK - 12) * BLOCK;
+                            primary.seek(SeekFrom::Start(read)).ok()?;
+                            if let Some(track) = &mut mic {
+                                track.seek(SeekFrom::Start(read)).ok()?;
+                                echo = Default::default();
+                            }
+                        }
+                        if end < read + BLOCK {
                             std::thread::sleep(Duration::from_millis(65));
                             continue;
                         }
-                        let mut buf = [0; 10240];
-                        let mut aux = [0; 10240];
+                        let mut buf = [0; BLOCK as usize];
+                        let mut aux = [0; BLOCK as usize];
                         primary.read_exact(&mut buf).ok()?;
                         if let Some(track) = &mut mic {
                             track.read_exact(&mut aux).ok()?;
@@ -82,7 +106,7 @@ impl Live {
                                 echo.clean(&buf, &mut aux);
                             }
                         }
-                        read += 10240;
+                        read += BLOCK;
                         let audio: Vec<f32> = buf
                             .chunks_exact(4)
                             .zip(aux.chunks_exact(4))
@@ -92,9 +116,15 @@ impl Live {
                                 .clamp(-1., 1.)
                             })
                             .collect();
-                        let peak = audio.iter().fold(0f32, |v, s| v.max(s.abs()));
-                        level = (level * 0.68).max(peak.sqrt());
-                        let _ = events.try_send(Event::Level(started, level));
+                        let rms =
+                            (audio.iter().map(|x| x * x).sum::<f32>() / audio.len() as f32).sqrt();
+                        let level = (rms * 12.).min(1.);
+                        if (pip::extension(level) - pip::extension(last_level)).abs() > 0.025
+                            || (pip::extension(level) == 0. && pip::extension(last_level) > 0.)
+                        {
+                            last_level = level;
+                            let _ = events.try_send(Event::Level(started, level));
+                        }
                         return Some(audio);
                     }
                 });
@@ -104,17 +134,25 @@ impl Live {
                     if !enabled.load(Ordering::Acquire) {
                         continue;
                     }
-                    let segment = std::iter::once(first).chain(
-                        blocks
-                            .by_ref()
-                            .take_while(|_| enabled.load(Ordering::Acquire)),
-                    );
+                    let mut source = std::iter::once(first).chain(blocks.by_ref());
+                    let mode = language;
+                    let segment = std::iter::from_fn(|| {
+                        if !enabled.load(Ordering::Acquire) {
+                            return None;
+                        }
+                        if let Ok(next) = changes.try_recv() {
+                            language = next;
+                            return Some(DictationInput::Select(next));
+                        }
+                        source.next().map(DictationInput::Audio)
+                    });
                     recognize(engine.clone(), |engine| {
-                        engine.preview(segment, &language, |a, b| {
+                        engine.preview_interactive(segment, mode, |detected, a, b| {
                             if enabled.load(Ordering::Acquire) && !done.load(Ordering::Acquire) {
                                 let _ = events.try_send(Event::Live(
                                     started,
-                                    Some(format!("{} {}", timeline::tail(a), timeline::tail(b))),
+                                    detected,
+                                    Some((timeline::tail(a), timeline::tail(b))),
                                 ));
                             }
                         })
@@ -126,107 +164,306 @@ impl Live {
                 if let Err(e) = result {
                     eprintln!("Live preview: {e}")
                 }
-                let _ = events.try_send(Event::Live(started, None));
+                let _ = events.try_send(Event::Live(started, SpeechLanguage::Auto, None));
             }
         });
         state
     }
+    pub fn select(&mut self, language: SpeechLanguage) {
+        self.detected = SpeechLanguage::Auto;
+        let _ = self.select.send(language);
+    }
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled.store(enabled, Ordering::Release);
         if !enabled {
-            self.update_text(String::new());
+            self.detected = SpeechLanguage::Auto;
+            self.preview.update(String::new(), String::new());
         }
     }
     pub fn enabled(&self) -> bool {
         self.enabled.load(Ordering::Acquire)
     }
-    pub fn update_text(&mut self, text: String) {
-        if self.text != text {
-            self.text = text;
-            self.layout.get_mut().take();
+    pub fn update_text(&mut self, text: String, tentative: String) {
+        // A language switch first reports the label, before any new words.
+        if !text.is_empty() || !tentative.is_empty() {
+            self.preview.update(text, tentative);
         }
     }
-    pub fn render(&self, width: Pixels, window: &Window) -> Div {
-        let p = palette();
-        let mut layout = self.layout.borrow_mut();
-        if layout.as_ref().is_none_or(|(w, _)| *w != width) {
-            let style = TextStyle {
-                font_family: "Vazirmatn".into(),
-                ..Default::default()
-            };
-            let text = self.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            // Measure the shaped text. Farsi joins and Latin glyphs have very
-            // different advances, so a fixed character count wastes half a line.
-            let lines = last_lines(&text, |candidate| {
-                let run = style.to_run(candidate.len());
-                window
-                    .text_system()
-                    .shape_line(candidate.to_owned().into(), px(15.), &[run], None)
-                    .width
-                    <= width
-            });
-            *layout = Some((
-                width,
-                lines
-                    .into_iter()
-                    .map(|s| SharedString::from(s.to_owned()))
-                    .collect(),
-            ));
-        }
-        let lines = &layout.as_ref().unwrap().1;
-        div()
-            .flex_none()
-            .w_full()
+    pub fn render(
+        &self,
+        width: Pixels,
+        style: settings::TranscriptStyle,
+        window: &Window,
+        cx: &mut Context<Desktop>,
+    ) -> Div {
+        let listening = self.enabled() && !self.unavailable;
+        let gap = 12.;
+        let text_width = (width - px(pip::WIDTH + gap)).max(px(1.));
+        preview_area()
+            .items_center()
+            .gap(px(gap))
+            .when(!i18n::english(), |d| d.flex_row_reverse())
+            .child(pip::recording(self.level, cx))
             .child(
-                div().w_full().h(px(3.)).bg(rgb(p.line)).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .pt(px(12.))
+                    .gap(px(10.))
+                    .child(status_line(
+                        i18n::tr(if listening {
+                            "در حال شنیدن"
+                        } else {
+                            "ضبط زنده"
+                        })
+                        .into(),
+                        view::time(self.started.elapsed().as_secs_f32()),
+                        palette().warning,
+                    ))
+                    .child(if self.unavailable {
+                        hint(i18n::tr(
+                            "پیش‌نمایش در دسترس نیست. پس از پایان ضبط، متن کامل نوشته می‌شود.",
+                        ))
+                    } else if !listening {
+                        hint(i18n::tr("متن زنده خاموش است.")).child(
+                            div()
+                                .mt_1()
+                                .flex()
+                                .when(!i18n::english(), |d| d.flex_row_reverse())
+                                .child(
+                                    view::button("enable-live-text", i18n::tr("نمایش متن زنده"))
+                                        .rounded_full()
+                                        .bg(rgb(palette().raised))
+                                        .py_1()
+                                        .text_color(rgb(palette().accent))
+                                        .on_click(cx.listener(|app, _, _, cx| {
+                                            if let Err(e) = app.set_live_preview(true) {
+                                                app.state = e.to_string();
+                                            }
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                    } else {
+                        self.preview.render(
+                            text_width,
+                            style,
+                            window,
+                            i18n::tr("صحبت کنید تا متن اینجا نمایش داده شود."),
+                        )
+                    }),
+            )
+    }
+}
+
+// One stable section for recording, saving and decoding. Text updates never
+// change the document's scroll range or create a nested scroller.
+pub const PREVIEW_HEIGHT: f32 = 132.;
+fn preview_area() -> Div {
+    div()
+        .w_full()
+        .h(px(PREVIEW_HEIGHT))
+        .flex_none()
+        .overflow_hidden()
+        .flex()
+        .border_t_1()
+        .border_color(rgb(palette().line))
+}
+
+fn status_line(title: String, status: String, tint: u32) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_sm()
+        .line_height(px(22.))
+        .when(!i18n::english(), |d| d.flex_row_reverse().text_right())
+        .child(div().size(px(8.)).flex_none().rounded_full().bg(rgb(tint)))
+        .child(div().flex_1().min_w_0().truncate().child(title))
+        .child(
+            div()
+                .flex_none()
+                .text_color(rgb(palette().muted))
+                .child(status),
+        )
+}
+
+pub fn preview_header(title: String, status: String, fraction: f32, tint: u32) -> Div {
+    preview_area()
+        .flex_col()
+        .gap(px(8.))
+        .pt(px(10.))
+        .child(status_line(title, status, tint))
+        .child(
+            div()
+                .w_full()
+                .h(px(3.))
+                .flex_none()
+                .rounded_full()
+                .bg(rgb(palette().line))
+                .child(
                     div()
                         .h_full()
                         .rounded_full()
-                        .bg(rgb(p.accent))
-                        .w(relative(self.level.clamp(0., 1.))),
+                        .bg(rgb(tint))
+                        .w(relative(fraction.clamp(0., 1.))),
                 ),
-            )
-            .when(self.enabled(), |d| {
-                d.child(
-                    div()
-                        .px_7()
-                        .py_2()
-                        .flex()
-                        .flex_col()
-                        .text_size(px(15.))
-                        .line_height(px(24.))
-                        .when(!i18n::english(), |d| d.text_right())
-                        .when(self.slower, |d| {
-                            d.child(i18n::tr("پس از پایان ضبط، متن کامل نوشته می‌شود."))
-                        })
-                        .children(
-                            lines
-                                .iter()
-                                .map(|line| div().truncate().child(line.clone())),
-                        ),
-                )
-            })
+        )
+}
+
+#[derive(Default)]
+pub struct PreviewText {
+    text: String,
+    stable: usize,
+    layout: std::cell::RefCell<Option<PreviewLayout>>,
+}
+struct PreviewLayout {
+    width: Pixels,
+    style: settings::TranscriptStyle,
+    rows: Vec<(SharedString, usize)>,
+}
+
+fn hint(text: &'static str) -> Div {
+    div()
+        .text_sm()
+        .text_color(rgb(palette().muted))
+        .when(!i18n::english(), |d| d.text_right())
+        .child(text)
+}
+
+impl PreviewText {
+    pub fn update(&mut self, mut fixed: String, tentative: String) {
+        let stable = fixed.len();
+        if !fixed.is_empty() && !tentative.is_empty() {
+            fixed.push(' ');
+        }
+        fixed.push_str(&tentative);
+        if self.text != fixed || self.stable != stable {
+            self.text = fixed;
+            self.stable = stable;
+            self.layout.get_mut().take();
+        }
+    }
+
+    pub fn render(
+        &self,
+        width: Pixels,
+        style: settings::TranscriptStyle,
+        window: &Window,
+        placeholder: &'static str,
+    ) -> Div {
+        if self.text.is_empty() {
+            return hint(placeholder);
+        }
+        let mut layout = self.layout.borrow_mut();
+        if layout
+            .as_ref()
+            .is_none_or(|l| l.width != width || l.style != style)
+        {
+            let font = TextStyle {
+                font_family: settings::PLEX.into(),
+                font_weight: style.weight(),
+                ..Default::default()
+            };
+            let count = ((PREVIEW_HEIGHT - 45.) / style.leading()).floor().max(1.) as usize;
+            let lines = last_lines(&self.text, count, |candidate| {
+                let run = font.to_run(candidate.len());
+                window
+                    .text_system()
+                    .shape_line(candidate.to_owned().into(), px(style.size), &[run], None)
+                    .width
+                    <= width - px(2.)
+            });
+            let rows = lines
+                .into_iter()
+                .map(|range| {
+                    let stable = self.stable.saturating_sub(range.start).min(range.len());
+                    (SharedString::from(self.text[range].to_owned()), stable)
+                })
+                .collect();
+            *layout = Some(PreviewLayout { width, style, rows });
+        }
+        let rows = &layout.as_ref().unwrap().rows;
+        div()
+            .flex()
+            .flex_col()
+            .font_family(settings::PLEX)
+            .font_weight(style.weight())
+            .text_size(px(style.size))
+            .line_height(px(style.leading()))
+            .children(rows.iter().map(|(line, stable)| {
+                let len = line.len();
+                let styled = StyledText::new(line.clone()).with_highlights(
+                    (*stable < len).then_some((
+                        *stable..len,
+                        HighlightStyle {
+                            color: Some(
+                                rgb(palette().paper)
+                                    .blend(rgb(palette().ink).opacity(0.55))
+                                    .into(),
+                            ),
+                            ..Default::default()
+                        },
+                    )),
+                );
+                let rtl = is_rtl(line);
+                div()
+                    .w_full()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .when(rtl, |d| d.text_right())
+                    .when(!rtl, |d| d.text_left())
+                    .child(styled)
+            }))
     }
 }
-// Pack from the end so the newest words are always visible, even on resize.
-fn last_lines(mut text: &str, mut fits: impl FnMut(&str) -> bool) -> Vec<&str> {
-    let mut lines = Vec::new();
-    while !text.is_empty() && lines.len() < 3 {
-        let starts: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
-        let first = starts
-            .partition_point(|&i| !fits(&text[i..]))
-            .min(starts.len() - 1);
-        let mut i = starts[first];
-        if i > 0 && !text[..i].ends_with(' ') {
-            if let Some(next) = text[i..].find(' ') {
-                i += next + 1;
-            }
+
+pub fn is_rtl(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .map(|c| matches!(c, '\u{0600}'..='\u{08ff}'))
+        .unwrap_or(!i18n::english())
+}
+
+// Wrap forward, so appending a word only changes the last line. Ranges refer
+// to the original bytes so the tentative boundary survives wrapping and bidi.
+fn last_lines(
+    text: &str,
+    count: usize,
+    mut fits: impl FnMut(&str) -> bool,
+) -> Vec<std::ops::Range<usize>> {
+    let ends: Vec<_> = text.char_indices().map(|(i, c)| i + c.len_utf8()).collect();
+    let mut lines = std::collections::VecDeque::with_capacity(count);
+    let mut start = 0;
+    while start < text.len() {
+        let rest = text[start..].trim_start();
+        if rest.is_empty() {
+            break;
         }
-        lines.push(&text[i..]);
-        text = text[..i].trim_end();
+        start = text.len() - rest.len();
+        let candidates = &ends[ends.partition_point(|&end| end <= start)..];
+        let mut probe = 32.min(candidates.len());
+        while probe < candidates.len() && fits(&text[start..candidates[probe - 1]]) {
+            probe = (probe * 2).min(candidates.len());
+        }
+        let limit = candidates[..probe].partition_point(|&end| fits(&text[start..end]));
+        let mut end = candidates[limit.max(1) - 1] - start;
+        if end < rest.len()
+            && !rest[end..].starts_with(char::is_whitespace)
+            && let Some(space) = rest[..end].rfind(char::is_whitespace)
+        {
+            end = space;
+        }
+        if lines.len() == count {
+            lines.pop_front();
+        }
+        lines.push_back(start..start + rest[..end].trim_end().len());
+        start += end;
     }
-    lines.reverse();
-    lines
+    lines.into()
 }
 pub fn owner_alive(pid: u32) -> bool {
     #[cfg(unix)]
@@ -253,6 +490,71 @@ mod tests {
     use super::{Capture, last_lines};
 
     #[test]
+    #[ignore = "requires staged speech models and the local fixture"]
+    fn preview_recovers_from_lag_and_streams_before_stop() -> anyhow::Result<()> {
+        use super::{Duration, Event, Live, SpeechLanguage};
+        use std::{io::Write, path::Path, time::Instant};
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("live.pcm");
+        let mut writer = std::fs::File::create(&path)?;
+        // Simulate falling behind by more than eight seconds, with preview off.
+        writer.write_all(&vec![0; 9 * 64_000])?;
+        writer.write_all(&0.2_f32.to_le_bytes().repeat(2560))?;
+        let (events, rx) = async_channel::unbounded();
+        let mut live = Live::stream(
+            path,
+            false,
+            SpeechLanguage::English,
+            events,
+            Default::default(),
+        );
+        let mut speech = Vec::new();
+        super::audio::decode(
+            Path::new("../../Packages/BobnevisKit/Tests/BobnevisKitTests/Fixtures/hello.wav"),
+            |samples| {
+                speech.extend(samples.iter().flat_map(|x| x.to_le_bytes()));
+                true
+            },
+        )?;
+        // Wait for metering to catch up before enabling text on the same stream.
+        let start = Instant::now();
+        loop {
+            match rx.try_recv() {
+                Ok(Event::Level(_, level)) if level > 0. => break,
+                Ok(Event::Live(..)) => anyhow::bail!("unexpected preview while disabled"),
+                _ => std::thread::sleep(Duration::from_millis(10)),
+            }
+            anyhow::ensure!(
+                start.elapsed() < Duration::from_secs(3),
+                "level meter stalled"
+            );
+        }
+        live.set_enabled(true);
+        writer.write_all(&speech)?;
+        writer.write_all(&[0; 64_000])?;
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(8) {
+            match rx.try_recv() {
+                Ok(Event::Live(_, _, None)) => anyhow::bail!("preview stopped early"),
+                Ok(Event::Live(id, lang, Some((stable, partial)))) => {
+                    assert_eq!(id, live.started);
+                    assert_eq!(lang, SpeechLanguage::English);
+                    live.update_text(stable, partial);
+                    if live.preview.text.to_lowercase().contains("hello") {
+                        live.set_enabled(false);
+                        assert!(live.preview.text.is_empty());
+                        return Ok(());
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+        anyhow::bail!("no live speech before Stop")
+    }
+
+    #[test]
     fn only_the_recording_target_follows_capture() {
         let mut capture = Capture {
             path: None,
@@ -277,10 +579,25 @@ mod tests {
     #[test]
     fn preview_uses_available_width_and_keeps_newest_words() {
         let text = "یک دو سه چهار پنج شش";
-        assert_eq!(last_lines(text, |_| true), vec![text]);
+        let wrap = |text: &'static str, width| {
+            last_lines(text, 3, |s| s.chars().count() <= width)
+                .into_iter()
+                .map(|r| &text[r])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(wrap(text, 100), [text]);
+        assert_eq!(wrap(text, 6), ["سه", "چهار", "پنج شش"]);
         assert_eq!(
-            last_lines(text, |s| s.chars().count() <= 6),
-            vec!["دو سه", "چهار", "پنج شش"]
+            wrap("One two three four five", 10),
+            ["One two", "three four", "five"]
         );
+        assert_eq!(wrap("abcdefgh", 3), ["abc", "def", "gh"]);
+        assert!(super::is_rtl("۱۲۳ سلام"));
+        assert!(!super::is_rtl("12. Hello"));
+        let mut preview = super::PreviewText::default();
+        preview.update("سلام".into(), "world".into());
+        assert_eq!(&preview.text[preview.stable..], " world");
+        preview.update("سلام world".into(), String::new());
+        assert_eq!(preview.stable, preview.text.len());
     }
 }

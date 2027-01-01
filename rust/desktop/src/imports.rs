@@ -110,7 +110,6 @@ impl Desktop {
         }
         self.draft_title = target.title;
         self.tools.draft_tags = target.tags;
-        self.focus_title = false;
     }
     pub fn enqueue(&mut self, paths: &[PathBuf]) {
         if self.org.pane != Pane::Project {

@@ -23,7 +23,7 @@ pub struct Progress {
     total: Option<f64>,
     seconds: f64,
     source: String,
-    text: String,
+    preview: live::PreviewText,
     updated: Instant,
     from: f32,
     to: f32,
@@ -41,7 +41,7 @@ impl Progress {
                     .to_string_lossy()
                     .into_owned()
             },
-            text: String::new(),
+            preview: live::PreviewText::default(),
             updated: Instant::now(),
             from: 0.,
             to: 0.02,
@@ -54,7 +54,7 @@ impl Progress {
     pub fn update(&mut self, seconds: f64, tail: String, total: Option<f64>) {
         self.total = total;
         self.seconds = seconds;
-        self.text = tail;
+        self.preview.update(tail, String::new());
         self.from = self.shown();
         self.updated = Instant::now();
         if let Some(duration) = self.total {
@@ -68,105 +68,20 @@ impl Progress {
             time(self.seconds as f32)
         }
     }
-    pub fn render(&self, width: Pixels) -> AnyElement {
-        let lines = if self.text.is_empty() { 5 } else { 2 };
-        let shown = self.shown();
-        let pct = self.status();
-        let accent = rgb(palette().accent);
-        div()
-            .id("live-preview")
-            .size_full()
-            .overflow_y_scroll()
-            .p_7()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(div().text_right().truncate().child(self.source.clone()))
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .text_color(rgb(palette().muted))
-                    .child(pct)
-                    .child(crate::i18n::tr("در حال تبدیل به متن…")),
-            )
-            .when(!self.text.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .text_right()
-                        .text_size(px(17.))
-                        .line_height(px(31.))
-                        .text_color(rgb(palette().muted))
-                        .flex()
-                        .flex_col()
-                        .items_end()
-                        .children(
-                            preview_lines(&self.text, (f32::from(width) / 10.5) as usize)
-                                .into_iter()
-                                .map(|line| div().child(line)),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .items_end()
-                    .gap_3()
-                    .mt_2()
-                    .children(
-                        [1., 0.94, 0.98, 0.9, 0.62]
-                            .into_iter()
-                            .take(lines)
-                            .enumerate()
-                            .map(|(i, width)| {
-                                let fill = (shown * lines as f32 - i as f32).clamp(0., 1.);
-                                let wave = (self.updated.elapsed().as_secs_f32() * 2.2).sin();
-                                div()
-                                    .relative()
-                                    .flex()
-                                    .flex_row_reverse()
-                                    .overflow_hidden()
-                                    .w(relative(width))
-                                    .h(px(9.))
-                                    .rounded_full()
-                                    .bg(rgb(palette().line).opacity(0.55))
-                                    .child(div().h_full().rounded_full().w(relative(fill)).bg(
-                                        linear_gradient(
-                                            90.,
-                                            linear_color_stop(accent.opacity(0.35), 0.),
-                                            linear_color_stop(accent.opacity(0.18), 1.),
-                                        ),
-                                    ))
-                                    .when(fill > 0. && fill < 1., |d| {
-                                        d.child(
-                                            div()
-                                                .absolute()
-                                                .h_full()
-                                                .w(px(70.))
-                                                .right(relative(fill))
-                                                .mr(px(-35. + wave * 16.))
-                                                .flex()
-                                                .child(div().flex_1().h_full().bg(linear_gradient(
-                                                    90.,
-                                                    linear_color_stop(accent.opacity(0.), 0.),
-                                                    linear_color_stop(accent.opacity(0.65), 1.),
-                                                )))
-                                                .child(div().flex_1().h_full().bg(
-                                                    linear_gradient(
-                                                        90.,
-                                                        linear_color_stop(accent.opacity(0.65), 0.),
-                                                        linear_color_stop(accent.opacity(0.), 1.),
-                                                    ),
-                                                )),
-                                        )
-                                    })
-                            }),
-                    ),
-            )
-            .into_any_element()
+    pub fn animating(&self) -> bool {
+        self.from != self.to && self.updated.elapsed().as_secs_f32() < 0.65
+    }
+    pub fn render(&self, width: Pixels, style: settings::TranscriptStyle, window: &Window) -> Div {
+        live::preview_header(
+            self.source.clone(),
+            self.status(),
+            self.shown(),
+            palette().accent,
+        )
+        .child(
+            self.preview
+                .render(width, style, window, i18n::tr("در حال تبدیل به متن…")),
+        )
     }
 }
 impl Desktop {
@@ -351,10 +266,6 @@ mod tests {
     use super::{Word, tail};
     #[test]
     fn preview_has_bounded_tail() {
-        assert_eq!(
-            super::preview_lines("این یک متن فارسی است", 7),
-            ["این یک", "متن", "فارسی", "است"]
-        );
         let words = (0..20000)
             .map(|i| Word {
                 text: format!("واژه{i}"),
@@ -493,29 +404,4 @@ pub fn tail_pair(stable: &[Word], partial: &[Word]) -> String {
         }
     }
     out.trim_end().chars().rev().collect()
-}
-
-// Wrap in reading order before the platform shapes each RTL line. Work only on
-// the bounded preview, never the whole recording.
-pub fn preview_lines(text: &str, budget: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    let mut width = 0;
-    for word in text.split_whitespace() {
-        let len = word.chars().count();
-        if width > 0 && width + 1 + len > budget {
-            lines.push(std::mem::take(&mut line));
-            width = 0;
-        }
-        if width > 0 {
-            line.push(' ');
-            width += 1
-        }
-        line.push_str(word);
-        width += len;
-    }
-    if !line.is_empty() {
-        lines.push(line)
-    }
-    lines
 }

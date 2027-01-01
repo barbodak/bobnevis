@@ -28,7 +28,17 @@ private final class ChoiceTarget: NSObject {
         return item
     }
 }
-// AppKit keeps menu targets weak. Keep this one for the life of the app.
+// GPUI creates a titled NSPanel even when the title bar is hidden. Remove
+// that frame only on the dictation popup, keeping the insertion target active.
+@_cdecl("bn_borderless_panel") public func borderlessPanel(_ pointer:UnsafeMutableRawPointer) {
+    let view=Unmanaged<NSView>.fromOpaque(pointer).takeUnretainedValue()
+    guard let panel=view.window as? NSPanel, panel.styleMask.contains(.nonactivatingPanel) else{return}
+    panel.styleMask = [.borderless, .nonactivatingPanel]
+    panel.isOpaque=false
+    panel.backgroundColor = .clear
+    panel.hasShadow=false
+}
+
 private weak var workspaceWindow:NSWindow?
 private func restoreWorkspace(){
     NSApp.setActivationPolicy(.regular)
@@ -69,7 +79,7 @@ private final class PaperFrost: NSView {
         layer?.masksToBounds=true
         // A tinted scroll edge keeps white text from bleeding through the
         // toolbar. Keep the lower edge slightly more legible than the top.
-        let color=inkColor(dark ? 0x1d2542 : 0xf4f6fb)
+        let color=inkColor(dark ? 0x1d2542 : 0xfffdf9)
         edge.colors=[CGFloat(0.86),0.79,0.87,1].map {
             color.withAlphaComponent(opaque ? 1 : $0).cgColor
         }
@@ -91,20 +101,19 @@ private final class PaperFrost: NSView {
 }
 // AppKit owns hit testing for the controls in the title-bar drag region.
 private final class SidebarControls: NSView {
-    private var position:NSLayoutConstraint?
     private let frost=PaperFrost()
+    private var leading:NSLayoutConstraint?
     private var frostLeft:NSLayoutConstraint!
     private var frostRight:NSLayoutConstraint!
     func place(_ width:CGFloat, _ hidden:Bool, _ amount:CGFloat, _ dark:Bool) {
-        guard let frameView=superview else{return}
-        let sidebarWidth=hidden ? 0 : width
-        let inset=english ? 91 : 72-width
-        if position?.constant != inset {
-            position?.isActive=false
-            position=english ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:inset)
-                          : rightAnchor.constraint(equalTo:frameView.rightAnchor,constant:inset)
-            position?.isActive=true
+        if let leading, let frame=superview, let window {
+            let end = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { window.standardWindowButton($0) }
+                .map { frame.convert($0.bounds, from:$0).maxX }.max() ?? 80
+            let inset = max(92, end + 12)
+            if leading.constant != inset { leading.constant=inset }
         }
+        let sidebarWidth=hidden ? 0 : width
         guard amount > 0 else {frost.hide();return}
         frostLeft.constant=english ? sidebarWidth : 0
         frostRight.constant=english ? 0 : -sidebarWidth
@@ -120,8 +129,12 @@ private final class SidebarControls: NSView {
     func attach(to frameView:NSView) {
         translatesAutoresizingMaskIntoConstraints=false
         frameView.addSubview(self,positioned:.above,relativeTo:nil)
+        let edge=english ? leftAnchor.constraint(equalTo:frameView.leftAnchor,constant:92)
+                         : rightAnchor.constraint(equalTo:frameView.rightAnchor,constant:-10)
+        if english { leading=edge }
         NSLayoutConstraint.activate([
             topAnchor.constraint(equalTo:frameView.topAnchor,constant:10),
+            edge,
             widthAnchor.constraint(equalToConstant:62),
             heightAnchor.constraint(equalToConstant:32)
         ])
@@ -709,6 +722,8 @@ private final class SheetText: NSTextView {
             pendingText=(affectedCharRange.location,(string as NSString).length-affectedCharRange.length)
             var normal=typingAttributes
             normal.removeValue(forKey:speakerKey)
+            normal.removeValue(forKey:badgeKey)
+            normal.removeValue(forKey:.attachment)
             normal[.font]=bodyFont
             normal[.foregroundColor]=bodyInk
             typingAttributes=normal
@@ -729,12 +744,14 @@ private final class SheetText: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty, let font else { return }
-        let hint = dateHint ?? (englishUI ? "Write here, drop a file or start recording." : "اینجا بنویسید، فایل صوتی را رها کنید یا ضبط را شروع کنید.")
+        let noSpeech = row?.unvoiced == true
+        let hint = noSpeech ? (englishUI ? "No speech was detected in this recording." : "در این ضبط صحبتی پیدا نشد.") : dateHint ?? (englishUI ? "Write here, drop a file or start recording." : "اینجا بنویسید، فایل صوتی را رها کنید یا ضبط را شروع کنید.")
         let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = englishUI ? .left:.right
+        paragraph.alignment = dateHint == nil && row == nil && headingInset == 0 ? .center : (englishUI ? .left:.right)
         paragraph.baseWritingDirection = englishUI ? .leftToRight:.rightToLeft
         let box = bounds.insetBy(dx: textContainerInset.width + 7, dy: textContainerInset.height)
-        (hint as NSString).draw(in:box, withAttributes:[.font:font, .foregroundColor:hintColor, .paragraphStyle:paragraph])
+        let face = noSpeech ? bundledFont("Vazirmatn-Medium",13) ?? .systemFont(ofSize:13) : font
+        (hint as NSString).draw(in:box, withAttributes:[.font:face, .foregroundColor:hintColor, .paragraphStyle:paragraph])
     }
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else{return false}
@@ -746,9 +763,10 @@ private final class SheetText: NSTextView {
         guard super.resignFirstResponder() else { return false }
         row?.editing=false
         row?.selectionChanged()
-        if let dateHint {
-            let value = string.trimmingCharacters(in:.whitespacesAndNewlines)
-            let committed = value.isEmpty ? dateHint : value
+        if dateHint != nil {
+            // The date is only a placeholder. An untouched draft can be named
+            // from its first recording when transcription completes.
+            let committed = string.trimmingCharacters(in:.whitespacesAndNewlines)
             if string != committed {
                 string = committed
                 undoManager?.removeAllActions(withTarget:self)
@@ -778,7 +796,9 @@ private final class SheetText: NSTextView {
 
     var playbackColor=NSColor.selectedTextBackgroundColor
     var playing = false
+    var changedByUser = false
     override func didChangeText() {
+        changedByUser = true
         super.didChangeText()
         if let (at,oldLength)=pendingText,let storage=textStorage{
             pendingText=nil
@@ -787,6 +807,8 @@ private final class SheetText: NSTextView {
                 let range=NSRange(location:at,length:length)
                 storage.beginEditing()
                 storage.removeAttribute(speakerKey,range:range)
+                storage.removeAttribute(badgeKey,range:range)
+                storage.removeAttribute(.attachment,range:range)
                 storage.addAttributes([.font:bodyFont,.foregroundColor:bodyInk],range:range)
                 storage.endEditing()
             }
@@ -796,9 +818,9 @@ private final class SheetText: NSTextView {
         else {mark(nil,follow:false)}
         if hasMarkedText() { return }
         needsDisplay = true
-        if let dateHint {
+        if dateHint != nil {
             let value = string.trimmingCharacters(in:.whitespacesAndNewlines)
-            (value.isEmpty ? dateHint : value).withCString { callback?(generation, $0, -2) }
+            value.withCString { callback?(generation, $0, -2) }
         } else {
             if let row {
                 row.edited=true
@@ -806,7 +828,10 @@ private final class SheetText: NSTextView {
                 row.dirty=true
                 (superview as? SectionPage)?.arrange()
                 row.send(-6,plainText)
-            } else {string.withCString { callback?(generation, $0, -1) }}
+            } else {
+                (enclosingScrollView as? DocumentScroll)?.measureNote()
+                string.withCString { callback?(generation, $0, -1) }
+            }
         }
     }
     override func rightMouseDown(with event:NSEvent) {
@@ -815,9 +840,25 @@ private final class SheetText: NSTextView {
         else {super.rightMouseDown(with:event)}
     }
     override func mouseDown(with event:NSEvent) {
-        if !badges.isEmpty {
-            let at=characterIndexForInsertion(at:convert(event.locationInWindow,from:nil))
-            if let (_,slot)=badges.first(where:{NSLocationInRange(at,$0.0)}){row?.send(-9,String(slot));return}
+        if !badges.isEmpty,let manager=layoutManager,let box=textContainer,let storage=textStorage {
+            let point=convert(event.locationInWindow,from:nil)
+            let location=NSPoint(x:point.x-textContainerOrigin.x,y:point.y-textContainerOrigin.y)
+            let glyph=manager.glyphIndex(for:location,in:box)
+            if glyph<manager.numberOfGlyphs {
+                let at=manager.characterIndexForGlyph(at:glyph)
+                if let badge=storage.attribute(badgeKey,at:at,effectiveRange:nil) as? SpeakerBadge,
+                   let slot=storage.attribute(speakerKey,at:at,effectiveRange:nil) as? Int64,
+                   storage.attribute(.attachment,at:at,effectiveRange:nil) != nil {
+                    let rect=manager.boundingRect(forGlyphRange:NSRange(location:glyph,length:1),in:box)
+                    let x=location.x-rect.minX
+                    if let id=badge.candidate,abs(x-badge.yes.midX)<=10 || abs(x-badge.no.midX)<=10 {
+                        row?.send(-13,"\(slot)|\(id)|\(abs(x-badge.yes.midX)<=10 ? 1:0)")
+                    } else if x>=badge.pill.minX && x<=badge.pill.maxX {
+                        row?.send(-9,String(slot))
+                    }
+                    return
+                }
+            }
         }
         guard dateHint==nil,event.clickCount==1,
               !event.modifierFlags.contains(.shift),playing || event.modifierFlags.contains(.command)
@@ -830,17 +871,49 @@ private final class SheetText: NSTextView {
             if let row {row.send(-10,String(originalIndex(at)))}else{callback?(generation,nil,at)}
         }
     }
-    // A single retained layer moves in visual coordinates. Its leading edge
-    // reaches forward first, even on a right-to-left line. Limit the stretch so
-    // a seek never paints a ribbon across the document.
-    static func bridge(_ from:CGRect,_ to:CGRect) -> CGRect? {
-        let dx=to.midX-from.midX
-        guard abs(to.midY-from.midY)<min(from.height,to.height)*0.45,
-              abs(dx)<(from.width+to.width)*0.5+22 else{return nil}
-        let width=(from.width+to.width)*0.5 + min(18,abs(dx)*0.42)
-        let height=(from.height+to.height)*0.49
-        return CGRect(x:from.midX+dx*0.52-width/2,y:(from.midY+to.midY-height)/2,
-                      width:width,height:height)
+    // Edited spans can include the separators on either side. Keep the
+    // stored timing and selection coordinates intact and trim only for paint.
+    private func markerRange(_ range:NSRange) -> NSRange? {
+        let text=string as NSString
+        let content=CharacterSet.whitespacesAndNewlines.inverted
+        let first=text.rangeOfCharacter(from:content,options:[],range:range)
+        guard first.location != NSNotFound else{return nil}
+        let last=text.rangeOfCharacter(from:content,options:.backwards,range:range)
+        return NSRange(location:first.location,length:NSMaxRange(last)-first.location)
+    }
+    // Glyph ink can extend well outside a Persian word. Measure at the
+    // UTF-16 caret stops instead. At a change of writing direction, choose
+    // the tightest pair of stops enclosing the rest of the word.
+    private func markerSpan(_ range:NSRange,_ layout:NSLayoutManager) -> ClosedRange<CGFloat>? {
+        let start=range.location, end=NSMaxRange(range)
+        var starts=[CGFloat](), ends=[CGFloat]()
+        var innerMin=CGFloat.infinity, innerMax = -CGFloat.infinity
+        for alternate in [false,true] {
+            let count=layout.getLineFragmentInsertionPoints(forCharacterAt:start,
+                alternatePositions:alternate,inDisplayOrder:false,positions:nil,characterIndexes:nil)
+            guard count>0 else{continue}
+            var xs=[CGFloat](repeating:0,count:count), chars=[Int](repeating:0,count:count)
+            layout.getLineFragmentInsertionPoints(forCharacterAt:start,
+                alternatePositions:alternate,inDisplayOrder:false,positions:&xs,characterIndexes:&chars)
+            for (index,x) in zip(chars,xs) {
+                if index==start {starts.append(x)}
+                else if index==end {ends.append(x)}
+                else if !alternate && index>start && index<end {
+                    innerMin=min(innerMin,x)
+                    innerMax=max(innerMax,x)
+                }
+            }
+        }
+        var span:ClosedRange<CGFloat>?
+        for a in starts {
+            for b in ends where a != b {
+                let left=min(a,b), right=max(a,b)
+                guard left<=innerMin, right>=innerMax else{continue}
+                if let span, span.upperBound-span.lowerBound<=right-left {continue}
+                span=left...right
+            }
+        }
+        return span
     }
     private let marker=CALayer()
     private var lastWidth:CGFloat=0
@@ -849,7 +922,7 @@ private final class SheetText: NSTextView {
         let old=highlighted
         highlighted=range
         lastWidth=bounds.width
-        guard let range,let layout=layoutManager,let container=textContainer else{
+        guard let range,let range=markerRange(range),let layout=layoutManager,let container=textContainer else{
             marker.removeAllAnimations()
             marker.removeFromSuperlayer()
             return
@@ -860,7 +933,7 @@ private final class SheetText: NSTextView {
         let textBox=layout.boundingRect(forGlyphRange:glyphs,in:container)
             .offsetBy(dx:origin.x,dy:origin.y)
         // Keep the previous frame until TextKit finishes laying out the next word.
-        guard textBox.width>0,textBox.height>0 else{lastWidth = -1;return}
+        guard glyphs.length>0,textBox.width>0,textBox.height>0 else{lastWidth = -1;return}
         if follow,let scroll=enclosingScrollView as? DocumentScroll,!scroll.suspended,
            let page=scroll.documentView as? SectionPage {
             let y=convert(textBox,to:page).minY
@@ -869,34 +942,52 @@ private final class SheetText: NSTextView {
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
         }
-        let box=textBox.insetBy(dx:-3,dy:0).integral
+        var box=textBox
+        if let span=markerSpan(range,layout) {
+            box.origin.x=origin.x+span.lowerBound
+            box.size.width=span.upperBound-span.lowerBound
+        }
+        // Keep the curved ends off the first and last Latin letters. Bound
+        // each inset by the space advance so neighboring words stay separate.
+        let latin=(string as NSString).substring(with:range).contains(where: { $0.isASCII && $0.isLetter })
+        if latin {
+            let text=string as NSString
+            var left:CGFloat=range.location==0 ? 2:0
+            var right:CGFloat=NSMaxRange(range)==text.length ? 2:0
+            for index in [range.location-1,NSMaxRange(range)] where index>=0 && index<text.length {
+                guard text.character(at:index)==32 else {continue}
+                let glyph=layout.glyphRange(forCharacterRange:NSRange(location:index,length:1),actualCharacterRange:nil)
+                layout.enumerateEnclosingRects(forGlyphRange:glyph,withinSelectedGlyphRange:NSRange(location:NSNotFound,length:0),in:container){ space,_ in
+                    let gap=space.offsetBy(dx:origin.x,dy:origin.y)
+                    guard abs(gap.midY-box.midY)<box.height/2 else {return}
+                    let pad=min(2.5,gap.width*0.39)
+                    if abs(gap.maxX-box.minX)<0.5 {left=pad}
+                    if abs(gap.minX-box.maxX)<0.5 {right=pad}
+                }
+            }
+            box.origin.x-=left
+            box.size.width+=left+right
+        }
         if layer==nil{wantsLayer=true}
-        let prior=marker.presentation()?.frame ?? marker.frame
-        let connected=old != nil && marker.superlayer != nil
+        let animate=old != nil && old != highlighted && marker.superlayer != nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if marker.superlayer==nil {layer?.addSublayer(marker)}
         marker.removeAllAnimations()
         marker.frame=box
-        marker.cornerRadius=min(box.width,box.height)*0.48
+        marker.cornerRadius=min(box.width,box.height)*(latin ? 0.33:0.48)
         marker.cornerCurve = .continuous
         marker.backgroundColor=playbackColor.withAlphaComponent(0.28).cgColor
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            if connected,let middle=Self.bridge(prior,box) {
-                let frames=[prior,middle,box]
-                func morph(_ key:String,_ values:[Any]){
-                    let animation=CAKeyframeAnimation(keyPath:key)
-                    animation.values=values
-                    animation.keyTimes=[0,0.42,1]
-                    animation.timingFunctions=[CAMediaTimingFunction(controlPoints:0.35,0,0.75,0.65),
-                                               CAMediaTimingFunction(controlPoints:0.22,0.42,0.48,1)]
-                    animation.duration=0.135
-                    marker.add(animation,forKey:key)
-                }
-                morph("position",frames.map{NSValue(point:CGPoint(x:$0.midX,y:$0.midY))})
-                morph("bounds",frames.map{NSValue(rect:CGRect(origin:.zero,size:$0.size))})
-                morph("cornerRadius",frames.map{NSNumber(value:Double(min($0.width,$0.height)*0.48))})
+        if animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            // Settle inside the new word. Sliding a single layer between words
+            // would paint the intervening space even with exact endpoint bounds.
+            let settle=CAKeyframeAnimation(keyPath:"bounds")
+            settle.values=[0.86,1.0,0.98,1.0].map {scale in
+                NSValue(rect:CGRect(x:0,y:0,width:box.width,height:box.height*scale))
             }
+            settle.calculationMode = .linear
+            settle.duration=0.135
+            marker.add(settle,forKey:"bounds")
         }
         CATransaction.commit()
     }
@@ -925,6 +1016,13 @@ private final class DocumentScroll: NSScrollView {
     weak var scrollTarget:DocumentScroll?
     var paperInset:CGFloat=0
     var toolbarInset:CGFloat=0
+    var previewHeight:CGFloat=0
+    // Only the last viewport needs GPUI updates as the preview scrolls in.
+    var previewBottom:CGFloat {
+        guard previewHeight>0 else{return -.infinity}
+        let remaining=max(0,maxScrollY-contentView.bounds.minY)
+        return max(-previewHeight,toolbarInset-remaining)
+    }
     var gutter:CGFloat=0
     var workspaceColor=NSColor.windowBackgroundColor
     override func tile() {
@@ -940,14 +1038,15 @@ private final class DocumentScroll: NSScrollView {
     var atBottom:Bool {maxScrollY-max(0,contentView.bounds.minY) <= 0.5}
     private var lastHeader:CGFloat = -1
     private var lastBottom=false
+    private var lastPreviewBottom:CGFloat = -1
     override func reflectScrolledClipView(_ clip:NSClipView) {
         super.reflectScrolledClipView(clip)
         guard paperInset>0 else{return}
         // No GPUI updates in the middle of long documents. AppKit scrolls the
         // text by itself once the heading is out of sight.
-        let header=travel, bottom=atBottom
-        if lastHeader != header || lastBottom != bottom {
-            lastHeader=header;lastBottom=bottom
+        let header=travel, bottom=atBottom, preview=previewBottom
+        if lastHeader != header || lastBottom != bottom || lastPreviewBottom != preview {
+            lastHeader=header;lastBottom=bottom;lastPreviewBottom=preview
             editor.callback?(editor.generation,nil,-25)
         }
     }
@@ -959,24 +1058,57 @@ private final class DocumentScroll: NSScrollView {
         if event.scrollingDeltaY != 0 && liveField?.playing==true {suspended=true}
         super.scrollWheel(with:event)
     }
-    override func layout(){super.layout();(documentView as? SectionPage)?.arrange()}
+    // Measure the content before padding it out to the viewport. Using the
+    // scroll view's frame as its own target would prevent a paper shrinking.
+    var naturalHeight:CGFloat=0 {
+        didSet {
+            if oldValue != naturalHeight && paperInset>0 {
+                editor.callback?(editor.generation,nil,-25)
+            }
+        }
+    }
+    func measureNote() {
+        guard paperInset>0, documentView === editor,
+              let container=editor.textContainer, let layout=editor.layoutManager else{return}
+        naturalHeight=ceil(layout.usedRect(for:container).height)+paperInset+12+toolbarInset+previewHeight
+    }
+    override func layout(){
+        super.layout()
+        if let page=documentView as? SectionPage {page.arrange()}
+        else {measureNote()}
+    }
     override var acceptsFirstResponder: Bool { true }
     override func becomeFirstResponder() -> Bool { window?.makeFirstResponder(liveField ?? editor) ?? false }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         (window?.firstResponder as? SheetText ?? liveField ?? editor).performKeyEquivalent(with:event)
     }
 }
-@_cdecl("bn_today") public func today() -> UnsafeMutablePointer<CChar>? {
-    let formatter = DateFormatter()
-    formatter.locale=Locale(identifier:englishUI ? "en_US":"fa_IR")
-    formatter.calendar=Calendar(identifier:englishUI ? .gregorian:.persian)
-    formatter.dateFormat=englishUI ? "MMM d, yyyy":"d MMMM yyyy"
-    return strdup(formatter.string(from:Date()))
+private enum SheetDates {
+    static func make(_ english:Bool, time:Bool)->DateFormatter {
+        let f=DateFormatter()
+        f.locale=Locale(identifier:english ? "en_US":"fa_IR")
+        f.calendar=Calendar(identifier:english ? .gregorian:.persian)
+        f.dateFormat=english ? (time ? "MMM d, yyyy, HH:mm":"MMM d, yyyy") : (time ? "d MMMM yyyy، HH:mm":"d MMMM yyyy")
+        return f
+    }
+    static let dayEN=make(true,time:false), dayFA=make(false,time:false)
+    static let stampEN=make(true,time:true), stampFA=make(false,time:true)
 }
-@_cdecl("bn_sheet_name") public func sheetName(_ pointer:UnsafeMutableRawPointer, _ text:UnsafePointer<CChar>) {
+@_cdecl("bn_today") public func today() -> UnsafeMutablePointer<CChar>? {
+    strdup((englishUI ? SheetDates.dayEN : SheetDates.dayFA).string(from:Date()))
+}
+@_cdecl("bn_sheet_name") public func sheetName(_ pointer:UnsafeMutableRawPointer, _ text:UnsafePointer<CChar>, _ animate:Bool) {
     let field = Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue().editor
     field.string = String(cString:text)
     field.needsDisplay = true
+    guard animate, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {return}
+    field.wantsLayer=true
+    let reveal=CABasicAnimation(keyPath:"opacity")
+    reveal.fromValue=0.15
+    reveal.toValue=1
+    reveal.duration=0.35
+    reveal.timingFunction=CAMediaTimingFunction(name:.easeOut)
+    field.layer?.add(reveal,forKey:"titleReveal")
 }
 @_cdecl("bn_editor") public func editor(_ generation:Int64, _ text:UnsafePointer<CChar>, _ rtl:Bool, _ date:UnsafePointer<CChar>?, _ change:TextChange) -> UnsafeMutableRawPointer {
     let scroll = DocumentScroll(frame:NSRect(x:0,y:0,width:400,height:120))
@@ -984,7 +1116,11 @@ private final class DocumentScroll: NSScrollView {
     scroll.autohidesScrollers = true
     scroll.borderType = .noBorder
     scroll.backgroundColor = .white
-    let field = scroll.editor
+    configureField(scroll.editor,generation,text,rtl,date,change)
+    scroll.documentView = scroll.editor
+    return Unmanaged.passRetained(scroll).toOpaque()
+}
+private func configureField(_ field:SheetText, _ generation:Int64, _ text:UnsafePointer<CChar>, _ rtl:Bool, _ date:UnsafePointer<CChar>?, _ change:TextChange) {
     field.appearance = NSAppearance(named:.aqua)
     field.layoutManager?.allowsNonContiguousLayout = true
     field.isRichText = false
@@ -1016,18 +1152,27 @@ private final class DocumentScroll: NSScrollView {
     para.baseWritingDirection = rtl ? .rightToLeft : .natural
     para.alignment = rtl ? .right : .natural
     let attrs:[NSAttributedString.Key:Any] = [
-        .font: date == nil ? bodyFont : (NSFont(name:"Vazirmatn-Bold",size:24) ?? .boldSystemFont(ofSize:24)),
+        .font: date == nil ? bodyFont : (bundledFont("Vazirmatn-Bold",24) ?? .boldSystemFont(ofSize:24)),
         .foregroundColor:NSColor(srgbRed:0.11,green:0.14,blue:0.21,alpha:1),
         .paragraphStyle:para
     ]
     field.defaultParagraphStyle = para
     field.textStorage?.setAttributedString(NSAttributedString(string:String(cString:text),attributes:attrs))
     field.typingAttributes = attrs
-    scroll.documentView = field
     field.registerForDraggedTypes(field.registeredDraggedTypes + [.fileURL])
     field.generation = generation
     field.callback = change
-    return Unmanaged.passRetained(scroll).toOpaque()
+}
+@_cdecl("bn_reopen_editor") public func reopenEditor(_ title:UnsafeMutableRawPointer,_ body:UnsafeMutableRawPointer,_ generation:Int64)->Bool {
+    let heading=Unmanaged<DocumentScroll>.fromOpaque(title).takeUnretainedValue().editor
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(body).takeUnretainedValue()
+    guard let page=scroll.documentView as? SectionPage else{return false}
+    let fields=[heading,scroll.editor]+page.rows.map{$0.field}
+    guard !fields.contains(where:{$0.changedByUser || $0.hasMarkedText()}) else{return false}
+    scroll.naturalHeight=0
+    scroll.needsLayout=true
+    for field in fields {field.generation=generation}
+    return true
 }
 @_cdecl("bn_editor_release") public func editorRelease(_ pointer:UnsafeMutableRawPointer) {
     Unmanaged<DocumentScroll>.fromOpaque(pointer).release()
@@ -1060,14 +1205,15 @@ private func inkColor(_ rgb:UInt32) -> NSColor {
     blur.setValue(5.0,forKey:kCIInputRadiusKey)
     scroll.contentFilters=[blur]
 }
-@_cdecl("bn_editor_palette") public func editorPalette(_ pointer:UnsafeMutableRawPointer,_ paper:UInt32,_ ink:UInt32,_ accent:UInt32,_ muted:UInt32,_ workspace:UInt32) {
+@_cdecl("bn_editor_palette") public func editorPalette(_ pointer:UnsafeMutableRawPointer,_ paper:UInt32,_ ink:UInt32,_ accent:UInt32,_ muted:UInt32,_ workspace:UInt32,_ dark:Bool) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(pointer).takeUnretainedValue()
     let rows=(scroll.documentView as? SectionPage)?.rows ?? []
     for row in rows {
-        row.label.textColor=inkColor(muted)
+        row.header.tint=inkColor(accent)
+        row.header.ink=inkColor(muted)
+        row.header.needsDisplay=true
         for button in row.header.subviews.compactMap({$0 as? NSButton}){button.contentTintColor=inkColor(accent)}
     }
-    let dark=paper != 0xffffff
     scroll.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
     scroll.workspaceColor=inkColor(workspace)
     scroll.backgroundColor=scroll.gutter>0 ? scroll.workspaceColor : inkColor(paper)
@@ -1079,7 +1225,7 @@ private func inkColor(_ rgb:UInt32) -> NSColor {
     field.hintColor=inkColor(muted)
     field.insertionPointColor=inkColor(accent)
     field.typingAttributes[.foregroundColor]=inkColor(ink)
-    field.selectedTextAttributes=[.backgroundColor:inkColor(dark ? 0x384975 : 0xdfe7ff),.foregroundColor:inkColor(ink)]
+    field.selectedTextAttributes=[.backgroundColor:inkColor(dark ? 0x384975 : 0xf4dcd4),.foregroundColor:inkColor(ink)]
     field.playbackColor=inkColor(accent)
     field.bodyInk=inkColor(ink)
     for (r,_) in field.badges {field.textStorage?.addAttribute(.foregroundColor,value:inkColor(accent),range:r)}
@@ -1146,7 +1292,7 @@ private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:T
     field.isRichText=false
     field.isEditable=true
     field.allowsUndo=true
-    field.font=NSFont(name:"Vazirmatn-Regular",size:13) ?? NSFont.systemFont(ofSize:13)
+    field.font=bundledFont("Vazirmatn-Regular",13) ?? NSFont.systemFont(ofSize:13)
     field.textColor=inkColor(ink)
     field.insertionPointColor=inkColor(ink)
     field.hintColor=inkColor(muted)
@@ -1177,6 +1323,28 @@ private func queryBox(_ generation:Int64,_ value:String,_ hint:String,_ change:T
 // In-memory AppKit controls only. Never read or modify another application's focus.
 func testDestination() {
     _ = NSApplication.shared
+    // Check both title-bar directions without showing a window.
+    let workspace=NSWindow(contentRect:NSRect(x:0,y:0,width:760,height:460),
+                           styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],
+                           backing:.buffered,defer:false)
+    let frame=workspace.contentView!.superview!
+    let zoom=workspace.standardWindowButton(.zoomButton)!
+    for english in [true,false] {
+        let controls=SidebarControls()
+        controls.english=english
+        controls.attach(to:frame)
+        for hidden in [false,true] {
+            controls.place(244,hidden,0,true)
+            frame.layoutSubtreeIfNeeded()
+            if english {
+                precondition(controls.frame.minX >= frame.convert(zoom.bounds, from:zoom).maxX+12)
+                precondition(controls.frame.maxX < 244)
+            } else {
+                precondition(controls.frame.maxX == frame.bounds.width-10)
+            }
+        }
+        controls.detach()
+    }
     // Both locales currently use these words to offer the permission button.
     let previousLanguage=englishUI
     englishUI=true
@@ -1222,6 +1390,15 @@ func testDestination() {
         speech.installSpeakers("0|1|One\n10|2|Two")
         precondition(speech.textStorage === originalStorage && speech.plainText=="hello new world")
         precondition(speech.originalIndex(speech.selectedRange().location)==10)
+    }
+    for weight in ["Thin","ExtraLight","Regular","Light"] {
+        let name="IBMPlexSansArabic-"+weight
+        let url=URL(fileURLWithPath:#filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../App/Resources/Fonts/\(name).ttf")
+        let bytes=try! Data(contentsOf:url)
+        bytes.withUnsafeBytes { loadFont($0.baseAddress!.assumingMemoryBound(to:UInt8.self),$0.count) }
+        fontPreference(name,17,false)
+        precondition(bodyFont.fontName==name && bodyFont.pointSize==17)
     }
     let root=editor(1,"",false,nil,{_,_,_ in})
     defer {editorRelease(root)}
@@ -1274,9 +1451,23 @@ func testDestination() {
     addSection(edited,2,"Second",body,false,true,true,"",false)
     let short=Unmanaged<DocumentScroll>.fromOpaque(edited).takeUnretainedValue()
     pageInset(edited,nil,154,76,41,50)
+    firstLayout(edited,short.frame.width,short.frame.height)
+    let initialHeight=paperHeight(edited)
+    precondition(initialHeight>0)
     short.layoutSubtreeIfNeeded()
     let parts=short.documentView as! SectionPage
     parts.arrange()
+    precondition(paperHeight(edited)==initialHeight)
+    let title=editor(1,"Title",false,"Today",{_,_,_ in})
+    defer{editorRelease(title)}
+    precondition(reopenEditor(title,edited,2))
+    precondition(short.editor.generation==2 && parts.rows.allSatisfy{$0.field.generation==2})
+    firstLayout(edited,short.frame.width,short.frame.height)
+    precondition(paperHeight(edited)==initialHeight)
+    let heading=Unmanaged<DocumentScroll>.fromOpaque(title).takeUnretainedValue().editor
+    precondition(heading.generation==2)
+    heading.didChangeText()
+    precondition(!reopenEditor(title,edited,3))
     let first=parts.rows[0]
     precondition(first.height==parts.rows[1].height,"\(first.height) vs \(parts.rows[1].height)")
     let next=parts.rows[1].header.frame.minY
@@ -1289,6 +1480,12 @@ func testDestination() {
     precondition(first.field.becomeFirstResponder())
     pageWheel(edited,-21)
     precondition(short.maxScrollY==0 && short.atBottom && short.travel==0)
+    precondition(paperHeight(edited)==fit-10)
+    short.setFrameSize(NSSize(width:short.frame.width,height:fit+150))
+    short.layoutSubtreeIfNeeded()
+    precondition(paperHeight(edited)==fit-10)
+    short.setFrameSize(NSSize(width:short.frame.width,height:fit))
+    short.layoutSubtreeIfNeeded()
     precondition(parts.rows[1].header.frame.minY==next)
     first.field.setSelectedRange(NSRange(location:(extra as NSString).length,length:0))
     precondition(parts.rows[1].header.frame.minY>next && short.maxScrollY>0)
@@ -1298,8 +1495,37 @@ func testDestination() {
     precondition(short.maxScrollY==0 && short.travel==0 && short.contentView.bounds.minY==0)
     precondition(first.field.resignFirstResponder())
     precondition(parts.rows[1].header.frame.minY==next && first.field.plainText==extra)
+    addSection(edited,3,"Recording","",false,true,false,"",true)
+    pageInset(edited,nil,154,64,41,50)
+    short.layoutSubtreeIfNeeded()
+    parts.arrange()
+    pageEnd(edited)
+    let silent=parts.rows.last!
+    precondition(silent.unvoiced && silent.field.plainText.isEmpty && silent.copyButton.isHidden)
+    precondition(silent.header.frame.height>38 && short.atBottom)
+    precondition(abs(short.documentVisibleRect.maxY-silent.field.frame.maxY-64)<1)
+    pageInset(edited,nil,190,64,41,50)
+    short.layoutSubtreeIfNeeded()
+    parts.arrange()
+    precondition(short.atBottom)
     let mid=page.frame.height*0.52
     precondition(mid>500)
+    scroll.contentView.scroll(to:NSPoint(x:0,y:mid))
+    // Appending a recording extends the paper without moving the reader.
+    let before=scroll.documentVisibleRect.minY, oldEnd=scroll.maxScrollY
+    pageInset(root,nil,154,76,41,50,132)
+    scroll.layoutSubtreeIfNeeded()
+    page.arrange()
+    precondition(scroll.documentVisibleRect.minY==before && scroll.maxScrollY==oldEnd+132)
+    precondition(previewBottom(root) == -132 && !scroll.atBottom)
+    pageEnd(root)
+    precondition(scroll.atBottom && previewBottom(root)==76)
+    pageWheel(root,48)
+    precondition(!scroll.atBottom && previewBottom(root)==28)
+    pageInset(root,nil,154,76,41,50)
+    scroll.layoutSubtreeIfNeeded()
+    page.arrange()
+    precondition(scroll.maxScrollY==oldEnd)
     scroll.contentView.scroll(to:NSPoint(x:0,y:mid))
     let reading=ReadingAnchor(page,scroll.documentVisibleRect.minY)!
     for raw in [turns,"",turns,""] {
@@ -1330,14 +1556,42 @@ func testDestination() {
     }
     rtl.mark(nil,follow:false)
     precondition(bubble.superlayer==nil)
-    let left=CGRect(x:30,y:0,width:40,height:24)
-    let right=CGRect(x:74,y:0,width:25,height:24)
-    for (from,to) in [(right,left),(left,right)] {
-        let middle=SheetText.bridge(from,to)!
-        precondition(middle.midX>left.midX && middle.midX<right.midX)
-        precondition(middle.width>40 && middle.width<65)
-        precondition(SheetText.bridge(from,to.offsetBy(dx:0,dy:30))==nil)
-        precondition(SheetText.bridge(from,to.offsetBy(dx:350,dy:0))==nil)
+    // The middle of every gap stays clear. Latin gets a small inset on
+    // either side, while Persian retains the full space advance.
+    for face in [NSFont.systemFont(ofSize:17), bodyFont] {
+        rtl.font=face
+        for (sample,word,next) in [
+            ("قشنگ کار می‌کند","قشنگ","کار"),
+            ("تلگرامو اومدم برداشتم","اومدم","برداشتم"),
+            ("تلگرامو اومدم برداشتم","تلگرامو","اومدم"),
+            ("one two three","two","three"),
+            ("it is hilarious. In this","hilarious.","In"),
+            ("این test کلمه","test","کلمه"),
+            ("این test case کلمه","test","case"),
+            ("one قشنگ کار two","قشنگ","کار")
+        ] {
+            rtl.string=sample
+            rtl.baseWritingDirection=sample.hasPrefix("one") ? .leftToRight:.rightToLeft
+            let text=sample as NSString
+            let a=text.range(of:word), b=text.range(of:next)
+            rtl.mark(NSRange(location:a.location,length:a.length+1),follow:false)
+            let first=bubble.frame
+            rtl.mark(b,follow:false)
+            let second=bubble.frame
+            let gap=max(first.minX-second.maxX,second.minX-first.maxX)
+            let space=rtl.layoutManager!.glyphRange(forCharacterRange:NSRange(location:NSMaxRange(a),length:1),actualCharacterRange:nil)
+            var spaceBox=CGRect.zero
+            rtl.layoutManager!.enumerateEnclosingRects(forGlyphRange:space,withinSelectedGlyphRange:NSRange(location:NSNotFound,length:0),in:rtl.textContainer!) { rect,_ in spaceBox=rect }
+            let latin=word.first!.isASCII || next.first!.isASCII
+            precondition(gap>0 && (latin ? gap<spaceBox.width : abs(gap-spaceBox.width)<0.5),"gap=\(gap) space=\(spaceBox.width)")
+            let inside=spaceBox.offsetBy(dx:rtl.textContainerOrigin.x,dy:rtl.textContainerOrigin.y).insetBy(dx:latin ? spaceBox.width*0.46:0.1,dy:0)
+            precondition(!first.intersects(inside) && !second.intersects(inside),"\(word) \(first) \(second) \(inside)")
+            if let animation=bubble.animation(forKey:"bounds") as? CAKeyframeAnimation {
+                precondition((animation.values as! [NSValue]).allSatisfy{$0.rectValue.width<=second.width})
+                precondition(bubble.animation(forKey:"position")==nil)
+            }
+            rtl.mark(nil,follow:false)
+        }
     }
     precondition(herdrWindow("dev.herdr.app",kAXWindowRole))
     precondition(!herdrWindow("dev.herdr.app",kAXButtonRole))
@@ -1388,30 +1642,38 @@ func testDestination() {
         return checks==1
     },send:{fatalError("sent after focus changed")}))
     precondition(checks==2)
-    print("Local destination, window-only paste, focus change and protected speaker checks passed")
+    print("Paper layout, word highlights, local destination, paste, focus and protected speaker checks passed")
 }
 #endif
 
 // The document scrolls as a unit. Each text storage has its own edit and timing
 // coordinates. Headings and actions are native siblings, never transcript text.
-@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double,_ bottom:Double,_ gutter:Double,_ top:Double) {
+@_cdecl("bn_page_inset") public func pageInset(_ ptr:UnsafeMutableRawPointer,_ heading:UnsafeMutableRawPointer?,_ height:Double,_ bottom:Double,_ gutter:Double,_ top:Double,_ preview:Double=0) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
     if let heading {
         Unmanaged<DocumentScroll>.fromOpaque(heading).takeUnretainedValue().scrollTarget=scroll
     }
-    guard scroll.paperInset != height || scroll.toolbarInset != bottom || scroll.gutter != gutter || scroll.scrollerInsets.top != top else{return}
+    guard scroll.paperInset != height || scroll.toolbarInset != bottom || scroll.gutter != gutter || scroll.scrollerInsets.top != top || scroll.previewHeight != preview else{return}
+    // A suggestion can arrive while reading. Only compensate for the
+    // change above the reader, never for a new section or a live preview.
+    if scroll.paperInset>0, scroll.paperInset != height, scroll.previewHeight==preview,
+       scroll.contentView.bounds.minY>0, let page=scroll.documentView as? SectionPage,
+       page.anchor==nil, page.savedY==nil {
+        page.savedY=max(0,scroll.contentView.bounds.minY+height-scroll.paperInset)
+    }
     scroll.gutter=gutter
     scroll.backgroundColor=scroll.workspaceColor
     scroll.automaticallyAdjustsContentInsets=false
     scroll.scrollerInsets=NSEdgeInsets(top:top,left:0,bottom:0,right:0)
     scroll.tile()
     scroll.toolbarInset=bottom
+    scroll.previewHeight=preview
     scroll.paperInset=height
     if scroll.documentView === scroll.editor {
         // A newly typed note keeps the original text storage and undo stack.
         scroll.editor.headingInset=height
-        scroll.editor.bottomInset=bottom
-        scroll.editor.textContainerInset=NSSize(width:21,height:6+(height+bottom)/2)
+        scroll.editor.bottomInset=bottom+preview
+        scroll.editor.textContainerInset=NSSize(width:21,height:6+(height+bottom+preview)/2)
         scroll.editor.invalidateTextContainerOrigin()
         scroll.editor.sizeToFit()
     }
@@ -1421,6 +1683,27 @@ func testDestination() {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
     bottom.pointee=scroll.atBottom
     return scroll.travel
+}
+// Measure new sections at their actual text width, before the first GPUI frame.
+@_cdecl("bn_first_layout") public func firstLayout(_ ptr:UnsafeMutableRawPointer,_ width:Double,_ height:Double) {
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
+    guard width>0, height>0, scroll.documentView is SectionPage else{return}
+    scroll.setFrameSize(NSSize(width:width,height:height))
+    scroll.layoutSubtreeIfNeeded()
+}
+@_cdecl("bn_paper_height") public func paperHeight(_ ptr:UnsafeMutableRawPointer)->Double {
+    Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue().naturalHeight
+}
+@_cdecl("bn_preview_bottom") public func previewBottom(_ ptr:UnsafeMutableRawPointer)->Double {
+    Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue().previewBottom
+}
+@_cdecl("bn_page_end") public func pageEnd(_ ptr:UnsafeMutableRawPointer) {
+    let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
+    scroll.layoutSubtreeIfNeeded()
+    if scroll.liveField?.playing==true {scroll.suspended=true}
+    let end=NSPoint(x:0,y:scroll.maxScrollY)
+    scroll.contentView.scroll(to:end)
+    scroll.reflectScrolledClipView(scroll.contentView)
 }
 @_cdecl("bn_page_wheel") public func pageWheel(_ ptr:UnsafeMutableRawPointer,_ delta:Double) {
     let scroll=Unmanaged<DocumentScroll>.fromOpaque(ptr).takeUnretainedValue()
@@ -1453,8 +1736,10 @@ private final class SectionPage: NSView {
         lastWidth=width
         var y=(scroll as? DocumentScroll)?.paperInset ?? 0
         for row in rows {
-            row.header.frame=NSRect(x:margin,y:y,width:width,height:38)
-            y+=40
+            // Reserve the divider above a section, never below the final text.
+            let divider:CGFloat = row === rows.first ? 0 : 44
+            row.header.frame=NSRect(x:margin,y:y,width:width,height:38+divider)
+            y+=40+divider
             let field=row.field
             if changed || row.dirty {
                 field.setFrameSize(NSSize(width:width,height:max(44,field.frame.height)))
@@ -1465,9 +1750,11 @@ private final class SectionPage: NSView {
                 row.dirty=false
             }
             field.frame=NSRect(x:margin,y:y,width:width,height:row.height)
-            y+=row.height+12
+            y+=row.height
         }
-        y+=max(12,((scroll as? DocumentScroll)?.toolbarInset ?? 0)-12)
+        let paper=scroll as? DocumentScroll
+        y+=max(24,paper?.toolbarInset ?? 0) + (paper?.previewHeight ?? 0)
+        paper?.naturalHeight=ceil(y)
         setFrameSize(NSSize(width:scroll.contentSize.width,height:max(scroll.contentSize.height,y)))
         if let savedY, width>200,scroll.contentSize.height>60{
             self.savedY=nil
@@ -1481,8 +1768,68 @@ private final class SectionPage: NSView {
         }
     }
 }
+private func chipText(_ string:String,_ size:CGFloat,_ color:NSColor,bold:Bool=true)->NSAttributedString {
+    let font=bundledFont(bold ? "Vazirmatn-Bold":"Vazirmatn-Medium",size) ?? .systemFont(ofSize:size,weight:bold ? .semibold:.medium)
+    let paragraph=NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byTruncatingMiddle
+    paragraph.alignment = .center
+    return NSAttributedString(string:string,attributes:[.font:font,.foregroundColor:color,.paragraphStyle:paragraph])
+}
+private func drawSymbol(_ name:String,_ tint:NSColor,_ frame:NSRect) {
+    let config=NSImage.SymbolConfiguration(paletteColors:[tint])
+    guard let image=NSImage(systemSymbolName:name,accessibilityDescription:nil)?.withSymbolConfiguration(config) else{return}
+    let scale=min(frame.width/image.size.width,frame.height/image.size.height)
+    let w=image.size.width*scale,h=image.size.height*scale
+    image.draw(in:NSRect(x:frame.midX-w/2,y:frame.midY-h/2,width:w,height:h))
+}
+
 private final class SectionHeader:NSView {
     weak var row:SectionRow?
+    var ink=NSColor.secondaryLabelColor
+    var tint=NSColor.systemOrange
+    var actionWidth:CGFloat=0
+    var source=""
+    var details=""
+    var icon=""
+    override func draw(_ dirtyRect:NSRect) {
+        let w=bounds.width
+        if bounds.height>38 {
+            let y:CGFloat=60
+            ink.withAlphaComponent(0.18).setFill()
+            for origin in [CGFloat(0), w/2+12] {
+                NSRect(x:origin,y:y,width:max(0,w/2-12),height:0.5).fill()
+            }
+            tint.withAlphaComponent(0.5).setFill()
+            NSBezierPath(ovalIn:NSRect(x:w/2-2,y:y-2,width:4,height:4)).fill()
+        }
+        let center:CGFloat=19
+        let rtl = !englishUI
+        let available=max(0,w-actionWidth-8)
+        func frame(_ x:CGFloat,_ width:CGFloat,_ height:CGFloat)->NSRect {
+            NSRect(x:rtl ? w-x-width:x,y:center-height/2,width:width,height:height)
+        }
+        let circle=frame(0,20,20)
+        tint.withAlphaComponent(0.16).setFill()
+        NSBezierPath(ovalIn:circle).fill()
+        drawSymbol(icon,tint,circle.insetBy(dx:4.5,dy:4.5))
+        let title=chipText(source,12,ink)
+        let meta=chipText(details,11,ink.withAlphaComponent(0.7),bold:false)
+        let edited=chipText(englishUI ? "Edited" : "ویرایش‌شده",11,tint)
+        let badge=ceil(edited.size().width)+30
+        let showBadge=row?.edited==true && available>badge+95
+        let rest=available-28-(showBadge ? badge+10:0)
+        let metaWidth=min(ceil(meta.size().width),max(0,rest-68))
+        let titleWidth=max(0,min(ceil(title.size().width),rest-metaWidth))
+        title.draw(in:frame(28,titleWidth,title.size().height))
+        if metaWidth>0 {meta.draw(in:frame(28+titleWidth,metaWidth,meta.size().height))}
+        if showBadge {
+            let x=28+titleWidth+metaWidth+10
+            tint.withAlphaComponent(0.17).setFill()
+            NSBezierPath(roundedRect:frame(x,badge,23),xRadius:12,yRadius:12).fill()
+            drawSymbol("pencil",tint,frame(x+7,11,11))
+            edited.draw(in:frame(x+21,badge-26,edited.size().height))
+        }
+    }
     override func hitTest(_ p:NSPoint)->NSView? {
         guard let hit=super.hitTest(p) else{return nil}
         return NSApp.currentEvent?.type == .rightMouseDown ? self : hit
@@ -1533,12 +1880,17 @@ private final class SectionRow: NSObject {
         }
         height=requiredHeight
     }
+    static let dateIn:DateFormatter = {
+        let f=DateFormatter()
+        f.locale=Locale(identifier:"en_US_POSIX")
+        f.dateFormat="yyyy/MM/dd  HH:mm"
+        return f
+    }()
     let header=SectionHeader()
-    let label=NSTextField(labelWithString:"")
     let play=NSButton()
     let copyButton=NSButton()
-    var originalLabel=""
     var edited=false
+    var unvoiced=false
     func button(_ button:NSButton,_ symbol:String,_ title:String,_ tag:Int,_ x:CGFloat){
         button.isBordered=false
         button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:title)
@@ -1548,6 +1900,7 @@ private final class SectionRow: NSObject {
         button.target=self
         button.action=#selector(press(_:))
         button.frame=NSRect(x:x,y:4,width:30,height:30)
+        button.alphaValue = (tag == -7 ? 1:0.74)
         header.addSubview(button)
     }
     init(_ field:SheetText,_ id:Int64,_ title:String,_ audio:Bool,_ edited:Bool){
@@ -1565,24 +1918,34 @@ private final class SectionRow: NSObject {
             button(NSButton(),"captions.bubble",(englishUI ? "Save subtitles" : "ذخیرهٔ زیرنویس"),-12,x+34)
             x+=68
         }
-        label.frame=NSRect(x:x,y:7,width:400-x-5,height:23)
-        label.autoresizingMask=[.width]
-        label.alignment = .right
-        label.lineBreakMode = .byTruncatingMiddle
-        label.font=NSFont(name:"Vazirmatn-Medium",size:13) ?? .systemFont(ofSize:13)
-        originalLabel=title
+        let pieces=title.components(separatedBy:"\t")
+        header.source=pieces.first ?? title
+        if pieces.count>1 {
+            let fields=pieces[1].components(separatedBy:"   ·   ")
+            let stamp=Self.dateIn.date(from:fields[0]).map {date in
+                (englishUI ? SheetDates.stampEN : SheetDates.stampFA).string(from:date)
+            } ?? fields[0]
+            header.details="   ·   "+([stamp]+fields.dropFirst()).joined(separator:"   ·   ")
+        }
+        header.icon=pieces.count>2 ? pieces[2] : (audio ? "mic.fill" : "note.text")
+        unvoiced = field.string.isEmpty && !edited && header.icon != "note.text"
+        if unvoiced {
+            copyButton.isHidden=true
+            header.subviews.first(where:{$0.tag == -12})?.isHidden=true
+            play.frame.origin.x=34
+            x=68
+        }
+        header.actionWidth=x
+        if englishUI {
+            for button in header.subviews {
+                button.frame.origin.x=400-button.frame.maxX
+                button.autoresizingMask=[.minXMargin]
+            }
+        }
         self.edited=edited
-        updateLabel()
-        header.addSubview(label)
-        let line=NSBox()
-        line.boxType = .separator
-        line.frame=NSRect(x:0,y:37,width:400,height:1)
-        line.autoresizingMask=[.width]
-        header.addSubview(line)
+        header.setAccessibilityLabel(header.source+header.details)
     }
-    func updateLabel(){
-        label.stringValue=originalLabel+(edited ? (englishUI ? "  ·  Edited" : "  ·  ویرایش‌شده") : "")
-    }
+    func updateLabel(){header.needsDisplay=true}
     func send(_ code:Int,_ value:String="") {
         "\(id)|\(value)".withCString{field.callback?(field.generation,$0,code)}
     }
@@ -1608,11 +1971,91 @@ private final class SectionRow: NSObject {
     }
 }
 private var englishUI=false
+// GPUI loads fonts into a private collection. AppKit needs its own
+// descriptors for the same bytes. This does not install any system fonts.
+private var bundledFaces=[String:CTFontDescriptor]()
+@_cdecl("bn_load_font") public func loadFont(_ bytes:UnsafePointer<UInt8>,_ length:Int) {
+    let data=Data(bytes:bytes,count:length)
+    guard let faces=CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor] else{return}
+    for face in faces {
+        let font=CTFontCreateWithFontDescriptor(face,17,nil) as NSFont
+        bundledFaces[font.fontName]=face
+    }
+}
+private func bundledFont(_ name:String,_ size:CGFloat)->NSFont? {
+    guard let face=bundledFaces[name] else {return NSFont(name:name,size:size)}
+    return CTFontCreateWithFontDescriptor(face,size,nil) as NSFont
+}
 private var bodyFont=NSFont.systemFont(ofSize:17)
 @_cdecl("bn_font") public func fontPreference(_ name:UnsafePointer<CChar>,_ size:Double,_ english:Bool){
     englishUI=english
-    bodyFont=NSFont(name:String(cString:name),size:size) ?? NSFont.systemFont(ofSize:size,weight:.light)
+    bodyFont=bundledFont(String(cString:name),size) ?? NSFont.systemFont(ofSize:size,weight:.light)
 }
+private let badgeKey=NSAttributedString.Key("dev.bobnevis.speakerBadge")
+
+// TextKit lays out a single protected attachment per turn. Its hit targets
+// share the same coordinates as the capsule, even in a right-to-left line.
+private final class SpeakerBadge: NSObject {
+    let image:NSImage
+    let candidate:Int64?
+    let yes:NSRect
+    let no:NSRect
+    let pill:NSRect
+    init(_ parts:[Substring], slot:Int64, rtl:Bool) {
+        let linked=parts.count>3 ? Int64(parts[3]):nil
+        let suggestion=parts.count>5 ? Int64(parts[4]):nil
+        candidate=suggestion
+        let colors:[UInt32]=[0xf07836,0x569ae2,0x38b88a,0xb387ef,0xe96579,0xd9a330]
+        let light:[UInt32]=[0xa44314,0x215b9c,0x106948,0x7041a1,0x9f314d,0x875602]
+        let index=Int((linked ?? slot).magnitude % UInt64(colors.count))
+        let tint=NSColor(name:nil) { appearance in
+            inkColor(appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua ? colors[index]:light[index])
+        }
+        let name=String(parts[2])
+        let text=chipText(name,12,tint)
+        let initial=chipText(String(name.prefix(1)).uppercased(),10,.white)
+        let prompt=chipText(suggestion == nil ? "" : (englishUI ? "Sounds like \(parts[5])?" : "صدای \(parts[5]) است؟"),11,.secondaryLabelColor,bold:false)
+        let avatar:CGFloat=linked == nil ? 8:16
+        let main=min(ceil(text.size().width),132)+avatar+42
+        let other:CGFloat=suggestion == nil ? 0:min(ceil(prompt.size().width),128)+75
+        let width=main+(other==0 ? 0:other+6)
+        func frame(_ x:CGFloat,_ w:CGFloat,_ h:CGFloat)->NSRect {
+            NSRect(x:rtl ? width-x-w:x,y:(26-h)/2,width:w,height:h)
+        }
+        let chip=frame(0,main,24)
+        let check=frame(width-43,18,18), close=frame(width-21,18,18)
+        pill=chip
+        yes=check
+        no=close
+        image=NSImage(size:NSSize(width:width,height:26),flipped:false){_ in
+            tint.withAlphaComponent(0.14).setFill()
+            NSBezierPath(roundedRect:chip,xRadius:12,yRadius:12).fill()
+            tint.setFill()
+            NSBezierPath(ovalIn:frame(9,avatar,avatar)).fill()
+            if linked != nil {
+                initial.draw(in:frame(9,avatar,initial.size().height))
+            }
+            text.draw(in:frame(15+avatar,main-avatar-40,text.size().height))
+            drawSymbol(linked == nil ? "person.crop.circle.badge.plus":"chevron.down",.secondaryLabelColor,frame(main-20,12,12))
+            if other>0 {
+                let outline=NSBezierPath(roundedRect:frame(main+6,other,22).insetBy(dx:0.5,dy:0.5),xRadius:11,yRadius:11)
+                outline.setLineDash([3,3],count:2,phase:0)
+                NSColor.secondaryLabelColor.withAlphaComponent(0.5).setStroke()
+                outline.stroke()
+                drawSymbol("waveform",.secondaryLabelColor,frame(main+14,11,11))
+                prompt.draw(in:frame(main+29,other-71,prompt.size().height))
+                for (rect,symbol,fill) in [(check,"checkmark",NSColor.systemOrange),(close,"xmark",NSColor.secondaryLabelColor)] {
+                    fill.withAlphaComponent(0.18).setFill()
+                    NSBezierPath(ovalIn:rect).fill()
+                    drawSymbol(symbol,.labelColor,rect.insetBy(dx:4.5,dy:4.5))
+                }
+            }
+            return true
+        }
+        image.accessibilityDescription=name
+    }
+}
+
 private let speakerKey=NSAttributedString.Key("dev.bobnevis.speaker")
 private extension SheetText {
     var plainText:String {
@@ -1647,14 +2090,30 @@ private extension SheetText {
         storage.beginEditing()
         for (r,_) in badges.reversed(){storage.deleteCharacters(in:r)}
         let length=storage.length
+        let rtl=defaultParagraphStyle?.baseWritingDirection == .rightToLeft
+        var cache=[Substring:SpeakerBadge]()
         for line in raw.split(separator:"\n").reversed() {
-            let p=line.split(separator:"|",maxSplits:2)
-            guard p.count==3,let at=Int(p[0]),let slot=Int64(p[1]),at>=0,at<=length else{continue}
+            let p=line.split(separator:"|",maxSplits:5,omittingEmptySubsequences:false)
+            guard p.count>=3,let at=Int(p[0]),let slot=Int64(p[1]),at>=0,at<=length else{continue}
+            let key=line[p[1].startIndex...]
+            let badge=cache[key] ?? SpeakerBadge(p,slot:slot,rtl:rtl)
+            cache[key]=badge
+            let attachment=NSTextAttachment()
+            attachment.attachmentCell=NSTextAttachmentCell(imageCell:badge.image)
+            let label=NSMutableAttributedString(string:at>0 ? "\n":"")
+            label.append(NSAttributedString(attachment:attachment))
+            label.append(NSAttributedString(string:"\n"))
             var attrs=normal
+            attrs.removeValue(forKey:.attachment)
             attrs[speakerKey]=slot
-            attrs[.font]=NSFont(name:"Vazirmatn-Bold",size:13) ?? .boldSystemFont(ofSize:13)
-            attrs[.foregroundColor]=playbackColor
-            storage.insert(NSAttributedString(string:(at>0 ? "\n" : "")+"\(p[2])  ·  ",attributes:attrs),at:at)
+            attrs[badgeKey]=badge
+            attrs[.font]=NSFont.systemFont(ofSize:12)
+            let style=defaultParagraphStyle?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            style.lineSpacing=3
+            style.alignment=rtl ? .right:.left
+            attrs[.paragraphStyle]=style
+            label.addAttributes(attrs,range:NSRange(location:0,length:label.length))
+            storage.insert(label,at:at)
         }
         storage.endEditing()
         refreshBadges()
@@ -1722,9 +2181,8 @@ private struct ReadingAnchor {
         scroll.documentView=page
     }
     guard let change=scroll.editor.callback else{return}
-    let child=Unmanaged<DocumentScroll>.fromOpaque(editor(scroll.editor.generation,body,rtl,nil,change)).takeRetainedValue()
-    let field=child.editor
-    child.documentView=nil
+    let field=SheetText(frame:NSRect(x:0,y:0,width:400,height:120))
+    configureField(field,scroll.editor.generation,body,rtl,nil,change)
     field.autoresizingMask=[]
     // Each section is measured in full. Keep a contiguous glyph layout
     // through width changes and speaker label insertions.

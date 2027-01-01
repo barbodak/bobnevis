@@ -3,9 +3,45 @@ use super::*;
 const SIDEBAR_WIDTH: f32 = 244.;
 const SIDEBAR_ROW: f32 = 32.;
 const PILL_ACTION: f32 = 34.;
-const TOOLBAR_SPACE: f32 = 76.;
+const TOOLBAR_HEIGHT: f32 = 8. + PILL_ACTION + 10. + 20.;
+const PAPER_BOTTOM: f32 = 64.;
+const EMPTY_HEIGHT: f32 = 474.;
+const MAX_PAPER_WIDTH: f32 = 872.;
 fn sheet_margin(compact: bool) -> f32 {
     if compact { 20. } else { 32. }
+}
+
+fn idle_pip(cx: &App) -> AnyElement {
+    let pip = icons::penguin(96.);
+    if cx.reduce_motion() {
+        return pip.into_any_element();
+    }
+    // Keep the layout fixed while Pip breathes. No idle frames on filled papers.
+    div()
+        .relative()
+        .size(px(96.))
+        .flex_none()
+        .child(
+            pip.absolute().bottom_0().with_animation(
+                "pip-breathe",
+                Animation::new(Duration::from_secs(6))
+                    .repeat()
+                    .with_max_fps(15.),
+                |image, t| {
+                    let phase = t * std::f32::consts::TAU;
+                    let breath = (2. * phase).sin();
+                    image.left(px(phase.sin() * 1.8)).h(px(96. + breath * 1.8))
+                },
+            ),
+        )
+        .with_spring(
+            "pip-arrival",
+            SpringAnimation::new(SpringConfig::new(225., 16.5, 1.))
+                .to(1_f32)
+                .from(0.),
+            |pip, t| pip.top(px((t - 1.) * 24.)).opacity(t.clamp(0., 1.)),
+        )
+        .into_any_element()
 }
 
 fn title_drag() -> Div {
@@ -178,28 +214,12 @@ impl Desktop {
                     (Pane::Tags, "tags-nav", "برچسب‌ها", "tag"),
                     (Pane::People, "people-nav", "افراد", "people"),
                     (Pane::Dictations, "history-nav", "تاریخچهٔ دیکته", "history"),
-                    (Pane::Recovery, "recover-nav", "بازیابی ضبط‌ها", "recover"),
                 ]
                 .into_iter()
-                .filter(|(pane, ..)| *pane != Pane::Recovery || !self.pending.is_empty())
                 .map(|(pane, id, label, glyph)| {
                     let selected = self.org.pane == pane;
-                    sidebar_row(id, i18n::tr(label), glyph, selected)
-                        .when(pane == Pane::Recovery, |d| {
-                            d.child(div().flex_1()).child(
-                                div()
-                                    .px_1p5()
-                                    .min_w(px(20.))
-                                    .h(px(20.))
-                                    .text_center()
-                                    .rounded_full()
-                                    .bg(rgb(palette().line))
-                                    .text_size(px(11.))
-                                    .text_color(rgb(palette().ink))
-                                    .child(digits(self.pending.len())),
-                            )
-                        })
-                        .on_click(cx.listener(move |s, _, _, cx| {
+                    sidebar_row(id, i18n::tr(label), glyph, selected).on_click(cx.listener(
+                        move |s, _, _, cx| {
                             // A second click returns to the last sheet, including a blank draft.
                             s.panel(if selected && s.org.group.is_none() {
                                 Pane::Project
@@ -207,10 +227,137 @@ impl Desktop {
                                 pane
                             });
                             cx.notify()
-                        }))
+                        },
+                    ))
                 }),
             )
     }
+    fn notice(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .bottom(px(76.))
+            .left(px(16.))
+            .right(px(16.))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .max_w(px(460.))
+                    .min_w_0()
+                    .occlude()
+                    .bg(rgb(palette().raised))
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(rgb(palette().line))
+                    .shadow_lg()
+                    .p_2()
+                    .text_size(px(13.))
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(!i18n::english(), |d| d.flex_row_reverse())
+                            .child(icon("info").text_color(rgb(palette().accent)))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .max_w(px(370.))
+                                    .when(!i18n::english(), |d| d.text_right())
+                                    .child(self.state.clone()),
+                            )
+                            .child(
+                                div()
+                                    .id("dismiss-message")
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(24.))
+                                    .hover(|d| d.bg(rgb(palette().hover)))
+                                    .child(icon("close").size(px(13.)))
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.state.clear();
+                                        s.denied = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap_1()
+                            .text_color(rgb(palette().accent))
+                            .when_some(self.denied, |d, kind| {
+                                d.child(
+                                    button(
+                                        "allow-source",
+                                        if i18n::english() {
+                                            "Allow access"
+                                        } else {
+                                            "دادن دسترسی"
+                                        },
+                                    )
+                                    .on_click(
+                                        move |_, _, _| {
+                                            #[cfg(target_os = "macos")]
+                                            editor::permission(kind);
+                                            #[cfg(not(target_os = "macos"))]
+                                            let _ = kind;
+                                        },
+                                    ),
+                                )
+                            })
+                            .when(
+                                !self.failed.is_empty() && self.retry.is_none() && !self.active(),
+                                |d| {
+                                    d.child(button("retry-batch", i18n::tr("تلاش دوباره")).on_click(
+                                        cx.listener(|s, _, _, cx| {
+                                            s.queue.extend(std::mem::take(&mut s.failed));
+                                            s.next_file();
+                                            cx.notify()
+                                        }),
+                                    ))
+                                },
+                            )
+                            .when(self.missing_source && !self.active(), |d| {
+                                d.child(
+                                    button("use-mic", crate::i18n::tr("ضبط با میکروفون")).on_click(
+                                        cx.listener(|s, _, _, cx| {
+                                            s.mode = Mode::Microphone;
+                                            s.record(cx);
+                                            cx.notify();
+                                        }),
+                                    ),
+                                )
+                                .child(
+                                    button("choose-other", crate::i18n::tr("انتخاب منبع"))
+                                        .on_click(cx.listener(|s, ev: &ClickEvent, _, cx| {
+                                            s.sources(Some(ev.position()), cx)
+                                        })),
+                                )
+                            })
+                            .when(self.retry.is_some() && !self.active(), |d| {
+                                d.child(button("retry", crate::i18n::tr("تلاش دوباره")).on_click(
+                                    cx.listener(|s, _, _, cx| {
+                                        if let Some(path) = s.retry.clone() {
+                                            s.start_file(path, s.retry_owned);
+                                            cx.notify()
+                                        }
+                                    }),
+                                ))
+                            }),
+                    ),
+            )
+    }
+
     fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let rec = self.stop.is_some();
         let tint = if rec {
@@ -239,7 +386,11 @@ impl Desktop {
             if short.len() < name.len() {
                 short.push('…');
             }
-            format!("{}  ·  {}  ·  {}", i18n::tr("توقف ضبط"), timer, short)
+            if compact {
+                format!("{}  ·  {}", i18n::tr("توقف ضبط"), timer)
+            } else {
+                format!("{}  ·  {}  ·  {}", i18n::tr("توقف ضبط"), timer, short)
+            }
         } else if self.active_target().is_some() {
             if let Some(progress) = &self.progress {
                 format!(
@@ -276,12 +427,9 @@ impl Desktop {
             .flex()
             .flex_none()
             .items_center()
-            .px(px(if self.org.pane == Pane::Project {
-                24.
-            } else {
-                sheet_margin(compact)
-            }))
-            .py_4()
+            .px(px(sheet_margin(compact)))
+            .pt(px(8.))
+            .pb(px(20.))
             .gap_3()
             .child(
                 div()
@@ -296,108 +444,116 @@ impl Desktop {
                     .p_1()
                     .occlude()
                     .shadow_md()
-                    .when(self.capture.is_none(), |d| {
-                        d.child(
-                            button(
-                                "language",
-                                match self.language.as_str() {
-                                    "en" => "English",
-                                    "fa" => crate::i18n::tr("فارسی"),
-                                    _ => crate::i18n::tr("خودکار"),
-                                },
-                            )
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .when(!i18n::english(), |d| d.flex_row_reverse())
-                            .h(px(PILL_ACTION))
-                            .py_0()
-                            .px_2()
-                            .text_size(px(13.))
-                            .rounded_full()
-                            .text_color(rgb(palette().muted))
-                            .when(!compact, |d| d.child(icon("down")))
-                            .on_click(cx.listener(
-                                |s, ev: &ClickEvent, w, cx| s.languages(toolbar_anchor(ev, w), cx),
-                            )),
-                        )
-                        .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
-                    })
-                    .when(cfg!(any(windows, target_os = "macos")), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .rounded_full()
-                                .h(px(PILL_ACTION))
-                                .bg(rgb(tint))
-                                .shadow(vec![
-                                    BoxShadow::new(px(0.), px(2.), rgb(tint).opacity(0.38).into())
-                                        .blur_radius(px(10.)),
-                                    BoxShadow::new(px(0.), px(0.), rgba(0xffffff40).into())
-                                        .spread_radius(px(1.))
-                                        .inset(),
-                                ])
-                                .text_color(rgb(0xffffff))
-                                .when(self.active_target().is_none(), |d| {
-                                    d.child(
-                                        div()
-                                            .id("apps")
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .w(px(28.))
-                                            .h(px(32.))
-                                            .rounded_full()
-                                            .cursor_pointer()
-                                            .hover(|v| v.bg(rgb(palette().active)))
-                                            .active(|v| v.bg(rgba(0x00000026)))
-                                            .child(
-                                                icon("down")
-                                                    .size(px(15.))
-                                                    .text_color(rgb(0xffffff)),
-                                            )
-                                            .on_click(cx.listener(|s, ev: &ClickEvent, w, cx| {
-                                                s.sources(Some(toolbar_anchor(ev, w)), cx)
-                                            })),
-                                    )
-                                    .child(div().w(px(1.)).h(px(16.)).bg(rgba(0xffffff59)))
-                                })
-                                .child(
-                                    action(
-                                        "record",
-                                        &label,
-                                        if rec {
-                                            "stop"
-                                        } else if self.progress.is_some() {
-                                            "wave"
-                                        } else {
-                                            self.mode.icon()
-                                        },
-                                    )
+                    .child(voice::language_switch(
+                        bobnevis_core::SpeechLanguage::from_code(&self.language),
+                        self.live.as_ref().map(|l| l.detected).unwrap_or_default(),
+                        |choice| {
+                            cx.listener(move |s, _, _, cx| {
+                                let lang = if s.language == choice.code() {
+                                    bobnevis_core::SpeechLanguage::Auto
+                                } else {
+                                    choice
+                                };
+                                if let Err(error) = s.db.remember("language", lang.code()) {
+                                    s.state = error.to_string();
+                                } else {
+                                    s.set_recording_language(lang);
+                                }
+                                cx.notify();
+                            })
+                        },
+                    ))
+                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(palette().line)))
+                    .when(
+                        cfg!(any(windows, target_os = "macos")),
+                        |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
                                     .rounded_full()
-                                    .h(px(32.))
-                                    .py_0()
-                                    .gap(px(6.))
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .hover(move |v| {
-                                        v.bg(rgb(if rec { 0xa62626 } else { palette().active }))
-                                    })
-                                    .active(|v| v.bg(rgba(0x00000026)))
-                                    .on_click(cx.listener(
-                                        |s, _, _, cx| {
-                                            if s.progress.is_some() {
-                                                s.go_to_work()
-                                            } else {
-                                                s.record(cx);
-                                            }
-                                            cx.notify()
+                                    .h(px(PILL_ACTION))
+                                    .bg(rgb(tint))
+                                    .shadow(vec![
+                                        BoxShadow::new(
+                                            px(0.),
+                                            px(2.),
+                                            rgb(tint).opacity(0.38).into(),
+                                        )
+                                        .blur_radius(px(10.)),
+                                        BoxShadow::new(px(0.), px(0.), rgba(0xffffff40).into())
+                                            .spread_radius(px(1.))
+                                            .inset(),
+                                    ])
+                                    .text_color(rgb(0xffffff))
+                                    .when(
+                                        self.active_target().is_none(),
+                                        |d| {
+                                            d.child(
+                                                div()
+                                                    .id("apps")
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .w(px(28.))
+                                                    .h(px(32.))
+                                                    .rounded_full()
+                                                    .cursor_pointer()
+                                                    .hover(|v| v.bg(rgb(palette().active)))
+                                                    .active(|v| v.bg(rgba(0x00000026)))
+                                                    .child(
+                                                        icon("down")
+                                                            .size(px(15.))
+                                                            .text_color(rgb(0xffffff)),
+                                                    )
+                                                    .on_click(cx.listener(
+                                                        |s, ev: &ClickEvent, w, cx| {
+                                                            s.sources(
+                                                                Some(toolbar_anchor(ev, w)),
+                                                                cx,
+                                                            )
+                                                        },
+                                                    )),
+                                            )
+                                            .child(div().w(px(1.)).h(px(16.)).bg(rgba(0xffffff59)))
                                         },
-                                    )),
-                                ),
-                        )
-                    })
+                                    )
+                                    .child(
+                                        action(
+                                            "record",
+                                            &label,
+                                            if rec {
+                                                "stop"
+                                            } else if self.progress.is_some() {
+                                                "wave"
+                                            } else {
+                                                self.mode.icon()
+                                            },
+                                        )
+                                        .rounded_full()
+                                        .h(px(32.))
+                                        .py_0()
+                                        .gap(px(6.))
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .hover(move |v| {
+                                            v.bg(rgb(if rec { 0xa62626 } else { palette().active }))
+                                        })
+                                        .active(|v| v.bg(rgba(0x00000026)))
+                                        .on_click(
+                                            cx.listener(|s, _, _, cx| {
+                                                if s.progress.is_some() {
+                                                    s.go_to_work()
+                                                } else {
+                                                    s.record(cx);
+                                                }
+                                                cx.notify()
+                                            }),
+                                        ),
+                                    ),
+                            )
+                        },
+                    )
                     .map(|d| {
                         d.child(
                             action(
@@ -427,7 +583,7 @@ impl Desktop {
                         )
                     }),
             )
-            .child(div().flex_1())
+            .child(div().flex_1().min_w_0())
             .when(self.org.pane == Pane::Project, |d| {
                 d.child(
                     div()
@@ -468,6 +624,44 @@ impl Desktop {
                         }),
                 )
             })
+    }
+    // Keep the title editable throughout the reveal and never move the surrounding rows.
+    pub fn title_feedback(&self, sheet: i64) -> Option<Div> {
+        let (id, start) = self.background.title_flash?;
+        if sheet != id {
+            return None;
+        }
+        let t = (start.elapsed().as_secs_f32() / 0.8).min(1.);
+        let travel = 1. - (1. - t).powi(3);
+        let accent = rgb(palette().accent);
+        let sparkle = icon("spark").size(px(14.)).text_color(accent);
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(-2.))
+                .h(px(2.))
+                .opacity((t * std::f32::consts::PI).sin().max(0.))
+                .child(
+                    div()
+                        .absolute()
+                        .rounded_full()
+                        .h_full()
+                        .bg(accent.opacity(0.65))
+                        .w(relative(travel))
+                        .when(i18n::english(), |d| d.left_0())
+                        .when(!i18n::english(), |d| d.right_0()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-6.))
+                        .when(i18n::english(), |d| d.left(relative(travel * 0.92)))
+                        .when(!i18n::english(), |d| d.right(relative(travel * 0.92)))
+                        .child(sparkle),
+                ),
+        )
     }
     pub fn sheet_title(&self, cx: &mut Context<Self>) -> AnyElement {
         #[cfg(not(target_os = "macos"))]
@@ -510,7 +704,7 @@ impl Desktop {
             )
             .cursor_pointer()
             .on_click(cx.listener(|s, _, w, cx| s.edit(Edit::Title, w, cx)))
-            .text_right()
+            .when(!i18n::english(), |d| d.text_right())
             .text_2xl()
             .font_weight(FontWeight::BOLD)
             .child(
@@ -541,55 +735,68 @@ impl Desktop {
             .enumerate()
             .filter(|(_, job)| self.on_target(&job.target))
             .collect::<Vec<_>>();
-        if self.org.pane == Pane::Project && (visible || !waiting.is_empty()) {
+        let preview = visible.then(|| {
+            if let Some(live) = &self.live {
+                live.render(width, self.typeface, window, cx)
+            } else if let Some(progress) = &self.progress {
+                progress.render(width, self.typeface, window)
+            } else {
+                let message = if self.stop.is_some() {
+                    i18n::tr("در حال شروع ضبط…")
+                } else {
+                    i18n::tr("در حال ذخیرهٔ صدا…")
+                };
+                live::preview_header(message.into(), String::new(), 0., palette().muted)
+            }
+        });
+        let paper = self.paper(gutter, preview, !waiting.is_empty(), cx);
+        if self.org.pane == Pane::Project && !waiting.is_empty() {
             return div()
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(div().flex_1().min_h_0().child(self.paper(gutter, cx)))
-                .when(visible, |d| {
-                    d.when_some(self.live.as_ref(), |d, l| d.child(l.render(width, window)))
-                        .when_some(self.progress.as_ref(), |d, p| {
-                            d.child(
-                                div()
-                                    .h(px(244.))
-                                    .max_h(relative(0.55))
-                                    .child(p.render(width)),
-                            )
-                        })
-                })
-                .when(!waiting.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .id("waiting-files")
-                            .max_h(px(94.))
-                            .overflow_y_scroll()
-                            .px_7()
-                            .py_2()
-                            .text_sm()
-                            .text_color(rgb(palette().muted))
-                            .children(waiting.into_iter().map(|(n, job)| {
-                                div().text_right().truncate().child(format!(
-                                    "{} · {}  ·  {}",
-                                    i18n::tr("در صف"),
-                                    digits(n + 1),
-                                    job.path.file_name().unwrap_or_default().to_string_lossy()
-                                ))
-                            })),
-                    )
-                })
+                .child(div().flex_1().min_h_0().child(paper))
+                .child(
+                    div()
+                        .id("waiting-files")
+                        .max_h(px(94.))
+                        .overflow_y_scroll()
+                        .px_7()
+                        .py_2()
+                        .text_sm()
+                        .text_color(rgb(palette().muted))
+                        .children(waiting.into_iter().map(|(n, job)| {
+                            div().text_right().truncate().child(format!(
+                                "{} · {}  ·  {}",
+                                i18n::tr("در صف"),
+                                digits(n + 1),
+                                job.path.file_name().unwrap_or_default().to_string_lossy()
+                            ))
+                        })),
+                )
                 .into_any_element();
         }
-        self.paper(gutter, cx)
+        paper
     }
-    // A native sheet owns its scroll offset. Keep the GPUI heading in the same
-    // coordinate system, including wrapped tags and the clear title-bar inset.
-    // A player or live transcript already displaces the scroll view above
-    // the floating controls. Otherwise the last line must scroll clear of them.
-    fn has_paper_footer(&self) -> bool {
-        self.player.is_some()
-            || (self.viewing_work() && (self.live.is_some() || self.progress.is_some()))
-            || self.queue.iter().any(|job| self.on_target(&job.target))
+    fn paper_height(&self, available: f32) -> f32 {
+        let queued = self.queue.iter().any(|job| self.on_target(&job.target));
+        let extra = if queued { 94. } else { 0. } + if self.player.is_some() { 64. } else { 0. };
+        if self.current.is_none() {
+            let draft = if self.viewing_work() {
+                316.
+            } else {
+                EMPTY_HEIGHT
+            };
+            return (draft + extra).min(available);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(editor) = &self.editor {
+            let measured = editor.body.paper_height();
+            if measured > 0. {
+                return (measured.max(self.paper_top() + 180.) + extra + 2.).min(available);
+            }
+        }
+        available
     }
     fn paper_position(&self) -> (f32, bool) {
         if self.org.pane != Pane::Project || self.current.is_none() {
@@ -605,34 +812,67 @@ impl Desktop {
             y + px(0.5) >= self.paper_scroll.max_offset().y,
         )
     }
+    fn jump_to_end(&self) {
+        #[cfg(target_os = "macos")]
+        if let Some(editor) = &self.editor {
+            editor.body.jump_to_end();
+            return;
+        }
+        self.paper_scroll.scroll_to_bottom();
+    }
+    fn jump_button(&self, compact: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette();
+        div()
+            .id("jump-to-end")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .h(px(38.))
+            .min_w(px(38.))
+            .gap_1()
+            .hover(|d| d.bg(rgb(p.hover)))
+            .when(!compact, |d| {
+                d.px_3().child(i18n::tr("رفتن به انتهای برگه"))
+            })
+            .child(icon("jump").text_color(rgb(p.accent)))
+            .occlude()
+            .rounded_full()
+            .shadow_md()
+            .border_1()
+            .border_color(rgb(p.line))
+            .bg(rgb(p.raised))
+            .text_color(rgb(p.ink))
+            .text_size(px(13.))
+            .when(!i18n::english(), |d| d.flex_row_reverse())
+            .on_click(cx.listener(|s, _, _, cx| {
+                s.jump_to_end();
+                cx.notify();
+            }))
+    }
     fn paper_top(&self) -> f32 {
         if self.org.pane != Pane::Project || self.current.is_none() {
             return 0.;
         }
-        if cfg!(target_os = "macos") {
-            if self.state.is_empty() || self.progress.is_some() {
-                50.
-            } else {
-                0.
-            }
-        } else {
-            20.
-        }
+        if cfg!(target_os = "macos") { 50. } else { 20. }
     }
     #[cfg(target_os = "macos")]
     fn native_paper(
         &self,
         editor: &editor::Editor,
         margin: f32,
+        preview: Option<Div>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let top = self.paper_top();
         let travel = editor.body.paper_offset().0;
-        let bottom = if self.has_paper_footer() {
-            0.
+        let preview_height = if preview.is_some() {
+            live::PREVIEW_HEIGHT
         } else {
-            TOOLBAR_SPACE
+            0.
         };
+        let bottom = PAPER_BOTTOM;
         let owner = cx.weak_entity();
         let heading = div()
             .absolute()
@@ -659,7 +899,7 @@ impl Desktop {
                     return d.when(hide, |d| d.child(mask.bg(paper)));
                 }
                 d.child(mask.with_spring(
-                    "sheet-heading-fade",
+                    ("sheet-heading-fade", self.generation as usize),
                     SpringAnimation::new(SpringConfig::new(3600., 120., 1.)).to(if hide {
                         1_f32
                     } else {
@@ -680,6 +920,7 @@ impl Desktop {
                                 bottom,
                                 margin + 9.,
                                 top,
+                                preview_height,
                             )
                         }
                     },
@@ -717,6 +958,21 @@ impl Desktop {
                             .child(editor.body.view.clone()),
                     ),
             )
+            .when_some(preview, |d, preview| {
+                let bottom = editor.body.preview_bottom();
+                d.when(bottom > -live::PREVIEW_HEIGHT, |d| {
+                    d.child(
+                        preview
+                            .absolute()
+                            .left(px(29.))
+                            .right(px(29. + margin))
+                            .w_auto()
+                            .bottom(px(bottom + 1.))
+                            .bg(rgb(palette().paper))
+                            .occlude(),
+                    )
+                })
+            })
             .child(heading)
             .when(top > 0., |d| {
                 d.child(title_drag().absolute().top_0().occlude())
@@ -730,66 +986,70 @@ impl Desktop {
             }))
             .into_any_element()
     }
-    fn paper(&self, _gutter: f32, cx: &mut Context<Self>) -> AnyElement {
-        if self.org.pane != Pane::Project {
-            return self.organization(cx);
-        }
+    fn paper(
+        &self,
+        _gutter: f32,
+        mut preview: Option<Div>,
+        queued: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (Some(t), Some(e)) = (&self.transcript, &self.current) else {
-            let paper = div()
+            let empty = preview.is_none() && !queued && self.doc.body.is_empty();
+            let body = div()
+                .min_h_0()
+                .when(empty, |d| d.h(px(56.)))
+                .when(!empty, |d| d.flex_1());
+            #[cfg(target_os = "macos")]
+            let body = body.when_some(self.editor.as_ref(), |d, editor| {
+                d.child(editor.body.view.clone())
+            });
+            return div()
                 .flex()
                 .flex_col()
                 .size_full()
                 .px_7()
                 .py_5()
-                .gap_3()
-                .text_right()
+                .gap_2()
                 .child(self.title_row(cx))
-                .when(
-                    self.live.is_none()
-                        && self.progress.is_none()
-                        && self.history.is_empty()
-                        && self.doc.body.is_empty(),
-                    |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap_1()
-                                .child(icons::penguin(90.))
-                                .child(div().text_lg().font_weight(FontWeight::BOLD).child(
-                                    if i18n::english() {
-                                        "Welcome to Bobnevis"
-                                    } else {
-                                        "به باب‌نویس خوش آمدید"
-                                    },
-                                ))
-                                .child(div().text_sm().text_color(rgb(palette().muted)).child(
-                                    format!(
-                                        "{}    ·    {}   {}",
-                                        i18n::tr("برگه جدید"),
-                                        i18n::tr("دیکته"),
-                                        binding::label(self.binding)
-                                    ),
-                                ))
-                                .child(
-                                    action("welcome-sheet", i18n::tr("برگه جدید"), "plus")
-                                        .text_color(rgb(palette().accent))
-                                        .on_click(cx.listener(|s, _, _, cx| {
-                                            s.new_sheet();
-                                            cx.notify()
-                                        })),
-                                ),
-                        )
-                    },
-                );
-            #[cfg(target_os = "macos")]
-            if let Some(editor) = &self.editor {
-                return paper
-                    .child(div().flex_1().min_h_0().child(editor.body.view.clone()))
-                    .into_any_element();
-            }
-            return paper.into_any_element();
+                .when(empty, |d| {
+                    let headline = if self.history.is_empty() {
+                        if i18n::english() {
+                            "Welcome to Bobnevis"
+                        } else {
+                            "به باب‌نویس خوش آمدید"
+                        }
+                    } else {
+                        i18n::tr("فایل صوتی را اینجا رها کنید")
+                    };
+                    d.child(div().flex_1()).child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_2()
+                            .child(idle_pip(cx))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(headline),
+                            ),
+                    )
+                })
+                .child(body)
+                .when(empty, |d| {
+                    d.child(
+                        div().flex().justify_center().child(
+                            button("choose-files", i18n::tr("انتخاب فایل…"))
+                                .rounded_full()
+                                .bg(rgb(palette().raised))
+                                .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
+                        ),
+                    )
+                    .child(div().flex_1())
+                })
+                .children(preview)
+                .into_any_element();
         };
         let playing = self.player.as_ref().is_some_and(|p| !p.paused);
         let pos = self.player.as_ref().map(|p| p.pos).unwrap_or_default();
@@ -802,7 +1062,7 @@ impl Desktop {
                 active.and_then(|i| self.doc.playback_span(i)),
                 self.player.is_some(),
             );
-            self.native_paper(editor, _gutter, cx)
+            self.native_paper(editor, _gutter, preview.take(), cx)
         });
         #[cfg(not(target_os = "macos"))]
         let native: Option<AnyElement> = None;
@@ -883,12 +1143,25 @@ impl Desktop {
                         }),
                     )
                     .flex_none()
-                    .text_size(px(19.))
-                    .line_height(px(35.))
+                    .font_family(settings::PLEX)
+                    .font_weight(self.typeface.weight())
+                    .text_size(px(self.typeface.size))
+                    .line_height(px(self.typeface.leading()))
                     .when(t.language == "fa", |v| v.text_right())
                     .when(!self.doc.body.is_empty() && t.words.is_empty(), |d| {
                         d.child(self.doc.body.clone())
                     })
+                    .when(
+                        audio && self.doc.body.is_empty() && t.words.is_empty(),
+                        |d| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(palette().muted))
+                                    .child(i18n::tr("گفتاری شنیده نشد.")),
+                            )
+                        },
+                    )
                     .child(words)
                     .into_any_element()
             };
@@ -901,7 +1174,7 @@ impl Desktop {
             .size_full()
             .px_7()
             .pt(px(self.paper_top() + 20.))
-            .pb(px(TOOLBAR_SPACE))
+            .pb(px(PAPER_BOTTOM))
             .gap_3()
             .child(self.title_row(cx))
             .child(self.sections(e, true, cx))
@@ -929,12 +1202,20 @@ impl Desktop {
                         ),
                 )
             })
+            .children(preview)
             .into_any_element()
     }
 }
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.appearance.apply(window.appearance());
+        if let Some((_, start)) = self.background.title_flash {
+            if cx.reduce_motion() || start.elapsed() >= Duration::from_millis(800) {
+                self.background.title_flash = None;
+            } else {
+                window.request_animation_frame();
+            }
+        }
         if std::mem::take(&mut self.focus_picker) {
             self.tools.picker_at = Some(window.mouse_position());
             window.focus(&self.org.focus, cx)
@@ -965,20 +1246,20 @@ impl Render for Desktop {
         }
         #[cfg(target_os = "macos")]
         if !self.org.palette_open
-            && (self.focus_title || self.focus_editor)
+            && self.focus_editor
             && self.org.pane == Pane::Project
             && let Some(editor) = &self.editor
         {
-            let surface = if self.focus_title {
-                &editor.title
-            } else {
-                &editor.body
-            };
-            self.focus_title = false;
             self.focus_editor = false;
-            window.focus(&surface.view.focus_handle(cx), cx);
+            window.focus(&editor.body.view.focus_handle(cx), cx);
         }
-        if self.viewing_work() && self.progress.is_some() && !self.progress_animating {
+        if self.viewing_work()
+            && self
+                .progress
+                .as_ref()
+                .is_some_and(timeline::Progress::animating)
+            && !self.progress_animating
+        {
             self.progress_animating = true;
             cx.spawn(async move |this, cx| {
                 loop {
@@ -987,8 +1268,14 @@ impl Render for Desktop {
                         .await;
                     if !this
                         .update(cx, |s, cx| {
-                            if !s.viewing_work() || s.progress.is_none() {
+                            if !s.viewing_work()
+                                || !s
+                                    .progress
+                                    .as_ref()
+                                    .is_some_and(timeline::Progress::animating)
+                            {
                                 s.progress_animating = false;
+                                cx.notify();
                                 return false;
                             }
                             cx.notify();
@@ -1152,10 +1439,21 @@ impl Render for Desktop {
                             cx.stop_propagation();
                         }),
                     )
-                    .child(sheet_label(
-                        entry.title.clone(),
-                        Some(entry.id) == recording,
-                    ))
+                    .child(
+                        sheet_label(entry.title.clone(), Some(entry.id) == recording)
+                            .relative()
+                            .when(
+                                self.background.requested_titles.contains_key(&entry.id),
+                                |d| {
+                                    d.child(
+                                        icon("spark")
+                                            .size(px(14.))
+                                            .text_color(rgb(palette().accent)),
+                                    )
+                                },
+                            )
+                            .children(self.title_feedback(entry.id)),
+                    )
                     .child(status(
                         working == Some(entry.id),
                         queue_positions.get(&entry.id).copied(),
@@ -1172,18 +1470,65 @@ impl Render for Desktop {
                         )
                     })
                     .on_click(cx.listener(move |s, _, _, cx| {
-                        s.select(e.clone());
+                        s.switch_sheet(e.clone());
                         cx.notify()
                     }))
                     .into_any_element(),
             );
         }
-        let (travel, at_end) = self.paper_position();
         let top = self.paper_top();
         let moving = self.current.is_some() && self.org.pane == Pane::Project;
-        let inset = if moving { top - travel } else { 0. };
         let project = self.org.pane == Pane::Project;
-        let footer = project && (self.current.is_none() || self.has_paper_footer());
+
+        let compact = window.viewport_size().width < px(940.);
+        let sidebar_space = if self.org.hidden { 0. } else { SIDEBAR_WIDTH };
+        let margin = sheet_margin(compact)
+            .max((f32::from(window.viewport_size().width) - sidebar_space - MAX_PAPER_WIDTH) / 2.);
+        let gutter = if cfg!(target_os = "macos") && moving {
+            margin
+        } else {
+            0.
+        };
+        let paper_width = window.viewport_size().width - px(sidebar_space + margin * 2. + 58.);
+        let available = (f32::from(window.viewport_size().height) - TOOLBAR_HEIGHT).max(1.);
+        // Resolve the initial target before starting a spring. The native
+        // text view otherwise reports zero until the *next* frame.
+        #[cfg(target_os = "macos")]
+        if moving
+            && let Some(editor) = &self.editor
+            && editor.body.paper_height() == 0.
+        {
+            let heading = self
+                .title_row(cx)
+                .font_family("Vazirmatn")
+                .into_any_element()
+                .layout_as_root(
+                    size(
+                        AvailableSpace::Definite(paper_width),
+                        AvailableSpace::MinContent,
+                    ),
+                    window,
+                    cx,
+                );
+            let preview = if self.viewing_work() {
+                live::PREVIEW_HEIGHT
+            } else {
+                0.
+            };
+            editor.body.paper_inset(
+                &editor.title,
+                top + 33. + f32::from(heading.height).ceil(),
+                PAPER_BOTTOM,
+                gutter + 9.,
+                top,
+                preview,
+            );
+            editor
+                .body
+                .size_for_first_layout(f32::from(paper_width) + 40. + gutter + 9., available - 1.);
+        }
+        let (travel, at_end) = self.paper_position();
+        let inset = if moving { top - travel } else { 0. };
         #[cfg(target_os = "macos")]
         let native_header = editor::sidebar(
             self,
@@ -1228,25 +1573,21 @@ impl Render for Desktop {
                 .child(icon("search").size(px(16.)))
                 .on_click(cx.listener(|s, _, w, cx| s.toggle_search(w, cx))),
         );
-        let compact = window.viewport_size().width < px(940.);
-        let sidebar_space = if self.org.hidden { 0. } else { SIDEBAR_WIDTH };
-        let gutter = if cfg!(target_os = "macos") && moving {
-            sheet_margin(compact)
-        } else {
-            0.
-        };
         let paper_surface = || {
             div()
                 .absolute()
                 .top(px(inset.max(-20.)))
-                .bottom(px(if at_end || footer { 0. } else { -20. }))
-                .rounded_xl()
+                .bottom_0()
+                .rounded(px(20.))
                 .bg(rgb(palette().paper))
                 .border_1()
                 .border_color(rgb(palette().line))
         };
-        let paper_width =
-            window.viewport_size().width - px(sidebar_space + sheet_margin(compact) * 2. + 58.);
+        let height = if project {
+            self.paper_height(available)
+        } else {
+            0.
+        };
         self.commands(cx)
             .relative()
             .size_full()
@@ -1336,7 +1677,7 @@ impl Render for Desktop {
                                     .text_size(px(12.))
                                     .text_color(rgb(palette().accent))
                                     .bg(rgb(palette().selected))
-                                    .hover(|v| v.bg(rgb(palette().hover)))
+                                    .hover(|v| v.opacity(0.85))
                                     .child(
                                         icon(if *person { "people" } else { "tag" }).size(px(14.)),
                                     )
@@ -1396,15 +1737,6 @@ impl Render for Desktop {
                                     .into(),
                                 ))
                                 .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .h(px(30.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icons::penguin(22.)),
                         ),
                 )
             })
@@ -1418,160 +1750,128 @@ impl Render for Desktop {
                     .when(cfg!(target_os = "macos") && top == 0., |d| {
                         d.child(title_drag())
                     })
-                    .when(!self.state.is_empty() && self.progress.is_none(), |d| {
-                        d.child(
+                    .child(
+                        div().flex_1().min_h_0().flex().flex_col().child(
                             div()
-                                .flex()
-                                .items_center()
-                                .bg(rgb(palette().selected))
-                                .px_5()
-                                .py_2()
-                                .text_color(rgb(palette().accent))
-                                .text_sm()
-                                .child(div().flex_1().text_right().child(self.state.clone()))
-                                .when_some(self.denied, |d, kind| {
-                                    d.child(
-                                        button(
-                                            "allow-source",
-                                            if i18n::english() {
-                                                "Allow access"
-                                            } else {
-                                                "دادن دسترسی"
-                                            },
-                                        )
-                                        .on_click(
-                                            move |_, _, _| {
-                                                #[cfg(target_os = "macos")]
-                                                editor::permission(kind);
-                                                #[cfg(not(target_os = "macos"))]
-                                                let _ = kind;
-                                            },
-                                        ),
-                                    )
-                                })
+                                .flex_1()
+                                .min_h_0()
+                                .ml(px(margin))
+                                .mr(px(margin - gutter))
                                 .when(
-                                    !self.failed.is_empty()
-                                        && self.retry.is_none()
-                                        && !self.active(),
-                                    |d| {
-                                        d.child(
-                                            button("retry-batch", i18n::tr("تلاش دوباره")).on_click(
-                                                cx.listener(|s, _, _, cx| {
-                                                    s.queue.extend(std::mem::take(&mut s.failed));
-                                                    s.next_file();
-                                                    cx.notify()
-                                                }),
-                                            ),
-                                        )
-                                    },
+                                    !native_header && (self.org.hidden || i18n::english()),
+                                    |d| d.mt(px(48.)),
                                 )
-                                .when(self.missing_source && !self.active(), |d| {
+                                .when(
+                                    !cfg!(target_os = "macos")
+                                        && !moving
+                                        && !self.org.hidden
+                                        && !i18n::english(),
+                                    |d| d.mt_5(),
+                                )
+                                .when(project && !moving && native_header, |d| d.mt_5())
+                                .flex()
+                                .flex_col()
+                                .when(!project, |d| d.child(self.organization(cx)))
+                                .when(project, |d| {
                                     d.child(
-                                        button("use-mic", crate::i18n::tr("ضبط با میکروفون"))
-                                            .on_click(cx.listener(|s, _, _, cx| {
-                                                s.mode = Mode::Microphone;
-                                                s.record(cx);
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        button("choose-other", crate::i18n::tr("انتخاب منبع"))
-                                            .on_click(cx.listener(|s, ev: &ClickEvent, _, cx| {
-                                                s.sources(Some(ev.position()), cx)
-                                            })),
-                                    )
-                                })
-                                .when(self.retry.is_some() && !self.active(), |d| {
-                                    d.child(
-                                        button("retry", crate::i18n::tr("تلاش دوباره")).on_click(
-                                            cx.listener(|s, _, _, cx| {
-                                                if let Some(path) = s.retry.clone() {
-                                                    s.start_file(path, s.retry_owned);
-                                                    cx.notify()
-                                                }
-                                            }),
-                                        ),
+                                        div()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .relative()
+                                            .overflow_hidden()
+                                            .child(
+                                                paper_surface()
+                                                    .left_0()
+                                                    .right(px(gutter))
+                                                    .shadow_sm(),
+                                            )
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .top_0()
+                                                    .left_0()
+                                                    .right(px(gutter))
+                                                    .bottom_0()
+                                                    .child(self.content(
+                                                        paper_width,
+                                                        gutter,
+                                                        window,
+                                                        cx,
+                                                    )),
+                                            )
+                                            .when(cfg!(target_os = "macos"), |d| {
+                                                d.child(
+                                                    div()
+                                                        .absolute()
+                                                        .left_0()
+                                                        .w(px(20.))
+                                                        .top_0()
+                                                        .bottom_0()
+                                                        .bg(rgb(palette().bg))
+                                                        .overflow_hidden()
+                                                        .child(paper_surface().left_0().w(px(42.))),
+                                                )
+                                            })
+                                            // Finish the paper edge over the native scroll surface.
+                                            .when(gutter > 0., |d| {
+                                                d.child(
+                                                    div()
+                                                        .absolute()
+                                                        .right(px(gutter))
+                                                        .w(px(20.))
+                                                        .top_0()
+                                                        .bottom_0()
+                                                        .overflow_hidden()
+                                                        .bg(rgb(palette().bg))
+                                                        .child(
+                                                            paper_surface().right_0().w(px(42.)),
+                                                        ),
+                                                )
+                                            })
+                                            .when(!cfg!(target_os = "macos") && travel > 0., |d| {
+                                                d.child(
+                                                    div()
+                                                        .absolute()
+                                                        .left_0()
+                                                        .right_0()
+                                                        .top_0()
+                                                        .h(px(20.))
+                                                        .bg(rgb(palette().bg))
+                                                        .opacity((travel / 20.).min(1.) * 0.85),
+                                                )
+                                            })
+                                            .with_spring(
+                                                ("paper-height", self.generation as usize),
+                                                SpringAnimation::new(SpringConfig::new(
+                                                    360., 38., 1.,
+                                                ))
+                                                .to(height)
+                                                .with_epsilon(0.5),
+                                                |paper, h| paper.max_h(px(h.max(1.))),
+                                            ),
                                     )
                                 }),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .ml(px(sheet_margin(compact)))
-                            .mr(px(sheet_margin(compact) - gutter))
-                            .when(!native_header && self.org.hidden, |d| d.mt(px(48.)))
-                            .when(
-                                !cfg!(target_os = "macos") && !moving && !self.org.hidden,
-                                |d| d.mt_5(),
-                            )
-                            .when(project, |d| d.mb(px(12.)))
-                            .relative()
-                            .overflow_hidden()
-                            .child(paper_surface().left_0().right(px(gutter)).shadow_sm())
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .right(px(gutter))
-                                    .bottom(px(if footer { TOOLBAR_SPACE } else { 0. }))
-                                    .child(self.content(paper_width, gutter, window, cx)),
-                            )
-                            // Finish the paper edge over the native scroll surface.
-                            .when(gutter > 0., |d| {
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .right(px(gutter))
-                                        .w(px(10.))
-                                        .top_0()
-                                        .bottom_0()
-                                        .overflow_hidden()
-                                        .child(paper_surface().right_0().w(px(24.))),
-                                )
-                            })
-                            .when(!cfg!(target_os = "macos") && travel > 0., |d| {
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .left_0()
-                                        .right_0()
-                                        .top_0()
-                                        .h(px(20.))
-                                        .bg(rgb(palette().bg))
-                                        .opacity((travel / 20.).min(1.) * 0.85),
-                                )
-                            })
-                            .when(project && !footer && !at_end, |d| {
-                                let paper = rgb(palette().paper);
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .bottom_0()
-                                        .left(px(1.))
-                                        .right(px(gutter + 1.))
-                                        .h(px(TOOLBAR_SPACE + 18.))
-                                        .bg(linear_gradient(
-                                            180.,
-                                            linear_color_stop(paper.opacity(0.), 0.),
-                                            linear_color_stop(paper.opacity(0.94), 1.),
-                                        )),
-                                )
-                            })
-                            .when(project, |d| {
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .bottom_0()
-                                        .left_0()
-                                        .right(px(gutter))
-                                        .child(self.toolbar(compact, cx)),
-                                )
-                            }),
+                        ),
                     )
-                    .when(!project, |d| d.child(self.toolbar(compact, cx))),
+                    .child(self.toolbar(compact, cx))
+                    .relative()
+                    .when(
+                        project
+                            && self.viewing_work()
+                            && !at_end
+                            && (self.state.is_empty() || self.progress.is_some()),
+                        |d| {
+                            d.child(
+                                self.jump_button(compact, cx)
+                                    .absolute()
+                                    .left(px(sheet_margin(compact)))
+                                    .bottom(px(76.)),
+                            )
+                        },
+                    )
+                    .when(!self.state.is_empty() && self.progress.is_none(), |d| {
+                        d.child(self.notice(cx))
+                    }),
             )
             .when(!native_header, |d| {
                 d.child(
@@ -1580,45 +1880,43 @@ impl Render for Desktop {
                         .top(px(11.))
                         .occlude()
                         .when(i18n::english(), |d| {
-                            d.left(px(if cfg!(target_os = "macos") { 91. } else { 10. }))
+                            d.left(px(if cfg!(target_os = "macos") { 92. } else { 10. }))
                         })
-                        .when(!i18n::english(), |d| d.right(px(SIDEBAR_WIDTH - 70.))),
+                        .when(!i18n::english(), |d| {
+                            d.right(px(if cfg!(target_os = "macos") { 10. } else { 144. }))
+                        }),
                 )
             })
             .when(self.tools.edit != Edit::Closed, |d| {
                 let viewport = window.viewport_size();
-                let width = px(370.);
-                let max_h = px(if matches!(self.tools.edit, Edit::Speaker(_)) {
-                    318.
-                } else if matches!(self.tools.edit, Edit::Recovery(_)) {
-                    255.
-                } else if self.tools.edit == Edit::Tags {
-                    172.
-                } else {
-                    65.
+                let width = px(match self.tools.edit {
+                    Edit::Speaker(_) | Edit::Recovery(_) => 370.,
+                    Edit::Tags => 328.,
+                    _ => 316.,
                 });
                 let at = self
                     .tools
                     .picker_at
                     .unwrap_or(point(viewport.width / 2., viewport.height / 2.));
-                let x = (at.x - px(26.))
-                    .max(px(12.))
-                    .min(viewport.width - width - px(12.));
-                let y = (at.y + px(20.))
-                    .max(px(12.))
-                    .min(viewport.height - max_h - px(12.));
+                // Use the popup's measured height, including wrapped tags and search results.
+                let anchor = Bounds::new(
+                    point(at.x - width / 2., at.y - px(12.)),
+                    size(width, px(24.)),
+                );
                 d.child(
-                    div()
-                        .absolute()
-                        .left(x)
-                        .top(y)
-                        .w(width)
-                        .border_1()
-                        .border_color(rgb(palette().line))
-                        .rounded_lg()
-                        .shadow_lg()
-                        .occlude()
-                        .child(self.picker(cx)),
+                    anchored()
+                        .attach(anchor, Anchor::BottomLeft)
+                        .snap_to_window_with_margin(px(18.))
+                        .child(
+                            div()
+                                .w(width)
+                                .border_1()
+                                .border_color(rgb(palette().line))
+                                .rounded(px(16.))
+                                .shadow_lg()
+                                .occlude()
+                                .child(self.picker(cx)),
+                        ),
                 )
             })
             .when(self.org.palette_open, |d| {

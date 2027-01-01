@@ -29,6 +29,9 @@ pub fn tr(s: &str) -> &str {
         "ضبط صدای یک برنامه یا همهٔ برنامه‌ها" => {
             "Record audio from one app or all apps"
         }
+        "ضبط صفحه و صدای سیستم را فعال کنید. اگر از قبل فعال است، مورد قبلی را حذف کنید و این نسخه را از فایندر اضافه کنید." => {
+            "Enable Screen & System Audio Recording. If already enabled, remove the old entry and add this copy from Finder."
+        }
         "وضعیت مجوزهای همین نسخهٔ باب‌نویس" => {
             "Access for this copy of Bobnevis"
         }
@@ -74,8 +77,10 @@ pub fn tr(s: &str) -> &str {
         "جست‌وجو یا افزودن برچسب…" => "Find or add tags…",
         "نام یا جست‌وجوی مخاطب…" => "Name or find a contact…",
         "نام…" => "Name…",
-        "پس از پایان ضبط، متن کامل نوشته می‌شود." => {
-            "The full transcript will be ready after you stop."
+        "متن زنده خاموش است." => "Live transcription is off.",
+        "نمایش متن زنده" => "Show live transcript",
+        "پیش‌نمایش در دسترس نیست. پس از پایان ضبط، متن کامل نوشته می‌شود." => {
+            "Live preview is unavailable. The full transcript will be ready after you stop."
         }
         "متن کپی شد" => "Text copied",
         "پیش از خروج کامل، ضبط یا پردازش را به پایان برسانید." => {
@@ -216,6 +221,7 @@ pub fn tr(s: &str) -> &str {
         "۵ گیگ" => "5 GB",
         "۱۰ گیگ" => "10 GB",
         "زبان گفتار" => "Speech language",
+        "زبان ضبط‌ها و فایل‌ها" => "Recording and file language",
         "خودکار" => "Auto",
         "انگلیسی" => "English",
         "متن زنده هنگام ضبط" => "Live text while recording",
@@ -383,7 +389,11 @@ pub fn tr(s: &str) -> &str {
             "Access to the audio file was denied."
         }
         "خروجی صدا در دسترس نیست." => "Audio output is unavailable.",
+        "فایل صوتی را اینجا رها کنید" => "Drop audio files here",
+        "انتخاب فایل…" => "Choose files…",
         "ضبط زنده" => "Live recording",
+        "صحبت کنید تا متن اینجا نمایش داده شود." => "Start speaking to see your words here.",
+        "رفتن به انتهای برگه" => "Jump to end",
         "در حال تبدیل به متن…" => "Transcribing…",
         "آماده‌سازی…" => "Preparing…",
         "صدا بایگانی شده است" => "Audio archived",
