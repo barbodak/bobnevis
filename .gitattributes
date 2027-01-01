@@ -13,3 +13,7 @@ scripts/snap.sh -linguist-detectable
 # These are standalone design and review documents.
 rust/plan.html linguist-documentation
 docs/Bobnevis-review.html linguist-documentation
+
+# Git Bash reads filenames from this manifest verbatim when fetching models.
+rust/models.sha256 text eol=lf
+rust/*.sh text eol=lf

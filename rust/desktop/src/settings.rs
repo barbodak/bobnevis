@@ -718,7 +718,7 @@ impl Settings {
                     .text_size(px(12.))
                     .bg(rgb(p.raised))
                     .text_color(rgb(if allowed { p.muted } else { p.accent }))
-                    .on_click(cx.listener(move |s, _, _, cx| {
+                    .on_click(cx.listener(move |_, _, _, cx| {
                         editor::permission(kind);
                         // The microphone sheet can close without reactivating the
                         // window. Also refresh on activation after System Settings.
